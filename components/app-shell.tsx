@@ -17,7 +17,7 @@ export function AppShell({
 
   return (
     <div className="min-h-dvh bg-[#E6E8E3]">
-      <div className="mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-[#F7F8F6] text-[#1F2937]">
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-lg flex-col bg-[#F7F8F6] pb-24 text-[#1F2937]">
         <header className="sticky top-0 z-30 bg-[#F7F8F6]/92 px-5 pt-[max(0.7rem,env(safe-area-inset-top))] pb-2 backdrop-blur-xl">
           <div className="flex items-center justify-between gap-3">
             <Link href="/" className="flex shrink-0 items-center gap-2">

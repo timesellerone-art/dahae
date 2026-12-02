@@ -14,7 +14,7 @@ import { ResultPanel } from "@/components/result-panel";
 import { RollingHint } from "@/components/rolling-hint";
 import { useServerPlan } from "@/components/use-server-plan";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
-import { PHOTO_HINTS, WELCOME_LINE, WELCOME_SPEECH } from "@/lib/constants";
+import { WELCOME_LINE, WELCOME_SPEECH } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
 import { loadKakao, shareGiftCard, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
@@ -40,6 +40,22 @@ const PRESS = "ring-1 ring-inset ring-white/30 transition-all duration-150 activ
 const BEAD =
   "grid place-items-center rounded-full bg-white/15 shadow-[inset_0_2px_4px_rgba(255,255,255,0.55),inset_0_-5px_8px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-white/35 backdrop-blur-md";
 const CAPSULE = "w-full overflow-hidden rounded-full bg-white/15 px-2.5 py-1 text-center text-[0.68rem] font-semibold backdrop-blur-sm";
+const VOICE_EXAMPLES = [
+  "예) 이상한 문자 왔는데 사기일까?",
+  "예) 내 보험금 청구할 수 있는지 알려줘",
+  "예) 혜택 좋은 신용카드 추천해 줘",
+  "예) 자동차보험 만기인데 어디가 쌀까?",
+  "예) 정수기 렌탈 약정 끝났는데 바꿔볼까?",
+  "예) 눈 건조한데 인공눈물·영양제 추천해 줘",
+] as const;
+const PHOTO_EXAMPLES = [
+  "예) 냉장고 재료 요리 추천",
+  "예) 병원 영수증 찍고 실비 청구 확인",
+  "예) 보험 증권 찍고 내 보장 점검하기",
+  "예) 영양제·점안액 찍고 최저가 비교",
+  "예) 자동차보험 안내문 찍고 보험료 비교",
+  "예) 마트 상품 찍고 쿠팡 가격 바로 비교",
+] as const;
 const GLOSS =
   "shadow-[inset_0_2px_6px_rgba(255,255,255,0.45),inset_0_-8px_16px_rgba(0,0,0,0.45),0_20px_35px_-10px_rgba(15,23,42,0.45)]";
 
@@ -404,7 +420,7 @@ export function HomeScreen() {
                 </span>
                 <span className="relative text-center text-[clamp(16px,1rem,18px)] leading-tight font-black tracking-[-0.04em]">말로 시키기</span>
                 <span className={`${CAPSULE} relative flex min-h-[2.35rem] items-center justify-center leading-tight`}>
-                  <span className="block leading-tight break-keep">예) 이상한 문자 왔는데 사기일까?</span>
+                  <RollingHint hints={VOICE_EXAMPLES} wrap />
                 </span>
               </button>
               <button
@@ -421,7 +437,7 @@ export function HomeScreen() {
                   묻기
                 </span>
                 <span className={`${CAPSULE} relative flex min-h-[2.35rem] items-center justify-center leading-tight`}>
-                  <RollingHint hints={PHOTO_HINTS} wrap />
+                  <RollingHint hints={PHOTO_EXAMPLES} wrap />
                 </span>
               </button>
             </div>

@@ -15,7 +15,7 @@ export function TabBar() {
   const pathname = usePathname();
 
   return (
-    <nav className="grid shrink-0 grid-cols-4 bg-white/95 px-1 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] shadow-[0_-12px_30px_-20px_rgba(31,41,55,0.45)] backdrop-blur-xl">
+    <nav className="fixed bottom-0 left-0 right-0 z-50 mx-auto grid w-full max-w-lg shrink-0 grid-cols-4 bg-white/95 px-1 pt-1.5 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_30px_-20px_rgba(31,41,55,0.45)] backdrop-blur-xl">
       {TABS.map(({ href, label, icon: Icon }) => {
         const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
         return (

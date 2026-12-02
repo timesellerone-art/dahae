@@ -14,7 +14,7 @@ export function RollingHint({ hints, wrap = false }: { hints: readonly string[];
         setIndex((current) => (current + 1) % hints.length);
         setVisible(true);
       }, 280);
-    }, 3000);
+    }, 3800);
     return () => {
       window.clearInterval(timer);
       window.clearTimeout(fade);
