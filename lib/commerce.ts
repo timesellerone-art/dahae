@@ -1,4 +1,5 @@
-import { coupangPartnersUrl, productScore, specificProductName } from "@/lib/coupang";
+import { productSearchQuery } from "@/lib/affiliate";
+import { coupangPartnersUrl, productScore } from "@/lib/coupang";
 import type { SolveResult } from "@/lib/types";
 
 const BEG_OFFERS = [
@@ -20,8 +21,7 @@ function isCommerce(result: SolveResult): boolean {
 }
 
 function keywordOf(result: SolveResult, text: string): string {
-  const existing = result.actions.find((action) => action.type === "COUPANG_SEARCH")?.payload ?? "";
-  const named = specificProductName(existing, result.displayTitle, ...result.displayBody.split("\n"), text);
+  const named = productSearchQuery(result);
   if (named) return named.slice(0, 80);
   const cleaned = text
     .replace(/알려\s*줘|찾아\s*줘|추천해\s*줘|추천|해\s*줘|조르|사달라고|사\s*줘|최저가|얼마|가격|쿠팡/g, " ")

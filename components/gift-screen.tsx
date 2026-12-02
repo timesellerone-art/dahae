@@ -17,8 +17,8 @@ import {
 import { cleanDeviceId } from "@/lib/device";
 
 export function GiftScreen() {
-  const params = useParams<{ userId: string }>();
-  const userId = cleanDeviceId(params.userId);
+  const params = useParams<{ userId?: string; item?: string }>();
+  const userId = cleanDeviceId(params.userId || params.item);
 
   return (
     <AppShell>

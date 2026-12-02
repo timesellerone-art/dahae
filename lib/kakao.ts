@@ -79,18 +79,6 @@ function shortProductName(itemName: string, title = ""): string {
   return line.slice(0, 40) || "이 상품";
 }
 
-function giftShareText(item: string): { cleanItem: string; giftUrl: string; text: string } {
-  let cleanItem = item;
-  let giftUrl = "https://dahae-omega.vercel.app/gift?item=" + encodeURIComponent(cleanItem);
-  let text = `${cleanItem} 사주세요!\n${giftUrl}`;
-  while (text.length > 200 && cleanItem.length > 1) {
-    cleanItem = cleanItem.slice(0, -1).trim();
-    giftUrl = "https://dahae-omega.vercel.app/gift?item=" + encodeURIComponent(cleanItem);
-    text = `${cleanItem} 사주세요!\n${giftUrl}`;
-  }
-  return { cleanItem, giftUrl, text };
-}
-
 async function sendKakaoText(text: string, linkUrl: string, title: string): Promise<"kakao" | "share" | "copy"> {
   const link = { mobileWebUrl: linkUrl, webUrl: linkUrl };
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
@@ -124,9 +112,43 @@ async function sendKakaoText(text: string, linkUrl: string, title: string): Prom
 
 export async function shareKakaoFeed(input: { itemName: string; title?: string; type: string; message: string }): Promise<"kakao" | "share" | "copy"> {
   const named = shortProductName(input.itemName, input.title);
-  const cleanSource = input.type === "food" && !named.includes("기프티콘") ? `${named} 기프티콘` : named;
-  const { cleanItem, giftUrl, text } = giftShareText(cleanSource);
-  return sendKakaoText(text, giftUrl, `${cleanItem} 사주세요!`);
+  const cleanItem = input.type === "food" && !named.includes("기프티콘") ? `${named} 기프티콘` : named;
+  const targetUrl = "https://dahae-omega.vercel.app/gift/" + encodeURIComponent(cleanItem);
+  const ogImageUrl = "https://dahae-omega.vercel.app/api/og/gift?item=" + encodeURIComponent(cleanItem);
+  const link = { mobileWebUrl: targetUrl, webUrl: targetUrl };
+  const description = "눌러서 쿠팡 최저가로 바로 확인하고 선물해 주세요.";
+  const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
+  if (kakaoKey && typeof window !== "undefined") {
+    try {
+      if (!window.Kakao) await loadKakao(kakaoKey);
+      if (window.Kakao && !window.Kakao.isInitialized()) window.Kakao.init(kakaoKey);
+      if (!window.Kakao?.Share?.sendDefault) throw new Error("카카오 공유를 열 수 없어요.");
+      window.Kakao.Share.sendDefault({
+        objectType: "feed",
+        content: {
+          title: `${cleanItem} 사주세요!`,
+          description,
+          imageUrl: ogImageUrl,
+          link,
+        },
+        buttons: [{ title: "쿠팡에서 바로 사주기", link }],
+      });
+      return "kakao";
+    } catch {
+      // SDK가 없거나 키가 없거나 팝업이 막히면 링크가 포함된 공유로 이어간다.
+    }
+  }
+  const shareData = { title: `${cleanItem} 사주세요!`, text: description, url: targetUrl };
+  if (typeof navigator !== "undefined" && navigator.share) {
+    try {
+      await navigator.share(shareData);
+      return "share";
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return "share";
+    }
+  }
+  await copyText(`${description}\n${targetUrl}`);
+  return "copy";
 }
 
 export async function shareKakaoText(text: string, linkUrl?: string): Promise<"kakao" | "share" | "copy"> {

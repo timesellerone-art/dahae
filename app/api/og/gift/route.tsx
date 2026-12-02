@@ -28,6 +28,7 @@ export async function GET(request: Request) {
           background: "#F7F4EC",
           padding: "40px 56px",
           wordBreak: "keep-all",
+          textAlign: "center",
           fontFamily: "Noto Sans KR",
         }}
       >
