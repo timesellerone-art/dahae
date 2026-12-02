@@ -23,10 +23,17 @@ import type { SolveRequestBody, SolveResult } from "@/lib/types";
 
 const MODEL_LIST = "https://generativelanguage.googleapis.com/v1beta/models";
 const LIST_CACHE_MS = 10 * 60 * 1000;
+const DEDICATED_MODEL = /tts|image|audio|embedding/i;
 
 type ModelListResponse = {
   models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
   nextPageToken?: string;
+};
+
+type AttemptFailure = {
+  model: string;
+  status: number | null;
+  body: string;
 };
 
 let flashCache: { signature: string; ids: string[]; at: number } | null = null;
@@ -36,9 +43,8 @@ function modelId(name: string): string {
 }
 
 function flashRank(id: string): number[] | null {
-  if (!/^gemini-/i.test(id) || !/flash/i.test(id)) return null;
-  if (/image|tts|live|audio|embed|aqa|robotics|computer/i.test(id)) return null;
-  const version = id.match(/gemini-(\d+)(?:\.(\d+))?(?:\.(\d+))?-/i);
+  if (!/flash/i.test(id) || DEDICATED_MODEL.test(id)) return null;
+  const version = id.match(/(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
   if (!version) return [0, 0, 0, 0, /lite/i.test(id) ? 0 : 1];
   return [
     Number(version[1]),
@@ -60,24 +66,41 @@ function newerFlash(left: string, right: string): number {
   return left.localeCompare(right);
 }
 
-function isModelMissing(error: unknown): boolean {
-  if (typeof error === "object" && error && "status" in error && Number((error as { status: unknown }).status) === 404) {
-    return true;
+function errorStatus(error: unknown): number | null {
+  if (typeof error === "object" && error && "status" in error) {
+    const status = Number((error as { status: unknown }).status);
+    if (Number.isFinite(status)) return status;
   }
   const message = error instanceof Error ? error.message : String(error);
-  return /not found|NOT_FOUND|\b404\b/i.test(message);
+  const matched = message.match(/\b(400|404|429|500|503)\b/);
+  return matched ? Number(matched[1]) : null;
+}
+
+function errorBody(error: unknown): string {
+  if (typeof error === "object" && error && "error" in error) {
+    try {
+      return JSON.stringify((error as { error: unknown }).error);
+    } catch {
+      return String((error as { error: unknown }).error);
+    }
+  }
+  return error instanceof Error ? error.message : String(error);
 }
 
 async function listFlashModels(apiKey: string): Promise<string[]> {
   const ids: string[] = [];
   let pageToken = "";
   for (let page = 0; page < 5; page += 1) {
-    const url = new URL(MODEL_LIST);
-    url.searchParams.set("key", apiKey);
-    url.searchParams.set("pageSize", "100");
-    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const url = pageToken
+      ? `${MODEL_LIST}?key=${encodeURIComponent(apiKey)}&pageSize=100&pageToken=${encodeURIComponent(pageToken)}`
+      : `${MODEL_LIST}?key=${encodeURIComponent(apiKey)}&pageSize=100`;
     const response = await fetch(url);
-    if (!response.ok) throw new Error(`모델 목록을 읽지 못했어요. (${response.status})`);
+    if (!response.ok) {
+      const body = await response.text();
+      const error = new Error(body || response.statusText);
+      (error as Error & { status: number }).status = response.status;
+      throw error;
+    }
     const data = (await response.json()) as ModelListResponse;
     for (const model of data.models ?? []) {
       const id = modelId(model.name ?? "");
@@ -101,15 +124,10 @@ async function flashModels(apiKey: string): Promise<string[]> {
   return ids;
 }
 
-function forgetFlashModel(id: string) {
-  if (!flashCache) return;
-  flashCache.ids = flashCache.ids.filter((item) => item !== id);
-}
-
-function pureBase64(value: string): string {
-  const marker = "base64,";
-  const index = value.indexOf(marker);
-  return index >= 0 ? value.slice(index + marker.length) : value;
+function inlineImage(value: string, fallbackMime: string): { mimeType: string; data: string } {
+  const matched = value.match(/^data:(image\/[-+.\w]+);base64,([\s\S]*)$/i);
+  if (!matched) return { mimeType: fallbackMime, data: value };
+  return { mimeType: matched[1], data: matched[2] };
 }
 
 function nounOf(kind: PlaceKind): string {
@@ -128,13 +146,14 @@ async function callGemini(input: {
   prompt: string;
   imageBase64?: string;
   mimeType?: string;
+  attempts: AttemptFailure[];
 }): Promise<{ text: string; model: string }> {
   const ai = new GoogleGenAI({ apiKey: input.apiKey });
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
     { text: input.prompt },
   ];
   if (input.imageBase64 && input.mimeType) {
-    parts.push({ inlineData: { mimeType: input.mimeType, data: pureBase64(input.imageBase64) } });
+    parts.push({ inlineData: inlineImage(input.imageBase64, input.mimeType) });
   }
   const run = (model: string, lean: boolean) =>
     ai.models.generateContent({
@@ -157,17 +176,21 @@ async function callGemini(input: {
         if (!response.text) throw new Error("empty");
         return { text: response.text, model };
       } catch (error) {
-        if (isModelMissing(error)) throw error;
-        console.error("gemini lean call failed", error instanceof Error ? error.message : error);
-        const response = await run(model, false);
-        if (!response.text) throw new Error("empty");
-        return { text: response.text, model };
+        const status = errorStatus(error);
+        input.attempts.push({ model, status, body: errorBody(error) });
+        if (status === 404 || status === 429) throw error;
+        try {
+          const response = await run(model, false);
+          if (!response.text) throw new Error("empty");
+          input.attempts.pop();
+          return { text: response.text, model };
+        } catch (second) {
+          input.attempts.push({ model, status: errorStatus(second), body: errorBody(second) });
+          throw second;
+        }
       }
     } catch (error) {
       lastError = error;
-      if (!isModelMissing(error)) throw error;
-      forgetFlashModel(model);
-      console.error("gemini model unavailable", model);
     }
   }
   throw lastError instanceof Error ? lastError : new Error("사용할 Gemini 모델이 없어요.");
@@ -241,9 +264,13 @@ export async function POST(request: Request) {
     return deliver(guide(), "guide", hasImage);
   }
 
+  const attempts: AttemptFailure[] = [];
   try {
     const models = await flashModels(apiKey);
-    if (models.length === 0) throw new Error("generateContent를 지원하는 flash 모델이 없어요.");
+    if (models.length === 0) {
+      attempts.push({ model: "(none)", status: null, body: "generateContent를 지원하는 flash 모델이 없어요." });
+      throw new Error("generateContent를 지원하는 flash 모델이 없어요.");
+    }
     const { text: raw, model } = await callGemini({
       apiKey,
       models,
@@ -255,6 +282,7 @@ export async function POST(request: Request) {
       ),
       imageBase64,
       mimeType: hasImage ? mimeType : undefined,
+      attempts,
     });
     const parsed = parseSolveResult(raw);
     if (!parsed) throw new Error("invalid json");
@@ -270,7 +298,13 @@ export async function POST(request: Request) {
     }
     return deliver(result, model, hasImage);
   } catch (error) {
-    console.error("solve failed", error instanceof Error ? error.message : error);
+    if (attempts.length === 0) {
+      attempts.push({ model: "(none)", status: errorStatus(error), body: errorBody(error) });
+    }
+    console.error(
+      "Gemini generateContent failed",
+      attempts.map((item) => `model=${item.model} status=${item.status ?? "none"} body=${item.body}`).join("\n"),
+    );
     const fallback = guide();
     fallback.displayBody = `${fallback.displayBody}\n\n연결이 잠시 불안정해서 기본 안내로 답했어요.`;
     return deliver(fallback, "guide", hasImage);
