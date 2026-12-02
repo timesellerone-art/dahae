@@ -3,6 +3,12 @@
 import { Mic } from "lucide-react";
 
 const BARS = [0, 1, 2, 3, 4];
+const KAKAO_HINT =
+  "매번 허용을 누르기 번거로우시면 우측 상단 ⋮ 메뉴에서 '다른 브라우저로 열기' 또는 홈 화면에 추가해 주세요";
+
+function inKakaoTalk(): boolean {
+  return typeof navigator !== "undefined" && /KAKAOTALK/i.test(navigator.userAgent);
+}
 
 export function ListenStage({
   text,
@@ -15,6 +21,11 @@ export function ListenStage({
 }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 text-center">
+      {inKakaoTalk() ? (
+        <p className="w-full rounded-2xl bg-white px-3 py-2 text-center text-[12px] leading-snug font-bold break-keep text-[#1F2937]">
+          {KAKAO_HINT}
+        </p>
+      ) : null}
       <div className="relative grid h-44 w-44 place-items-center">
         <span className="pulse-ring absolute inset-0 rounded-full bg-[#1B4332]/25" />
         <span className="pulse-ring absolute inset-4 rounded-full bg-[#1B4332]/20 [animation-delay:0.45s]" />

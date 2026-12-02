@@ -214,6 +214,7 @@ export function HomeScreen() {
   }
 
   function startListening(hint?: Intent, options?: { cue?: string; decorate?: (spoken: string) => string }) {
+    if (status === "listening" && recognitionRef.current) return;
     setError("");
     setResult(null);
     hintRef.current = hint;
@@ -389,7 +390,7 @@ export function HomeScreen() {
       ) : status === "listening" ? (
         <ListenStage text={liveText} placeholder={listenCue} onStop={stopListening} />
       ) : (
-        <main className="flex min-h-full flex-1 flex-col justify-between px-[20px] pt-1 pb-1">
+        <main className="flex min-h-full flex-1 flex-col gap-3 px-[20px] pt-1 pb-1">
           {error ? (
             <div role="alert" className="mb-2 rounded-2xl bg-[#fff1f2] px-4 py-3 font-bold text-[var(--danger)]">
               <p>{error}</p>
@@ -405,8 +406,7 @@ export function HomeScreen() {
               {helper}
             </p>
           ) : null}
-          <div className="flex min-h-0 flex-1 flex-col gap-3.5">
-            <div className="grid min-h-[210px] flex-1 grid-cols-2 gap-3.5">
+          <div className="grid min-h-[210px] flex-1 grid-cols-2 gap-3.5">
               <button
                 type="button"
                 onClick={() => startListening()}
@@ -439,21 +439,21 @@ export function HomeScreen() {
                 </span>
               </button>
             </div>
+          <div className="flex shrink-0 flex-col gap-2.5">
             <button
               type="button"
               onClick={() => setBegOpen(true)}
-              className={`${PRESS} flex min-h-[88px] w-full shrink-0 items-center gap-3 rounded-[24px] bg-[radial-gradient(circle_at_25%_20%,#FCD34D_0%,#F59E0B_55%,#B45309_100%)] px-4 text-left text-[#3F2A12] shadow-[inset_0_2px_6px_rgba(255,255,255,0.65),inset_0_-8px_16px_rgba(120,53,15,0.32),0_20px_35px_-10px_rgba(180,83,9,0.42)]`}
+              className={`${PRESS} flex h-auto min-h-[88px] w-full items-center gap-3 rounded-[24px] bg-[radial-gradient(circle_at_25%_20%,#FCD34D_0%,#F59E0B_55%,#B45309_100%)] px-4 py-3 text-left text-[#3F2A12] shadow-[inset_0_2px_6px_rgba(255,255,255,0.65),inset_0_-8px_16px_rgba(120,53,15,0.32),0_20px_35px_-10px_rgba(180,83,9,0.42)]`}
             >
               <span className={`${BEAD} h-[48px] w-[48px] shrink-0 bg-white/35`}>
                 <Gift size={22} className="text-white drop-shadow-[0_1px_1px_rgba(92,42,8,0.55)]" strokeWidth={2.3} aria-hidden />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[16px] leading-tight font-black tracking-[-0.03em] whitespace-nowrap">가족·친구에게 조르기</span>
+                <span className="block text-[16px] leading-tight font-black tracking-[-0.03em] break-keep">가족·친구에게 조르기</span>
                 <span className="mt-1 block text-[12px] leading-snug font-bold break-keep text-[#4A2C0A]">상품·맛집·이용권 카톡으로 바로 조르기</span>
               </span>
               <ChevronRight size={20} className="shrink-0 text-[#6B3E0C]" aria-hidden />
             </button>
-          </div>
           {textOpen ? (
             <form
               className="flex flex-col gap-3 rounded-[24px] bg-white p-3"
@@ -494,9 +494,7 @@ export function HomeScreen() {
                 </button>
               </div>
             </form>
-          ) : null}
-          <div className="flex shrink-0 flex-col gap-2">
-            {textOpen ? null : (
+          ) : (
               <button
                 type="button"
                 onClick={() => {
@@ -505,17 +503,17 @@ export function HomeScreen() {
                   decorateRef.current = undefined;
                   hintRef.current = undefined;
                 }}
-                className="flex h-[44px] w-full items-center gap-2.5 rounded-full bg-white px-4 text-left"
+                className="flex h-auto min-h-11 w-full items-center gap-2.5 rounded-full bg-white px-4 py-2 text-left"
                 style={{ boxShadow: CARD_SHADOW }}
               >
                 <Search size={18} className="shrink-0 text-[#1B4332]" aria-hidden />
-                <span className="text-[15px] font-semibold whitespace-nowrap text-[#6B7280]">직접 글씨 입력</span>
+                <span className="text-[15px] leading-tight font-semibold break-keep text-[#6B7280]">직접 글씨 입력</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => void checkCopiedText()}
-              className="flex h-[40px] w-full items-center justify-center gap-1.5 rounded-full bg-[#1F2937] px-3 text-[14px] font-bold whitespace-nowrap text-white"
+              className="flex h-auto min-h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[#1F2937] px-3 py-2 text-[14px] leading-tight font-bold break-keep text-white"
             >
               <Clipboard size={16} aria-hidden />
               복사한 문자 검사
