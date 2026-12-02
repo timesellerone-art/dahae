@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { coupangPartnersUrl } from "@/lib/coupang";
 
 export const metadata: Metadata = { title: "상품 조르기" };
+export const instant = false;
 
 function first(value: string | string[] | undefined): string {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -12,24 +13,12 @@ function first(value: string | string[] | undefined): string {
 
 function typeLabel(type: string): string {
   if (type === "food") return "맛있는 거 · 기프티콘";
-  if (type === "pass") return "이용권";
+  if (type === "pass" || type === "voucher") return "이용권";
   if (type === "shopping") return "상품";
   return type || "상품";
 }
 
-export default function GiftAskPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ item?: string | string[]; type?: string | string[]; msg?: string | string[] }>;
-}) {
-  return (
-    <Suspense fallback={<p className="p-6 font-bold">선물 링크를 준비하고 있어요</p>}>
-      <GiftAsk searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-async function GiftAsk({
+export default async function GiftAskPage({
   searchParams,
 }: {
   searchParams: Promise<{ item?: string | string[]; type?: string | string[]; msg?: string | string[] }>;
@@ -38,9 +27,12 @@ async function GiftAsk({
   const item = first(query.item).slice(0, 80);
   const type = first(query.type).slice(0, 40);
   const msg = first(query.msg).slice(0, 180);
+  if (item && type !== "voucher") {
+    redirect(coupangPartnersUrl(type === "food" ? `${item} 기프티콘` : item));
+  }
+
   const name = item || "이 상품";
-  const keyword = type === "food" ? `${name} 기프티콘` : name;
-  const coupangUrl = coupangPartnersUrl(keyword);
+  const coupangUrl = coupangPartnersUrl(name);
 
   return (
     <AppShell>
