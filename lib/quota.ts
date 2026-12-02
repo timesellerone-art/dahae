@@ -75,13 +75,15 @@ export async function assertQuota(
   if (cap.monthly != null && monthlyCount >= cap.monthly) {
     const message =
       plan === "together"
-        ? "이번 달 두 사람 합산 3,000회를 다 썼어요."
-        : "이번 달 600회를 다 썼어요.";
+        ? `이번 달 두 사람 합산 ${TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회를 다 썼어요.`
+        : `이번 달 ${PLUS_MONTHLY_LIMIT.toLocaleString("ko-KR")}회를 다 썼어요.`;
     return { ok: false, message, canReward: false, offerGift: false };
   }
   if (dailyCount >= cap.daily) {
     const message =
-      plan === "together" ? "오늘 두 사람 합산 100회를 다 썼어요." : "오늘 20회를 다 썼어요. 내일 다시 쓸 수 있어요.";
+      plan === "together"
+        ? `오늘 두 사람 합산 ${TOGETHER_DAILY_LIMIT}회를 다 썼어요.`
+        : `오늘 ${PLUS_DAILY_LIMIT}회를 다 썼어요. 내일 다시 쓸 수 있어요.`;
     return { ok: false, message, canReward, offerGift };
   }
   return { ok: true };

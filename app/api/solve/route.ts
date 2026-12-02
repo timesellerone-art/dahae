@@ -13,7 +13,7 @@ import {
 } from "@/lib/pharmacy";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
-import { BLURRY_COPY, NEED_PHOTO_COPY, categoryForQuery, classifySolveCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
+import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
@@ -198,8 +198,13 @@ function applySituation(result: SolveResult, category: SolveCategory, mode: Acti
     displayBody = BLURRY_COPY;
     summarySpeech = BLURRY_COPY;
   }
-  const product = mode === "product_analyzed" && category === "shopping";
-  if (!product) {
+  const shopping = isShoppingCategory(category) && mode !== "need_photo" && mode !== "blurry_photo";
+  const isolated = category === "smishing_guard" || category === "general";
+  const copyable =
+    (category === "pharmacy_otc" && mode !== "need_photo" && mode !== "blurry_photo") ||
+    (isCpaCategory(category) && mode === "doc_analyzed") ||
+    (isolated && mode === "draft_copy");
+  if (!shopping) {
     displayBody = displayBody
       .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
       .replace(/\n{3,}/g, "\n\n")
@@ -207,9 +212,8 @@ function applySituation(result: SolveResult, category: SolveCategory, mode: Acti
   }
   let actions = result.actions.filter((action) => {
     const commerce = action.type === "COUPANG_SEARCH" || action.type === "ITEM_BEG_SHARE" || /쿠팡 최저가|사달라고 조르기/.test(action.label);
-    return commerce ? product : true;
+    return commerce ? shopping : true;
   });
-  const copyable = mode === "draft_copy" || mode === "doc_analyzed";
   if (!copyable) {
     actions = actions.filter((action) => action.type !== "COPY_TEXT");
   } else if (!actions.some((action) => action.type === "COPY_TEXT")) {
@@ -219,8 +223,18 @@ function applySituation(result: SolveResult, category: SolveCategory, mode: Acti
       action.type === "COPY_TEXT" && /^내용\s*복사/.test(action.label) ? { ...action, label: "내용 복사하기" } : action,
     );
   }
-  if (mode === "draft_copy") actions = actions.filter((action) => action.type === "COPY_TEXT");
-  if (mode === "need_photo" || mode === "blurry_photo" || mode === "simple_qa") {
+  if (mode === "draft_copy" || category === "pharmacy_otc" || (isCpaCategory(category) && mode === "doc_analyzed")) {
+    actions = actions.filter((action) => action.type === "COPY_TEXT" || (shopping && (action.type === "COUPANG_SEARCH" || action.type === "ITEM_BEG_SHARE")));
+  }
+  if (isCpaCategory(category)) {
+    actions = actions.filter((action) => action.type === "COPY_TEXT");
+  }
+  if (category === "smishing_guard") {
+    actions = mode === "draft_copy" ? actions.filter((action) => action.type === "COPY_TEXT") : [];
+  } else if (category === "general" && mode !== "draft_copy") {
+    actions = actions.filter((action) => action.type !== "COPY_TEXT" && action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
+  }
+  if (mode === "need_photo" || mode === "blurry_photo") {
     actions = actions.filter((action) => action.type !== "COPY_TEXT" && action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
   }
   return { ...result, category, actionMode: mode, displayBody, summarySpeech, actions, userQuery };
@@ -262,20 +276,17 @@ export async function POST(request: Request) {
   }
 
   const deliver = async (result: SolveResult, model: string, usedImage: boolean) => {
-    const classified = classifySolveCategory(`${text}\n${result.displayTitle}\n${result.displayBody}`, result.category);
-    const category = normalizeCategory(classified, result.displayTitle, result.displayBody, text);
+    const category = normalizeCategory(text, usedImage);
     const ready = withCommerceActions({ ...result, category }, text);
-    const normalized = normalizeCategory(ready.category ?? category, ready.displayTitle, ready.displayBody, text);
-    const finalCategory = categoryForQuery(normalized, text);
     const mode = resolveActionMode({
       userQuery: text,
       title: ready.displayTitle,
       body: ready.displayBody,
       hasImage: usedImage,
-      category: finalCategory,
+      category,
       modelMode: result.actionMode,
     });
-    const locked = applySituation(ready, finalCategory, mode, text);
+    const locked = applySituation(ready, category, mode, text);
     if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
     await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model, adFreeExempt });

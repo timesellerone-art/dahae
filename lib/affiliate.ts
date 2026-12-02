@@ -1,58 +1,25 @@
 import type { ActionMode, SolveCategory } from "@/lib/types";
 
-const MEDICAL = /약봉투|병원비|보험증권|처방전|진료비|보험금|병원\s*영수증/;
-const AUTO = /자동차세|과태료|정비\s*명세|자동차\s*보험|범칙금/;
-const TELECOM = /통신비|전기세|전기\s*요금|관리비|가전\s*렌탈|인터넷\s*요금|가스\s*요금|수도\s*요금/;
-const SHOPPING = /최저가|쿠팡|상품|단백질|프로틴|기프티콘|마트|구매/;
-const FORCE_MEDICAL = /보험|실비|약관|청구|병원|진료|처방|약봉투|의사|약사/;
-const FORCE_AUTO = /자동차세|과태료|범칙금|정비|타이어|차량|운전자/;
-const FORCE_TELECOM = /통신비|요금제|인터넷|전기\s*요금|관리비|가스\s*요금|렌탈|정수기|고지서/;
-const FORCE_GENERAL = /스미싱|문자|사기|택배\s*사칭|링크\s*의심|약국|영업시간|번역|일정(?!액)|메모|날씨/;
+const HEALTH_SELLABLE = /점안액|인공\s*눈물|영양제|비타민|홍삼|유산균|루테인|오메가\s*-?\s*3|밴드|마스크|파스/;
+const PHARMACY_OTC = /전문\s*의약품|처방약|약봉투|조제약|항생제|감기약|해열제|진통제|소화제|연고/;
+const SMISHING = /스미싱|피싱|사기\s*문자|택배\s*사칭|부고\s*문자|청첩장\s*링크|검찰|경찰|법원\s*출석|카드\s*승인\s*문자|링크\s*(?:눌러|누르)/;
+const GIFT = /도서|(^|[^가-힣])책([^가-힣]|$)|소설|사료|간식|꽃다발|화환|꽃배달|어버이날\s*선물|생일\s*선물/;
+const MEDICAL = /병원비|실비|실손|보험금\s*청구|보험\s*비교|보험\s*약관|진단서|수술\s*확인서|입원|영수증/;
+const AUTO = /자동차\s*보험|다이렉트\s*보험|자동차세|과태료|범칙금|타이어|엔진\s*오일/;
+const TELECOM = /인터넷\s*가입|인터넷\s*변경|인터넷\s*약정|통신비\s*할인|정수기\s*렌탈|공기청정기\s*렌탈|비데\s*렌탈|안마의자\s*렌탈|가전\s*렌탈/;
+const FINANCE = /신용카드\s*추천|카드\s*추천|체크카드|연회비\s*비교|예적금|적금|금리|대출/;
+const HOME = /이사\s*견적|입주\s*청소|보일러\s*수리|에어컨\s*청소|인테리어|상조|장례/;
+const TRAVEL = /펜션|호텔|효도\s*관광|패키지\s*여행|항공권|숙소|제주도\s*여행/;
+const SHOPPING = /최저가|가격|얼마|사\s*줘|구매|생필품|식품|마트/;
 
 const INSURANCE_FALLBACK = "https://www.fss.or.kr";
 const AUTO_FALLBACK = "https://www.knia.or.kr";
-const RENTAL_FALLBACK = "https://www.fss.or.kr";
+const TELECOM_FALLBACK = "https://www.fss.or.kr";
+const CARD_FALLBACK = "https://www.crefia.or.kr";
+const HOME_FALLBACK = "https://www.consumer.go.kr";
+const TRAVEL_FALLBACK = "https://korean.visitkorea.or.kr";
 
-export function classifySolveCategory(text: string, modelCategory?: string): SolveCategory {
-  const blob = text.replace(/\s+/g, " ");
-  if (MEDICAL.test(blob)) return "medical_insurance";
-  if (AUTO.test(blob)) return "auto_tax";
-  if (TELECOM.test(blob)) return "telecom_utility";
-  if (SHOPPING.test(blob)) return "shopping";
-  if (
-    modelCategory === "shopping" ||
-    modelCategory === "medical_insurance" ||
-    modelCategory === "auto_tax" ||
-    modelCategory === "telecom_utility" ||
-    modelCategory === "general"
-  ) {
-    return modelCategory;
-  }
-  return "general";
-}
-
-export function normalizeCategory(
-  rawCategory: string | undefined,
-  title: string,
-  body: string,
-  userQuery: string,
-): SolveCategory {
-  const blob = `${userQuery}\n${title}\n${body}`;
-  if (FORCE_MEDICAL.test(blob)) return "medical_insurance";
-  if (FORCE_AUTO.test(blob)) return "auto_tax";
-  if (FORCE_TELECOM.test(blob)) return "telecom_utility";
-  if (FORCE_GENERAL.test(blob)) return "general";
-  if (
-    rawCategory === "shopping" ||
-    rawCategory === "medical_insurance" ||
-    rawCategory === "auto_tax" ||
-    rawCategory === "telecom_utility" ||
-    rawCategory === "general"
-  ) {
-    return rawCategory;
-  }
-  return "general";
-}
+export const PHARMACY_MAP_URL = "https://m.map.naver.com/search2/search.naver?query=열린약국";
 
 const DOC_NOUN = /약관|서류|고지서|영수증|약봉투|처방전|계약서|안내문/;
 const DOC_VERB = /확인|설명|봐\s*줘|읽어|풀이|해석/;
@@ -60,6 +27,41 @@ const BLURRY = /흐려|흐릿|잘 안 보여|글자가 안|판독할 수 없/;
 
 export const NEED_PHOTO_COPY = "아직 서류를 보지 못했어요. 아래 버튼을 눌러 서류를 비춰 찍어주시면 알기 쉽게 정리해 드릴게요!";
 export const BLURRY_COPY = "글씨가 흐려서 잘 안 보여요. 밝은 곳에서 글자가 크게 나오게 다시 찍어주세요!";
+
+export function isShoppingCategory(category: SolveCategory | undefined): boolean {
+  return category === "shopping_general" || category === "shopping_health" || category === "shopping_gift";
+}
+
+export function isCpaCategory(category: SolveCategory | undefined): boolean {
+  return (
+    category === "medical_insurance" ||
+    category === "auto_tax" ||
+    category === "telecom_utility" ||
+    category === "finance_card" ||
+    category === "home_service" ||
+    category === "travel_stay"
+  );
+}
+
+function compact(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+export function normalizeCategory(userQuery: string, hasImage = false): SolveCategory {
+  const query = compact(userQuery);
+  if (PHARMACY_OTC.test(query) && !HEALTH_SELLABLE.test(query)) return "pharmacy_otc";
+  if (SMISHING.test(query)) return "smishing_guard";
+  if (HEALTH_SELLABLE.test(query)) return "shopping_health";
+  if (GIFT.test(query)) return "shopping_gift";
+  if (MEDICAL.test(query)) return "medical_insurance";
+  if (AUTO.test(query)) return "auto_tax";
+  if (TELECOM.test(query)) return "telecom_utility";
+  if (FINANCE.test(query)) return "finance_card";
+  if (HOME.test(query)) return "home_service";
+  if (TRAVEL.test(query)) return "travel_stay";
+  if (SHOPPING.test(query) || (hasImage && /상품|가전|식품|생필품/.test(query))) return "shopping_general";
+  return "general";
+}
 
 export function resolveActionMode(input: {
   userQuery: string;
@@ -74,16 +76,9 @@ export function resolveActionMode(input: {
   if (input.hasImage && (input.modelMode === "blurry_photo" || BLURRY.test(`${input.title}\n${input.body}`))) return "blurry_photo";
   if (/써\s*줘|적어\s*줘|작성/.test(query) && /문자|카톡|멘트|문장|메일|답장|거절/.test(query)) return "draft_copy";
   if (/거절/.test(query) && /문자|카톡|멘트/.test(query)) return "draft_copy";
-  if (input.category === "shopping" || /최저가/.test(query)) return "product_analyzed";
+  if (isShoppingCategory(input.category)) return "product_analyzed";
   if (input.hasImage) return "doc_analyzed";
   return "simple_qa";
-}
-
-export function categoryForQuery(category: SolveCategory, userQuery: string): SolveCategory {
-  if (/최저가/.test(userQuery) && !DOC_NOUN.test(userQuery) && !/보험|실비|병원|자동차세|과태료|통신비|고지서/.test(userQuery)) {
-    return "shopping";
-  }
-  return category;
 }
 
 function httpsUrl(value: string | undefined, fallback: string): string {
@@ -94,20 +89,38 @@ function httpsUrl(value: string | undefined, fallback: string): string {
 export function affiliateOffer(category: SolveCategory | undefined): { label: string; href: string } | null {
   if (category === "medical_insurance") {
     return {
-      label: "내 병원비 보험금 청구 & 무료 보장 점검하기",
+      label: "🏥 내 병원비 보험금 청구 & 무료 보장 점검",
       href: httpsUrl(process.env.NEXT_PUBLIC_CPA_INSURANCE_URL, INSURANCE_FALLBACK),
     };
   }
   if (category === "auto_tax") {
     return {
-      label: "내 차 다이렉트 보험료 1분 비교하기",
+      label: "🚗 내 차 다이렉트 보험료 1분 최저가 비교",
       href: httpsUrl(process.env.NEXT_PUBLIC_CPA_AUTO_URL, AUTO_FALLBACK),
     };
   }
   if (category === "telecom_utility") {
     return {
-      label: "인터넷·가전 렌탈 월 요금 할인 혜택 확인하기",
-      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_RENTAL_URL, RENTAL_FALLBACK),
+      label: "📺 인터넷·가전 렌탈 최대 사은품·할인 확인",
+      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_TELECOM_URL, httpsUrl(process.env.NEXT_PUBLIC_CPA_RENTAL_URL, TELECOM_FALLBACK)),
+    };
+  }
+  if (category === "finance_card") {
+    return {
+      label: "💳 내 소비 패턴 맞춤 혜택 카드 비교하기",
+      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_CARD_URL, CARD_FALLBACK),
+    };
+  }
+  if (category === "home_service") {
+    return {
+      label: "🏠 우리 동네 무료 방문 견적 비교하기",
+      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_HOME_URL, HOME_FALLBACK),
+    };
+  }
+  if (category === "travel_stay") {
+    return {
+      label: "✈️ 최저가 숙소·여행 상품 바로 보기",
+      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_TRAVEL_URL, TRAVEL_FALLBACK),
     };
   }
   return null;

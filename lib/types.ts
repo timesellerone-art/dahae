@@ -28,7 +28,20 @@ export type Intent = (typeof INTENTS)[number];
 export type ActionType = (typeof ACTION_TYPES)[number];
 export type RiskLevel = "SAFE" | "WARNING" | "DANGER";
 export type AnswerSource = "gemini" | "guide" | "live";
-export const SOLVE_CATEGORIES = ["shopping", "medical_insurance", "auto_tax", "telecom_utility", "general"] as const;
+export const SOLVE_CATEGORIES = [
+  "pharmacy_otc",
+  "smishing_guard",
+  "general",
+  "shopping_general",
+  "shopping_health",
+  "shopping_gift",
+  "medical_insurance",
+  "auto_tax",
+  "telecom_utility",
+  "finance_card",
+  "home_service",
+  "travel_stay",
+] as const;
 export type SolveCategory = (typeof SOLVE_CATEGORIES)[number];
 export const ACTION_MODES = ["need_photo", "blurry_photo", "draft_copy", "doc_analyzed", "product_analyzed", "simple_qa"] as const;
 export type ActionMode = (typeof ACTION_MODES)[number];

@@ -14,27 +14,9 @@ const BEG_OFFERS = [
   (name: string) => `${name} 사 주면 칭찬은 세 번 바로 갈게요.`,
 ];
 
-const STRONG = /마트|영양제|냉장고|식재료|재료|요리|맛집|메뉴|최저가|음식|반찬|식당/;
-const PRODUCT = /상품|영양|건강식품/;
-
-function isCommerce(result: SolveResult, text: string): boolean {
+function isCommerce(result: SolveResult): boolean {
   if (result.riskLevel === "DANGER") return false;
-  if (result.category === "shopping") return true;
-  if (result.intent === "PRICE_CHECK" || result.intent === "SOCIAL_REQUEST") return true;
-  if (
-    result.intent === "SCAM_CHECK" ||
-    result.intent === "PHARMACY_SEARCH" ||
-    result.intent === "MEMO" ||
-    result.intent === "DUTCH_PAY" ||
-    result.intent === "TRANSLATE" ||
-    result.intent === "COPYWRITING"
-  ) {
-    return false;
-  }
-  const blob = `${text}\n${result.displayTitle}\n${result.displayBody}`;
-  if (STRONG.test(text) || STRONG.test(result.displayTitle) || STRONG.test(result.displayBody)) return true;
-  if (specificProductName(result.displayTitle, result.displayBody)) return true;
-  return result.intent === "IMAGE_EXPLAIN" && PRODUCT.test(blob);
+  return result.category === "shopping_general" || result.category === "shopping_health" || result.category === "shopping_gift";
 }
 
 function keywordOf(result: SolveResult, text: string): string {
@@ -59,7 +41,7 @@ export function begShareText(name: string, url: string): string {
 }
 
 export function withCommerceActions(result: SolveResult, text: string): SolveResult {
-  if (!isCommerce(result, text)) return result;
+  if (!isCommerce(result)) return result;
   const blob = `${text}\n${result.displayTitle}\n${result.displayBody}`;
   const keyword = keywordOf(result, text);
   const coupang = coupangPartnersUrl(keyword);
@@ -72,7 +54,7 @@ export function withCommerceActions(result: SolveResult, text: string): SolveRes
     displayBody,
     actions: [
       ...rest.slice(0, 4),
-      { type: "COUPANG_SEARCH", label: "🛒 쿠팡 최저가 확인하기", payload: coupang },
+      { type: "COUPANG_SEARCH", label: "🛒 쿠팡 최저가 바로 확인하기", payload: coupang },
       { type: "ITEM_BEG_SHARE", label: "🎁 가족·친구에게 사달라고 조르기", payload: `${keyword}\n${shareType}` },
     ],
   };

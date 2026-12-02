@@ -103,9 +103,10 @@ export function PricingScreen() {
             월 {TOGETHER_PRICE.toLocaleString("ko-KR")}원
           </p>
           <ul className="mt-4 flex flex-col gap-2.5">
+            <Perk light>모든 광고 완전 제거</Perk>
             <Perk light>2인 계정 연동</Perk>
             <Perk light>
-              합산 하루 {TOGETHER_DAILY_LIMIT}회 / 월 {TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회
+              하루 {TOGETHER_DAILY_LIMIT}회 / 월 {TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회
             </Perk>
             <Perk light>스미싱 위험 시 파트너 자동 알림</Perk>
           </ul>

@@ -26,7 +26,7 @@ export function QuotaModal({
         <p className="font-medium">플러스나 투게더로 이어 가거나, 가족·친구에게 이용권을 부탁할 수 있어요.</p>
         {canReward ? (
           <button type="button" onClick={onReward} className="min-h-14 rounded-2xl bg-[var(--charcoal)] font-black text-white">
-            광고 보고 3회 더
+            광고 1편 보고 오늘 추가 쓰기
           </button>
         ) : null}
         <Link href="/pricing" className="inline-flex min-h-14 items-center justify-center rounded-2xl bg-[var(--green)] font-black text-white">

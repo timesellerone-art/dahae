@@ -13,10 +13,11 @@ import {
   Volume2,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { affiliateOffer, normalizeCategory } from "@/lib/affiliate";
+import { affiliateOffer, isCpaCategory, isShoppingCategory, PHARMACY_MAP_URL } from "@/lib/affiliate";
+import { coupangPartnersUrl } from "@/lib/coupang";
 import { runAction } from "@/lib/run-action";
 import { speak } from "@/lib/speech";
-import type { ActionMode, ActionType, SolveAction, SolveCategory, SolveResult } from "@/lib/types";
+import { SOLVE_CATEGORIES, type ActionMode, type ActionType, type SolveAction, type SolveCategory, type SolveResult } from "@/lib/types";
 
 const ICONS: Record<ActionType, typeof Phone> = {
   PHONE_CALL: Phone,
@@ -45,11 +46,8 @@ function askedQuery(result: SolveResult): string {
 }
 
 function finalCategoryOf(result: SolveResult): SolveCategory {
-  return normalizeCategory(result.category, result.displayTitle, result.displayBody, askedQuery(result));
-}
-
-function isShopping(result: SolveResult): boolean {
-  return finalCategoryOf(result) === "shopping";
+  if (result.category && (SOLVE_CATEGORIES as readonly string[]).includes(result.category)) return result.category;
+  return "general";
 }
 
 function modeOf(result: SolveResult): ActionMode {
@@ -68,7 +66,6 @@ function modeOf(result: SolveResult): ActionMode {
 }
 
 function shownBody(result: SolveResult): string {
-  if (modeOf(result) === "product_analyzed" && isShopping(result)) return result.displayBody;
   return result.displayBody
     .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
     .replace(/\n{3,}/g, "\n\n")
@@ -98,26 +95,39 @@ export function ResultPanel({
   const [busy, setBusy] = useState<number | null>(null);
   const danger = result.riskLevel === "DANGER";
   const warning = result.riskLevel === "WARNING";
-  const nearby =
-    !result.actions.some((action) => action.type === "PHONE_CALL") &&
-    /약국|병원|응급실|위치가 필요/.test(result.displayTitle);
   const note = footnote(result);
   const mode = modeOf(result);
   const category = finalCategoryOf(result);
   const body = shownBody(result);
-  const cameraFirst =
-    mode === "need_photo" || mode === "blurry_photo" || body.includes("비춰 찍어") || body.includes("찍어주시면");
-  const offer = result.riskLevel === "DANGER" ? null : affiliateOffer(category);
-  const showCopy = !cameraFirst && (mode === "draft_copy" || mode === "doc_analyzed");
-  const showCommerce = !cameraFirst && mode === "product_analyzed" && category === "shopping";
-  const showOffer = Boolean(offer) && (cameraFirst || (!showCommerce && (mode === "doc_analyzed" || mode === "simple_qa")));
-  const offerIsMain = !cameraFirst && (mode === "doc_analyzed" || mode === "simple_qa");
+  const query = askedQuery(result);
+  const shopping = isShoppingCategory(category);
+  const pharmacy = category === "pharmacy_otc";
+  const isolated = category === "smishing_guard" || category === "general";
+  const cameraFirst = mode === "need_photo" || mode === "blurry_photo" || body.includes("비춰 찍어") || body.includes("찍어주시면");
+  const offer = isCpaCategory(category) ? affiliateOffer(category) : null;
+  const showCopy =
+    !cameraFirst &&
+    (pharmacy || (Boolean(offer) && mode === "doc_analyzed") || (isolated && mode === "draft_copy"));
+  const showCommerce = !cameraFirst && shopping;
+  const showOffer = Boolean(offer) && !showCommerce && !pharmacy;
+  const offerIsMain = !cameraFirst;
   const copyPayload = result.actions.find((action) => action.type === "COPY_TEXT")?.payload || body;
-  const commerce = showCommerce ? result.actions.filter(isCommerceAction) : [];
+  const coupangAction = result.actions.find((action) => action.type === "COUPANG_SEARCH");
+  const begAction = result.actions.find((action) => action.type === "ITEM_BEG_SHARE");
   const extras =
-    cameraFirst || mode === "draft_copy"
+    cameraFirst || pharmacy || shopping || showOffer || category === "smishing_guard" || mode === "draft_copy"
       ? []
       : result.actions.filter((action) => !isCommerceAction(action) && action.type !== "COPY_TEXT");
+  const nearby =
+    !cameraFirst &&
+    !pharmacy &&
+    !shopping &&
+    !showOffer &&
+    category !== "smishing_guard" &&
+    !result.actions.some((action) => action.type === "PHONE_CALL") &&
+    /약국|병원|응급실|위치가 필요/.test(result.displayTitle);
+  const coupangPayload = coupangAction?.payload || coupangPartnersUrl(query || result.displayTitle);
+  const begPayload = begAction?.payload || `${query || result.displayTitle}\nshopping`;
   const cameraLabel = mode === "blurry_photo" ? "📷 다시 선명하게 찍기" : "📷 서류·약관 사진 찍어서 확인하기";
   const mainClass = `flex min-h-16 items-center justify-center gap-3 rounded-2xl px-4 text-center leading-snug font-black ${
     danger ? "bg-white text-[var(--danger)]" : "bg-[var(--green)] text-white"
@@ -125,6 +135,7 @@ export function ResultPanel({
   const subClass = `flex min-h-16 items-center justify-center gap-3 rounded-2xl border-2 px-4 text-center leading-snug font-black ${
     danger ? "border-white bg-white text-[var(--danger)]" : "border-[var(--charcoal)] bg-white text-[var(--charcoal)]"
   }`;
+  const copyClass = pharmacy || (Boolean(offer) && mode === "doc_analyzed") ? subClass : mainClass;
 
   async function onAction(action: SolveAction, index: number) {
     if (busy !== null) return;
@@ -166,39 +177,48 @@ export function ResultPanel({
             {offer.label}
           </a>
         ) : null}
+        {!cameraFirst && pharmacy ? (
+          <a href={PHARMACY_MAP_URL} target="_blank" rel="noopener noreferrer" className={mainClass}>
+            💊 가까운 열린 약국 찾기
+          </a>
+        ) : null}
+        {showCommerce ? (
+          <>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void onAction({ type: "COUPANG_SEARCH", label: "🛒 쿠팡 최저가 바로 확인하기", payload: coupangPayload }, 1)}
+              className={mainClass}
+            >
+              <ShoppingBag aria-hidden size={26} strokeWidth={2.4} />
+              {busy === 1 ? "열고 있어요" : "🛒 쿠팡 최저가 바로 확인하기"}
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void onAction({ type: "ITEM_BEG_SHARE", label: "🎁 가족·친구에게 사달라고 조르기", payload: begPayload }, 2)}
+              className={subClass}
+            >
+              {busy === 2 ? "열고 있어요" : "🎁 가족·친구에게 사달라고 조르기"}
+            </button>
+          </>
+        ) : null}
         {!cameraFirst && showOffer && offer ? (
           <a href={offer.href} target="_blank" rel="noopener noreferrer" className={offerIsMain ? mainClass : subClass}>
             {offer.label}
           </a>
         ) : null}
-        {!cameraFirst && showCopy ? (
+        {showCopy ? (
           <button
             type="button"
             disabled={busy !== null}
             onClick={() => void onAction({ type: "COPY_TEXT", label: "내용 복사하기", payload: copyPayload }, 0)}
-            className={mode === "doc_analyzed" && offer ? subClass : mainClass}
+            className={copyClass}
           >
             <Copy aria-hidden size={26} strokeWidth={2.4} />
             {busy === 0 ? "열고 있어요" : "내용 복사하기"}
           </button>
         ) : null}
-        {!cameraFirst && showCommerce
-          ? commerce.map((action, index) => {
-              const Icon = ICONS[action.type];
-              return (
-                <button
-                  key={`${action.type}-${action.label}`}
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void onAction(action, index + 1)}
-                  className={index === 0 ? mainClass : subClass}
-                >
-                  <Icon aria-hidden size={26} strokeWidth={2.4} />
-                  {busy === index + 1 ? "열고 있어요" : action.label}
-                </button>
-              );
-            })
-          : null}
         {extras.map((action, index) => {
           const Icon = ICONS[action.type];
           const busyIndex = 20 + index;
@@ -215,6 +235,11 @@ export function ResultPanel({
             </button>
           );
         })}
+        {showCommerce ? (
+          <p className="text-center text-[0.85rem] font-medium">
+            쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.
+          </p>
+        ) : null}
         {nearby ? (
           <button
             type="button"

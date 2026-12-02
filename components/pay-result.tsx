@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { PLUS_DAILY_LIMIT, PLUS_MONTHLY_LIMIT, TOGETHER_DAILY_LIMIT, TOGETHER_MONTHLY_LIMIT } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
 import { setActivePlan } from "@/lib/local-store";
 
@@ -38,8 +39,8 @@ function confirmPayment(paymentKey: string, orderId: string, amount: string) {
       connectCode: data.connectCode ?? null,
       message:
         data.plan === "together"
-          ? "투게더를 켰어요. 두 사람이 하루 100회까지 쓸 수 있어요."
-          : "플러스를 켰어요. 광고 없이 하루 20회, 한 달 600회까지 쓸 수 있어요.",
+          ? `투게더를 켰어요. 광고 없이 하루 ${TOGETHER_DAILY_LIMIT}회, 한 달 ${TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회까지 쓸 수 있어요.`
+          : `플러스를 켰어요. 광고 없이 하루 ${PLUS_DAILY_LIMIT}회, 한 달 ${PLUS_MONTHLY_LIMIT.toLocaleString("ko-KR")}회까지 쓸 수 있어요.`,
     };
   })();
   confirmations.set(paymentKey, pending);
