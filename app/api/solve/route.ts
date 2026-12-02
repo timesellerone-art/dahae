@@ -219,6 +219,10 @@ function applySituation(result: SolveResult, category: SolveCategory, mode: Acti
       action.type === "COPY_TEXT" && /^내용\s*복사/.test(action.label) ? { ...action, label: "내용 복사하기" } : action,
     );
   }
+  if (mode === "draft_copy") actions = actions.filter((action) => action.type === "COPY_TEXT");
+  if (mode === "need_photo" || mode === "blurry_photo" || mode === "simple_qa") {
+    actions = actions.filter((action) => action.type !== "COPY_TEXT" && action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
+  }
   return { ...result, category, actionMode: mode, displayBody, summarySpeech, actions, userQuery };
 }
 

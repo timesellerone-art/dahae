@@ -104,18 +104,21 @@ export function ResultPanel({
   const note = footnote(result);
   const mode = modeOf(result);
   const category = finalCategoryOf(result);
+  const body = shownBody(result);
+  const cameraFirst =
+    mode === "need_photo" || mode === "blurry_photo" || body.includes("비춰 찍어") || body.includes("찍어주시면");
   const offer = result.riskLevel === "DANGER" ? null : affiliateOffer(category);
-  const showCamera = mode === "need_photo" || mode === "blurry_photo";
-  const showCopy = mode === "draft_copy" || mode === "doc_analyzed";
-  const showCommerce = mode === "product_analyzed" && category === "shopping";
-  const showOffer = Boolean(offer) && (showCamera || mode === "doc_analyzed" || mode === "simple_qa");
-  const offerIsMain = mode === "doc_analyzed" || mode === "simple_qa";
-  const copyPayload = result.actions.find((action) => action.type === "COPY_TEXT")?.payload || shownBody(result);
+  const showCopy = !cameraFirst && (mode === "draft_copy" || mode === "doc_analyzed");
+  const showCommerce = !cameraFirst && mode === "product_analyzed" && category === "shopping";
+  const showOffer = Boolean(offer) && (cameraFirst || (!showCommerce && (mode === "doc_analyzed" || mode === "simple_qa")));
+  const offerIsMain = !cameraFirst && (mode === "doc_analyzed" || mode === "simple_qa");
+  const copyPayload = result.actions.find((action) => action.type === "COPY_TEXT")?.payload || body;
   const commerce = showCommerce ? result.actions.filter(isCommerceAction) : [];
   const extras =
-    showCamera || mode === "simple_qa"
+    cameraFirst || mode === "draft_copy"
       ? []
       : result.actions.filter((action) => !isCommerceAction(action) && action.type !== "COPY_TEXT");
+  const cameraLabel = mode === "blurry_photo" ? "📷 다시 선명하게 찍기" : "📷 서류·약관 사진 찍어서 확인하기";
   const mainClass = `flex min-h-16 items-center justify-center gap-3 rounded-2xl px-4 text-center leading-snug font-black ${
     danger ? "bg-white text-[var(--danger)]" : "bg-[var(--green)] text-white"
   }`;
@@ -150,20 +153,25 @@ export function ResultPanel({
       <h1 className={`text-[1.7rem] leading-tight font-black ${danger ? "text-white" : "text-[var(--green)]"}`}>
         {result.displayTitle}
       </h1>
-      <p className="whitespace-pre-wrap font-medium">{shownBody(result)}</p>
+      <p className="whitespace-pre-wrap font-medium">{body}</p>
       {result.source === "guide" ? <p className="text-[0.9rem] font-bold">간단한 안내로 답했어요.</p> : null}
       <div className="flex flex-col gap-3">
-        {showCamera && onOpenCamera ? (
-          <button type="button" onClick={onOpenCamera} className={mainClass}>
-            📷 서류·약관 사진 찍어서 확인하기
+        {cameraFirst ? (
+          <button type="button" onClick={() => onOpenCamera?.()} className={mainClass}>
+            {cameraLabel}
           </button>
         ) : null}
-        {showOffer && offer && !showCamera ? (
+        {cameraFirst && showOffer && offer ? (
+          <a href={offer.href} target="_blank" rel="noopener noreferrer" className={`${subClass} bg-white`}>
+            {offer.label}
+          </a>
+        ) : null}
+        {!cameraFirst && showOffer && offer ? (
           <a href={offer.href} target="_blank" rel="noopener noreferrer" className={offerIsMain ? mainClass : subClass}>
             {offer.label}
           </a>
         ) : null}
-        {showCopy ? (
+        {!cameraFirst && showCopy ? (
           <button
             type="button"
             disabled={busy !== null}
@@ -174,26 +182,23 @@ export function ResultPanel({
             {busy === 0 ? "열고 있어요" : "내용 복사하기"}
           </button>
         ) : null}
-        {showCamera && showOffer && offer ? (
-          <a href={offer.href} target="_blank" rel="noopener noreferrer" className={subClass}>
-            {offer.label}
-          </a>
-        ) : null}
-        {commerce.map((action, index) => {
-          const Icon = ICONS[action.type];
-          return (
-            <button
-              key={`${action.type}-${action.label}`}
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void onAction(action, index + 1)}
-              className={index === 0 ? mainClass : subClass}
-            >
-              <Icon aria-hidden size={26} strokeWidth={2.4} />
-              {busy === index + 1 ? "열고 있어요" : action.label}
-            </button>
-          );
-        })}
+        {!cameraFirst && showCommerce
+          ? commerce.map((action, index) => {
+              const Icon = ICONS[action.type];
+              return (
+                <button
+                  key={`${action.type}-${action.label}`}
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void onAction(action, index + 1)}
+                  className={index === 0 ? mainClass : subClass}
+                >
+                  <Icon aria-hidden size={26} strokeWidth={2.4} />
+                  {busy === index + 1 ? "열고 있어요" : action.label}
+                </button>
+              );
+            })
+          : null}
         {extras.map((action, index) => {
           const Icon = ICONS[action.type];
           const busyIndex = 20 + index;
