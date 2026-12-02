@@ -1,5 +1,5 @@
 import { Type } from "@google/genai";
-import { ACTION_TYPES, INTENTS, type ActionType, type Intent, type RiskLevel, type SolveResult } from "@/lib/types";
+import { ACTION_TYPES, INTENTS, SOLVE_CATEGORIES, type ActionType, type Intent, type RiskLevel, type SolveCategory, type SolveResult } from "@/lib/types";
 
 export const SOLVE_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -9,6 +9,7 @@ export const SOLVE_RESPONSE_SCHEMA = {
     displayTitle: { type: Type.STRING },
     displayBody: { type: Type.STRING },
     riskLevel: { type: Type.STRING, enum: ["SAFE", "WARNING", "DANGER"] },
+    category: { type: Type.STRING, enum: [...SOLVE_CATEGORIES] },
     actions: {
       type: Type.ARRAY,
       items: {
@@ -22,7 +23,7 @@ export const SOLVE_RESPONSE_SCHEMA = {
       },
     },
   },
-  required: ["intent", "summarySpeech", "displayTitle", "displayBody", "riskLevel", "actions"],
+  required: ["intent", "summarySpeech", "displayTitle", "displayBody", "riskLevel", "category", "actions"],
 };
 
 function clip(value: unknown, max: number): string {
@@ -63,12 +64,16 @@ export function parseSolveResult(raw: string): Omit<SolveResult, "source" | "mod
   const summarySpeech = clip(record.summarySpeech, 500);
   const displayTitle = clip(record.displayTitle, 80);
   if (!displayBody || !summarySpeech || !displayTitle) return null;
+  const category = SOLVE_CATEGORIES.includes(record.category as SolveCategory)
+    ? (record.category as SolveCategory)
+    : "general";
   return {
     intent: intent as Intent,
     summarySpeech,
     displayTitle,
     displayBody,
     riskLevel: risk as RiskLevel,
+    category,
     actions,
   };
 }

@@ -1,7 +1,7 @@
 import { begShareText } from "@/lib/commerce";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import type { SolveAction } from "@/lib/types";
-import { shareKakaoText } from "@/lib/kakao";
+import { shareKakaoFeed, shareKakaoText } from "@/lib/kakao";
 import { copyText, saveLocalMemo } from "@/lib/local-store";
 import { getDeviceId } from "@/lib/device";
 import { speak } from "@/lib/speech";
@@ -69,17 +69,13 @@ function scheduleAlarm(payload: string): string {
 export async function runAction(action: SolveAction): Promise<string> {
   switch (action.type) {
     case "ITEM_BEG_SHARE": {
-      const url = action.payload.match(/https?:\/\/\S+/)?.[0] ?? "";
-      const name =
-        action.payload
-          .split("\n")
-          .map((line) => line.replace(/https?:\/\/\S+/g, "").trim())
-          .find((line) => line.length >= 2) || "이거";
-      const message = begShareText(name, url);
-      const channel = await shareKakaoText(message, url || undefined);
+      const [nameLine = "", typeLine = ""] = action.payload.split("\n").map((line) => line.trim());
+      const name = nameLine.replace(/https?:\/\/\S+/g, "").trim() || "이거";
+      const type = typeLine === "food" || typeLine === "pass" ? typeLine : "shopping";
+      const message = begShareText(name, "");
+      const channel = await shareKakaoFeed({ itemName: name, type, message });
       if (channel === "copy") {
-        await copyText(message);
-        return "공유 창이 없어 상품 링크와 함께 문장을 복사했어요.";
+        return "공유 창이 없어 조르기 링크를 복사했어요.";
       }
       return channel === "kakao" ? "카카오 공유 창을 열었어요." : "공유 창을 열었어요.";
     }

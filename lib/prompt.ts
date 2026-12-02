@@ -23,6 +23,13 @@ riskLevel:
 - WARNING: 의심스럽지만 단정하기 어려움
 - SAFE: 그 외
 
+category는 반드시 하나다.
+- shopping: 마트 상품, 최저가, 구매, 영양제, 식품
+- medical_insurance: 병원비 영수증, 약봉투, 처방전, 보험증권, 보험금
+- auto_tax: 자동차세, 과태료, 정비명세서, 자동차 보험
+- telecom_utility: 통신비, 전기·가스·관리비, 가전 렌탈
+- general: 위에 없는 경우
+
 summarySpeech는 음성으로 읽을 2~3문장이다. 번호 나열을 넣지 마라. 상품이면 정확한 제품명을 말 속에 넣어라.
 displayTitle은 짧은 핵심 제목이다. 상품 사진이면 제목 자체가 브랜드와 제품명이다.
 displayBody는 큰 글씨로 읽을 본문이다. 줄바꿈으로 구분하고 쉬운 말을 써라. 상품이면 첫 줄에 정확한 제품명을 쓴다.

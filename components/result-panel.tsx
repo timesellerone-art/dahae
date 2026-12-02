@@ -13,6 +13,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { affiliateOffer } from "@/lib/affiliate";
 import { runAction } from "@/lib/run-action";
 import { speak } from "@/lib/speech";
 import type { ActionType, SolveResult } from "@/lib/types";
@@ -59,6 +60,7 @@ export function ResultPanel({
     !result.actions.some((action) => action.type === "PHONE_CALL") &&
     /약국|병원|응급실|위치가 필요/.test(result.displayTitle);
   const note = footnote(result);
+  const offer = result.riskLevel === "DANGER" ? null : affiliateOffer(result.category);
 
   async function onAction(index: number) {
     const action = result.actions[index];
@@ -112,6 +114,18 @@ export function ResultPanel({
             </button>
           );
         })}
+        {offer ? (
+          <a
+            href={offer.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`flex min-h-16 items-center justify-center rounded-2xl border-2 px-4 text-center leading-snug font-black ${
+              danger ? "border-white bg-white text-[var(--danger)]" : "border-[var(--charcoal)] bg-white text-[var(--charcoal)]"
+            }`}
+          >
+            {offer.label}
+          </a>
+        ) : null}
         {nearby ? (
           <button
             type="button"

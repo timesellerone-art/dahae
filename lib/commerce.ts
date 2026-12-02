@@ -19,6 +19,7 @@ const PRODUCT = /상품|영양|건강식품/;
 
 function isCommerce(result: SolveResult, text: string): boolean {
   if (result.riskLevel === "DANGER") return false;
+  if (result.category === "shopping") return true;
   if (result.intent === "PRICE_CHECK" || result.intent === "SOCIAL_REQUEST") return true;
   if (
     result.intent === "SCAM_CHECK" ||
@@ -62,9 +63,7 @@ export function withCommerceActions(result: SolveResult, text: string): SolveRes
   const blob = `${text}\n${result.displayTitle}\n${result.displayBody}`;
   const keyword = keywordOf(result, text);
   const coupang = coupangPartnersUrl(keyword);
-  const shareUrl = /맛집|메뉴|식당/.test(blob)
-    ? `https://map.kakao.com/link/search/${encodeURIComponent(keyword)}`
-    : coupang;
+  const shareType = /맛집|메뉴|식당|기프티콘|음식|배달/.test(blob) ? "food" : "shopping";
   const rest = result.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
   const disclosure = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
   const displayBody = result.displayBody.includes("파트너스") ? result.displayBody : `${result.displayBody}\n\n${disclosure}`;
@@ -74,7 +73,7 @@ export function withCommerceActions(result: SolveResult, text: string): SolveRes
     actions: [
       ...rest.slice(0, 4),
       { type: "COUPANG_SEARCH", label: "🛒 쿠팡 최저가 확인하기", payload: coupang },
-      { type: "ITEM_BEG_SHARE", label: "🎁 가족·친구에게 사달라고 조르기", payload: `${keyword}\n${shareUrl}` },
+      { type: "ITEM_BEG_SHARE", label: "🎁 가족·친구에게 사달라고 조르기", payload: `${keyword}\n${shareType}` },
     ],
   };
 }

@@ -16,7 +16,7 @@ import { useServerPlan } from "@/components/use-server-plan";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { PHOTO_HINTS, VOICE_HINTS, WELCOME_LINE, WELCOME_SPEECH } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
-import { loadKakao, shareGiftCard } from "@/lib/kakao";
+import { loadKakao, shareGiftCard, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 import { isAdFreeExempt } from "@/lib/ad-free";
 import { adFreeLeft, noteAdFreeSpend, refreshAccount, restoreAdFreeSpend } from "@/lib/remain";
@@ -298,11 +298,14 @@ export function HomeScreen() {
     void submit({ text, imageBase64: photo.base64, imageMimeType: photo.mimeType, hintIntent });
   }
 
-  function begPlace() {
+  function begFood() {
     setBegOpen(false);
-    startListening("SOCIAL_REQUEST", {
-      cue: "먹고 싶은 맛집이나 배달을 말씀해 주세요",
-      decorate: (spoken) => `${spoken} 맛집 배달 사달라고 조르기`,
+    void shareKakaoFeed({
+      itemName: "맛있는 거",
+      type: "food",
+      message: "맛있는 거랑 기프티콘 하나만 부탁해요.",
+    }).then((channel) => {
+      if (channel === "copy") showShareToast();
     });
   }
 
@@ -548,7 +551,7 @@ export function HomeScreen() {
             {(
               [
                 ["photo", "사진 찍어 상품 조르기", Camera, "bg-[#E7F3EC] text-[#1B4332]"],
-                ["place", "맛집·배달 조르기", Utensils, "bg-[#FFF1D6] text-[#8A6420]"],
+                ["place", "맛있는 거·기프티콘 조르기", Utensils, "bg-[#FFF1D6] text-[#8A6420]"],
                 ["pass", "카카오톡으로 조르기 카드 보내기", Ticket, "bg-[#F6E7C4] text-[#8A6420]"],
               ] as const
             ).map(([id, label, Icon, tint], index) => (
@@ -557,7 +560,7 @@ export function HomeScreen() {
                 type="button"
                 onClick={() => {
                   if (id === "photo") openCamera("beg");
-                  if (id === "place") begPlace();
+                  if (id === "place") begFood();
                   if (id === "pass") begPass();
                 }}
                 className="flex items-center gap-3 rounded-[20px] bg-white px-4 py-3.5 text-left"

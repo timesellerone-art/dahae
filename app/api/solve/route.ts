@@ -13,6 +13,7 @@ import {
 } from "@/lib/pharmacy";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
+import { classifySolveCategory } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
@@ -223,7 +224,8 @@ export async function POST(request: Request) {
   }
 
   const deliver = async (result: SolveResult, model: string, usedImage: boolean) => {
-    const ready = withCommerceActions(result, text);
+    const category = classifySolveCategory(`${text}\n${result.displayTitle}\n${result.displayBody}`, result.category);
+    const ready = withCommerceActions({ ...result, category }, text);
     if (ready.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: ready.intent });
     await logUsage({ deviceId, intent: ready.intent, hasImage: usedImage, model, adFreeExempt });

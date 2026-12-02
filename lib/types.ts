@@ -28,6 +28,8 @@ export type Intent = (typeof INTENTS)[number];
 export type ActionType = (typeof ACTION_TYPES)[number];
 export type RiskLevel = "SAFE" | "WARNING" | "DANGER";
 export type AnswerSource = "gemini" | "guide" | "live";
+export const SOLVE_CATEGORIES = ["shopping", "medical_insurance", "auto_tax", "telecom_utility", "general"] as const;
+export type SolveCategory = (typeof SOLVE_CATEGORIES)[number];
 
 export interface SolveAction {
   type: ActionType;
@@ -44,6 +46,7 @@ export interface SolveResult {
   actions: SolveAction[];
   source: AnswerSource;
   model?: string;
+  category?: SolveCategory;
 }
 
 export interface SolveRequestBody {
