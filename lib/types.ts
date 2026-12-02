@@ -1,0 +1,57 @@
+export const INTENTS = [
+  "SCAM_CHECK",
+  "COPYWRITING",
+  "PHARMACY_SEARCH",
+  "IMAGE_EXPLAIN",
+  "SOCIAL_REQUEST",
+  "DUTCH_PAY",
+  "PRICE_CHECK",
+  "MEMO",
+  "TRANSLATE",
+  "GENERAL_HELP",
+] as const;
+
+export const ACTION_TYPES = [
+  "KAKAO_SHARE",
+  "ITEM_BEG_SHARE",
+  "PHONE_CALL",
+  "MAP_DIRECTION",
+  "COUPANG_SEARCH",
+  "COPY_TEXT",
+  "SAVE_MEMO",
+  "SET_ALARM",
+  "NOTIFY_PARTNER",
+  "TAXI_CALL",
+] as const;
+
+export type Intent = (typeof INTENTS)[number];
+export type ActionType = (typeof ACTION_TYPES)[number];
+export type RiskLevel = "SAFE" | "WARNING" | "DANGER";
+export type AnswerSource = "gemini" | "guide" | "live";
+
+export interface SolveAction {
+  type: ActionType;
+  label: string;
+  payload: string;
+}
+
+export interface SolveResult {
+  intent: Intent;
+  summarySpeech: string;
+  displayTitle: string;
+  displayBody: string;
+  riskLevel: RiskLevel;
+  actions: SolveAction[];
+  source: AnswerSource;
+  model?: string;
+}
+
+export interface SolveRequestBody {
+  text?: string;
+  imageBase64?: string;
+  imageMimeType?: string;
+  lat?: number;
+  lng?: number;
+  hintIntent?: Intent;
+  deviceId?: string;
+}

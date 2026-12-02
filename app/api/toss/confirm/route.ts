@@ -1,0 +1,74 @@
+import { NextResponse } from "next/server";
+import { activateSubscription } from "@/lib/billing";
+import { PLUS_DAYS, PLUS_PRICE, TOGETHER_PRICE, type PaidPlan } from "@/lib/constants";
+import { cleanDeviceId } from "@/lib/device";
+import { ensureLinkForPayment } from "@/lib/links";
+
+function planOf(amount: number): PaidPlan | null {
+  if (amount === PLUS_PRICE) return "plus";
+  if (amount === TOGETHER_PRICE) return "together";
+  return null;
+}
+
+export async function POST(request: Request) {
+  const body = (await request.json()) as {
+    paymentKey?: string;
+    orderId?: string;
+    amount?: number;
+    deviceId?: string;
+    recipientId?: string;
+    payerDeviceId?: string;
+  };
+  const paymentKey = body.paymentKey?.trim() ?? "";
+  const orderId = body.orderId?.trim() ?? "";
+  const amount = Number(body.amount);
+  const plan = planOf(amount);
+  const payer = cleanDeviceId(body.payerDeviceId) || cleanDeviceId(body.deviceId);
+  const recipient = cleanDeviceId(body.recipientId) || payer;
+  if (!paymentKey || !orderId || !plan || !recipient) {
+    return NextResponse.json({ error: "결제 정보가 맞지 않아요." }, { status: 400 });
+  }
+  const secret = process.env.TOSS_SECRET_KEY;
+  if (!secret) {
+    return NextResponse.json({ error: "결제 확인 연결이 아직 없어요." }, { status: 500 });
+  }
+  const auth = Buffer.from(`${secret}:`).toString("base64");
+  const confirm = await fetch("https://api.tosspayments.com/v1/payments/confirm", {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${auth}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ paymentKey, orderId, amount }),
+  });
+  const payload = (await confirm.json()) as { message?: string };
+  if (!confirm.ok) {
+    return NextResponse.json({ error: payload.message || "결제 확인에 실패했어요." }, { status: 400 });
+  }
+  const periodEnd = new Date(Date.now() + PLUS_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  await activateSubscription({
+    deviceId: recipient,
+    plan,
+    until: periodEnd,
+    orderId,
+    paymentKey,
+    amount,
+  });
+  const isGift = Boolean(cleanDeviceId(body.recipientId)) || orderId.startsWith("gift");
+  let connectCode: string | null = null;
+  if (isGift || plan === "together") {
+    const member = payer && payer !== recipient ? payer : null;
+    connectCode = await ensureLinkForPayment(recipient, member);
+    if (plan === "together" && member) {
+      await activateSubscription({
+        deviceId: member,
+        plan: "together",
+        until: periodEnd,
+        orderId: `share${connectCode}`,
+        paymentKey: `share${paymentKey}`.slice(0, 80),
+        amount,
+      });
+    }
+  }
+  return NextResponse.json({ ok: true, plan, currentPeriodEnd: periodEnd, connectCode });
+}
