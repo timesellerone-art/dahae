@@ -23,7 +23,8 @@ import type { SolveRequestBody, SolveResult } from "@/lib/types";
 
 const MODEL_LIST = "https://generativelanguage.googleapis.com/v1beta/models";
 const LIST_CACHE_MS = 60 * 60 * 1000;
-const GEMINI_TIMEOUT_MS = 5000;
+const GEMINI_TIMEOUT_MS = 3500;
+const MODEL_ATTEMPTS = 2;
 const DEDICATED_MODEL = /tts|image|audio|embedding/i;
 
 type ModelListResponse = {
@@ -46,14 +47,10 @@ function modelId(name: string): string {
 function flashRank(id: string): number[] | null {
   if (!/flash/i.test(id) || DEDICATED_MODEL.test(id)) return null;
   const version = id.match(/(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
-  if (!version) return [0, 0, 0, 0, /lite/i.test(id) ? 0 : 1];
-  return [
-    Number(version[1]),
-    Number(version[2] ?? 0),
-    Number(version[3] ?? 0),
-    /preview|exp/i.test(id) ? 1 : 0,
-    /lite/i.test(id) ? 0 : 1,
-  ];
+  const lite = /lite/i.test(id) ? 1 : 0;
+  const preview = /preview|exp/i.test(id) ? 1 : 0;
+  if (!version) return [lite, 0, 0, 0, preview];
+  return [lite, Number(version[1]), Number(version[2] ?? 0), Number(version[3] ?? 0), preview];
 }
 
 function newerFlash(left: string, right: string): number {
@@ -95,7 +92,7 @@ async function listFlashModels(apiKey: string): Promise<string[]> {
     const url = pageToken
       ? `${MODEL_LIST}?key=${encodeURIComponent(apiKey)}&pageSize=100&pageToken=${encodeURIComponent(pageToken)}`
       : `${MODEL_LIST}?key=${encodeURIComponent(apiKey)}&pageSize=100`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
     if (!response.ok) {
       const body = await response.text();
       const error = new Error(body || response.statusText);
@@ -141,6 +138,12 @@ function validCoord(lat: unknown, lng: unknown): lat is number {
   return typeof lat === "number" && Number.isFinite(lat) && Math.abs(lat) <= 90 && typeof lng === "number" && Number.isFinite(lng) && Math.abs(lng) <= 180;
 }
 
+function preferModel(apiKey: string, model: string) {
+  const signature = `${apiKey.length}:${apiKey.slice(-6)}`;
+  if (!flashCache || flashCache.signature !== signature) return;
+  flashCache.ids = [model, ...flashCache.ids.filter((id) => id !== model)];
+}
+
 async function callGemini(input: {
   apiKey: string;
   models: string[];
@@ -149,35 +152,38 @@ async function callGemini(input: {
   mimeType?: string;
   attempts: AttemptFailure[];
 }): Promise<{ text: string; model: string }> {
-  const ai = new GoogleGenAI({ apiKey: input.apiKey });
+  const ai = new GoogleGenAI({ apiKey: input.apiKey, apiVersion: "v1beta" });
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
     { text: input.prompt },
   ];
   if (input.imageBase64 && input.mimeType) {
     parts.push({ inlineData: inlineImage(input.imageBase64, input.mimeType) });
   }
-  const model = input.models[0];
-  if (!model) throw new Error("사용할 Gemini 모델이 없어요.");
-  try {
-    const response = await ai.models.generateContent({
-      model,
-      contents: [{ role: "user", parts }],
-      config: {
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.3,
-        maxOutputTokens: 1200,
-        responseMimeType: "application/json",
-        responseSchema: SOLVE_RESPONSE_SCHEMA,
-        thinkingConfig: { thinkingBudget: 0 },
-        abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-      },
-    });
-    if (!response.text) throw new Error("empty");
-    return { text: response.text, model };
-  } catch (error) {
-    input.attempts.push({ model, status: errorStatus(error), body: errorBody(error) });
-    throw error;
+  const models = input.models.slice(0, MODEL_ATTEMPTS);
+  let lastError: unknown = new Error("사용할 Gemini 모델이 없어요.");
+  for (const model of models) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [{ role: "user", parts }],
+        config: {
+          systemInstruction: SYSTEM_PROMPT,
+          temperature: 0.3,
+          maxOutputTokens: 1200,
+          responseMimeType: "application/json",
+          responseSchema: SOLVE_RESPONSE_SCHEMA,
+          abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+        },
+      });
+      const text = response.text?.trim();
+      if (!text) throw new Error("empty");
+      return { text, model };
+    } catch (error) {
+      input.attempts.push({ model, status: errorStatus(error), body: errorBody(error) });
+      lastError = error;
+    }
   }
+  throw lastError;
 }
 
 export async function POST(request: Request) {
@@ -250,7 +256,7 @@ export async function POST(request: Request) {
 
   const attempts: AttemptFailure[] = [];
   try {
-    const models = (await flashModels(apiKey)).slice(0, 1);
+    const models = await flashModels(apiKey);
     if (models.length === 0) {
       attempts.push({ model: "(none)", status: null, body: "generateContent를 지원하는 flash 모델이 없어요." });
       throw new Error("generateContent를 지원하는 flash 모델이 없어요.");
@@ -269,7 +275,11 @@ export async function POST(request: Request) {
       attempts,
     });
     const parsed = parseSolveResult(raw);
-    if (!parsed) throw new Error("invalid json");
+    if (!parsed) {
+      attempts.push({ model, status: 200, body: `invalid json: ${raw.slice(0, 300)}` });
+      throw new Error("invalid json");
+    }
+    preferModel(apiKey, model);
     let result: SolveResult = stripDangerousCalls({ ...parsed, source: "gemini", model }, text);
     if (result.intent === "COPYWRITING" && looksLikeScam(text)) {
       result = buildScamGuide(text, true);
