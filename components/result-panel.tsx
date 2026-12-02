@@ -2,6 +2,7 @@
 
 import {
   Bell,
+  Camera,
   Car,
   Copy,
   MapPin,
@@ -60,14 +61,33 @@ function shownBody(result: SolveResult): string {
     .trim();
 }
 
+const ASK_MORE = /보내\s*주시면|알려\s*주시면|올려\s*주시면|찍어\s*주|사진이나 내용|보여\s*주시면/;
+
+function isAnswerCopy(action: { type: string; label: string }): boolean {
+  return action.type === "COPY_TEXT" && /^내용\s*복사(하기)?$/.test(action.label.replace(/\s+/g, " ").trim());
+}
+
+function asksForSource(result: SolveResult): boolean {
+  const raw = `${result.displayTitle}\n${shownBody(result)}`;
+  if (!ASK_MORE.test(raw)) return false;
+  const kept = raw
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line && !ASK_MORE.test(line));
+  return kept.join("").replace(/\s+/g, "").length < 40;
+}
+
 function shownActions(result: SolveResult) {
-  if (isShopping(result)) return result.actions;
-  return result.actions.filter(
-    (action) =>
-      action.type !== "COUPANG_SEARCH" &&
-      action.type !== "ITEM_BEG_SHARE" &&
-      !/쿠팡 최저가|사달라고 조르기/.test(action.label),
-  );
+  const visible = isShopping(result)
+    ? result.actions
+    : result.actions.filter(
+        (action) =>
+          action.type !== "COUPANG_SEARCH" &&
+          action.type !== "ITEM_BEG_SHARE" &&
+          !/쿠팡 최저가|사달라고 조르기/.test(action.label),
+      );
+  if (!asksForSource(result)) return visible;
+  return visible.filter((action) => !isAnswerCopy(action));
 }
 
 export function ResultPanel({
@@ -75,11 +95,13 @@ export function ResultPanel({
   onClose,
   onListenAgain,
   onSearchNearby,
+  onOpenCamera,
 }: {
   result: SolveResult;
   onClose: () => void;
   onListenAgain: () => void;
   onSearchNearby: () => void;
+  onOpenCamera?: () => void;
 }) {
   const [notice, setNotice] = useState("");
   const [speechToast, setSpeechToast] = useState("");
@@ -92,6 +114,19 @@ export function ResultPanel({
     /약국|병원|응급실|위치가 필요/.test(result.displayTitle);
   const note = footnote(result);
   const offer = result.riskLevel === "DANGER" ? null : affiliateOffer(finalCategoryOf(result));
+  const needsSource = asksForSource(result);
+  const offerButton = offer ? (
+    <a
+      href={offer.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`flex min-h-16 items-center justify-center rounded-2xl border-2 px-4 text-center leading-snug font-black ${
+        danger ? "border-white bg-white text-[var(--danger)]" : "border-[var(--charcoal)] bg-white text-[var(--charcoal)]"
+      }`}
+    >
+      {offer.label}
+    </a>
+  ) : null;
 
   async function onAction(index: number) {
     const action = shownActions(result)[index];
@@ -124,8 +159,22 @@ export function ResultPanel({
       <p className="whitespace-pre-wrap font-medium">{shownBody(result)}</p>
       {result.source === "guide" ? <p className="text-[0.9rem] font-bold">간단한 안내로 답했어요.</p> : null}
       <div className="flex flex-col gap-3">
+        {needsSource ? offerButton : null}
+        {needsSource && onOpenCamera ? (
+          <button
+            type="button"
+            onClick={onOpenCamera}
+            className={`flex min-h-16 items-center justify-center gap-3 rounded-2xl px-4 text-center leading-snug font-black ${
+              danger ? "bg-white text-[var(--danger)]" : "bg-[var(--green)] text-white"
+            }`}
+          >
+            <Camera aria-hidden size={26} strokeWidth={2.4} />
+            사진 찍어서 바로 확인하기
+          </button>
+        ) : null}
         {shownActions(result).map((action, index) => {
           const Icon = ICONS[action.type];
+          const primary = !needsSource && index === 0;
           return (
             <button
               key={`${action.type}-${action.label}`}
@@ -135,7 +184,7 @@ export function ResultPanel({
               className={`flex min-h-16 items-center justify-center gap-3 rounded-2xl px-4 text-center leading-snug font-black whitespace-normal ${
                 danger
                   ? "bg-white text-[var(--danger)]"
-                  : index === 0
+                  : primary
                     ? "bg-[var(--green)] text-white"
                     : "border-2 border-[var(--charcoal)] bg-white text-[var(--charcoal)]"
               }`}
@@ -145,18 +194,7 @@ export function ResultPanel({
             </button>
           );
         })}
-        {offer ? (
-          <a
-            href={offer.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`flex min-h-16 items-center justify-center rounded-2xl border-2 px-4 text-center leading-snug font-black ${
-              danger ? "border-white bg-white text-[var(--danger)]" : "border-[var(--charcoal)] bg-white text-[var(--charcoal)]"
-            }`}
-          >
-            {offer.label}
-          </a>
-        ) : null}
+        {needsSource ? null : offerButton}
         {nearby ? (
           <button
             type="button"
