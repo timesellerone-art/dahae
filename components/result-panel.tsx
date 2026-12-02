@@ -2,7 +2,6 @@
 
 import {
   Bell,
-  Camera,
   Car,
   Copy,
   MapPin,
@@ -168,8 +167,7 @@ export function ResultPanel({
               danger ? "bg-white text-[var(--danger)]" : "bg-[var(--green)] text-white"
             }`}
           >
-            <Camera aria-hidden size={26} strokeWidth={2.4} />
-            사진 찍어서 바로 확인하기
+            📷 사진 찍어서 바로 확인하기
           </button>
         ) : null}
         {shownActions(result).map((action, index) => {

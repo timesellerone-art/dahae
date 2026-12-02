@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ChevronRight, Clipboard, Gift, Mic, Search, Ticket, Utensils, Volume2 } from "lucide-react";
+import { Camera, ChevronRight, Gift, Mic, Search, Ticket, Utensils, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppShell } from "@/components/app-shell";
 import { TabBar } from "@/components/tab-bar";
@@ -14,7 +14,7 @@ import { ResultPanel } from "@/components/result-panel";
 import { RollingHint } from "@/components/rolling-hint";
 import { useServerPlan } from "@/components/use-server-plan";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
-import { PHOTO_HINTS, VOICE_HINTS, WELCOME_LINE, WELCOME_SPEECH } from "@/lib/constants";
+import { PHOTO_HINTS, WELCOME_LINE, WELCOME_SPEECH } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
 import { loadKakao, shareGiftCard, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
@@ -35,7 +35,6 @@ type SubmitInput = {
   withLocation?: boolean;
 };
 
-const CLIP_GUIDE = "문자 앱에서 의심 문자를 꾹 눌러 '복사'한 뒤 이 버튼을 눌러주세요";
 const CARD_SHADOW = "0 14px 32px -18px rgba(31,41,55,0.28), 0 2px 8px rgba(31,41,55,0.04)";
 const PRESS = "ring-1 ring-inset ring-white/30 transition-all duration-150 active:scale-[0.96]";
 const BEAD =
@@ -315,23 +314,6 @@ export function HomeScreen() {
     shareToastTimer.current = window.setTimeout(() => setShareToast(""), 3400);
   }
 
-  async function checkCopiedText() {
-    setError("");
-    let copied = "";
-    try {
-      copied = (await navigator.clipboard.readText()).trim();
-    } catch {
-      copied = "";
-    }
-    if (!copied) {
-      setHelper(CLIP_GUIDE);
-      speak(CLIP_GUIDE);
-      return;
-    }
-    setHelper("");
-    void submit({ text: copied.slice(0, 4000), hintIntent: "SCAM_CHECK" });
-  }
-
   function begPass() {
     setBegOpen(false);
     setQuotaOpen(false);
@@ -422,7 +404,7 @@ export function HomeScreen() {
                 </span>
                 <span className="relative text-center text-[clamp(16px,1rem,18px)] leading-tight font-black tracking-[-0.04em]">말로 시키기</span>
                 <span className={`${CAPSULE} relative flex min-h-[2.35rem] items-center justify-center leading-tight`}>
-                  <RollingHint hints={VOICE_HINTS} wrap />
+                  <span className="block leading-tight break-keep">예) 이상한 문자 왔는데 사기일까?</span>
                 </span>
               </button>
               <button
@@ -514,14 +496,6 @@ export function HomeScreen() {
                 <span className="text-[15px] leading-tight font-semibold break-keep text-[#6B7280]">직접 글씨 입력</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => void checkCopiedText()}
-              className="flex h-auto min-h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[#1F2937] px-3 py-2 text-[14px] leading-tight font-bold break-keep text-white"
-            >
-              <Clipboard size={16} aria-hidden />
-              복사한 문자 검사
-            </button>
           </div>
         </main>
       )}
