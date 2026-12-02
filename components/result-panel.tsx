@@ -12,7 +12,7 @@ import {
   Users,
   Volume2,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { runAction } from "@/lib/run-action";
 import { speak } from "@/lib/speech";
 import type { ActionType, SolveResult } from "@/lib/types";
@@ -50,6 +50,8 @@ export function ResultPanel({
   onSearchNearby: () => void;
 }) {
   const [notice, setNotice] = useState("");
+  const [speechToast, setSpeechToast] = useState("");
+  const speechTimer = useRef(0);
   const [busy, setBusy] = useState<number | null>(null);
   const danger = result.riskLevel === "DANGER";
   const warning = result.riskLevel === "WARNING";
@@ -122,11 +124,25 @@ export function ResultPanel({
         ) : null}
       </div>
       {notice ? <p className="font-black">{notice}</p> : null}
+      {speechToast ? (
+        <p
+          role="status"
+          className="fixed bottom-[5.6rem] left-1/2 z-[90] w-[min(22rem,calc(100%-2.5rem))] -translate-x-1/2 rounded-2xl bg-[#1F2937] px-4 py-3 text-center text-[14px] leading-snug font-bold text-white shadow-[0_16px_36px_-16px_rgba(31,41,55,0.7)]"
+        >
+          {speechToast}
+        </p>
+      ) : null}
       {note ? <p className={`text-[0.9rem] font-bold ${danger ? "text-white" : ""}`}>{note}</p> : null}
       <div className="mt-auto flex flex-col gap-3 pt-2">
         <button
           type="button"
-          onClick={() => speak(result.summarySpeech)}
+          onClick={() => {
+            speak(result.summarySpeech, (message) => {
+              setSpeechToast(message);
+              window.clearTimeout(speechTimer.current);
+              speechTimer.current = window.setTimeout(() => setSpeechToast(""), 4600);
+            });
+          }}
           className={`flex min-h-14 items-center justify-center gap-2 rounded-2xl font-black ${danger ? "bg-white text-[var(--danger)]" : "bg-[var(--charcoal)] text-white"}`}
         >
           <Volume2 aria-hidden size={24} />

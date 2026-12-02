@@ -13,6 +13,7 @@ import {
 } from "@/lib/pharmacy";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
+import { applyExactProductKeyword } from "@/lib/coupang";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
 import { assertQuota, logUsage } from "@/lib/quota";
@@ -269,6 +270,7 @@ export async function POST(request: Request) {
         places?.status === "OK" ? places.places : null,
         placeKind ? nounOf(placeKind) : null,
         body.hintIntent,
+        hasImage,
       ),
       imageBase64,
       mimeType: hasImage ? mimeType : undefined,
@@ -290,7 +292,7 @@ export async function POST(request: Request) {
     if (result.actions.length === 0 && result.riskLevel !== "DANGER" && result.displayBody) {
       result.actions = [{ type: "COPY_TEXT", label: "내용 복사", payload: result.displayBody.slice(0, 1000) }];
     }
-    return deliver(result, model, hasImage);
+    return deliver(applyExactProductKeyword(result, hasImage), model, hasImage);
   } catch (error) {
     if (attempts.length === 0) {
       attempts.push({ model: "(none)", status: errorStatus(error), body: errorBody(error) });

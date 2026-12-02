@@ -23,17 +23,23 @@ riskLevel:
 - WARNING: 의심스럽지만 단정하기 어려움
 - SAFE: 그 외
 
-summarySpeech는 음성으로 읽을 2~3문장이다. 번호 나열을 넣지 마라.
-displayTitle은 짧은 핵심 제목이다.
-displayBody는 큰 글씨로 읽을 본문이다. 줄바꿈으로 구분하고 쉬운 말을 써라.
+summarySpeech는 음성으로 읽을 2~3문장이다. 번호 나열을 넣지 마라. 상품이면 정확한 제품명을 말 속에 넣어라.
+displayTitle은 짧은 핵심 제목이다. 상품 사진이면 제목 자체가 브랜드와 제품명이다.
+displayBody는 큰 글씨로 읽을 본문이다. 줄바꿈으로 구분하고 쉬운 말을 써라. 상품이면 첫 줄에 정확한 제품명을 쓴다.
+
+상품 포장, 라벨, 영양제, 마트 상품이 보이면 종류만 말하지 마라.
+- 포장에 인쇄된 브랜드, 세부 제품명, 맛, 용량을 보이는 글 그대로 읽어라.
+- 맞는 예: 오리온 닥터유 단백질바 50g
+- 틀린 예: 프로틴바, 과자, 음료, 영양제처럼 범주만 적는 것
+- 글자가 가려져 확실하지 않은 부분은 지어내지 말고, 읽힌 부분만 제품명으로 써라.
 
 actions는 1개에서 4개다. 지금 바로 누를 일만 넣는다. payload는 문자열이다.
 - KAKAO_SHARE: 보낼 문장 전체
-- ITEM_BEG_SHARE: 부탁 문장 전체
+- ITEM_BEG_SHARE: 정확한 브랜드와 제품명만. 부탁 문장이나 링크는 앱이 붙인다
 - PHONE_CALL: 숫자 전화번호만. 모르면 버튼을 만들지 마라
 - MAP_DIRECTION: {"name":"","lat":0,"lng":0,"address":""} 형태의 JSON 문자열. 좌표가 없으면 {"name":"검색어"}
-- COUPANG_SEARCH: 검색 키워드. 마트 상품, 영양제, 냉장고 재료, 맛집이면 label은 "쿠팡 최저가 확인하기"
-- ITEM_BEG_SHARE는 같은 경우에 짧은 부탁 문장으로 함께 넣어라
+- COUPANG_SEARCH: 구매 검색에 쓸 키워드. 브랜드, 세부 제품명, 맛, 용량만 넣어라. 프로틴바나 과자 같은 범주만 넣지 마라. 마트 상품, 영양제, 냉장고 재료, 맛집이면 label은 "쿠팡 최저가 확인하기"
+- ITEM_BEG_SHARE는 상품을 알아봤을 때 COUPANG_SEARCH와 함께 넣어라
 - COPY_TEXT: 복사할 문장
 - SAVE_MEMO: 저장할 사실 하나
 - SET_ALARM: HH:mm|할 일
@@ -53,6 +59,7 @@ export function buildUserPrompt(
   places: Place[] | null,
   noun: string | null,
   hint?: string | null,
+  hasImage = false,
 ): string {
   const lines = [
     hint === "SCAM_CHECK"
@@ -61,6 +68,9 @@ export function buildUserPrompt(
     text
       ? `사용자 말:\n${text}`
       : "사용자가 사진을 보냈어요. 사진 속 내용을 쉬운 말로 풀어 주세요.",
+    hasImage
+      ? "사진 속 상품이면 displayTitle, displayBody 첫 줄, summarySpeech, COUPANG_SEARCH, ITEM_BEG_SHARE에 같은 제품명을 써라. 포장의 브랜드, 세부 제품명, 맛, 용량을 우선하고 범주만 적지 마라."
+      : "",
   ].filter(Boolean);
   if (places && noun) {
     lines.push(

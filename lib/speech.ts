@@ -52,10 +52,35 @@ export function speechErrorMessage(code: string): string {
   return "음성 인식을 시작하지 못했어요. 다시 눌러 주세요.";
 }
 
-function koreanVoice(): SpeechSynthesisVoice | undefined {
-  const voices = window.speechSynthesis.getVoices();
-  return voices.find((voice) => voice.lang.toLowerCase().startsWith("ko"));
+export const SPEECH_BLOCKED_MESSAGE =
+  "카카오톡 내 브라우저에서는 소리 재생이 제한될 수 있어요. 우측 상단 메뉴에서 다른 브라우저로 열어 주세요";
+
+function koreanVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
+  return (
+    voices.find((voice) => voice.lang.toLowerCase().replace("_", "-").startsWith("ko")) ??
+    voices.find((voice) => voice.default) ??
+    voices[0]
+  );
 }
+
+function withVoice(run: (voice: SpeechSynthesisVoice | undefined) => void) {
+  const voices = window.speechSynthesis.getVoices();
+  if (voices.length > 0) {
+    run(koreanVoice(voices));
+    return;
+  }
+  let settled = false;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    window.speechSynthesis.removeEventListener("voiceschanged", finish);
+    run(koreanVoice(window.speechSynthesis.getVoices()));
+  };
+  window.speechSynthesis.addEventListener("voiceschanged", finish);
+  window.setTimeout(finish, 300);
+}
+
+let speakToken = 0;
 
 export function shortenForSpeech(text: string): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -63,23 +88,68 @@ export function shortenForSpeech(text: string): string {
   return `${clean.slice(0, 380).replace(/\s+\S*$/, "")}.`;
 }
 
-export function speak(text: string): boolean {
-  if (typeof window === "undefined" || !window.speechSynthesis) return false;
+export function speak(text: string, onUnavailable?: (message: string) => void): boolean {
+  if (
+    typeof window === "undefined" ||
+    !window.speechSynthesis ||
+    typeof SpeechSynthesisUtterance === "undefined"
+  ) {
+    onUnavailable?.(SPEECH_BLOCKED_MESSAGE);
+    return false;
+  }
   const spoken = shortenForSpeech(text);
-  if (!spoken) return false;
-  const utterance = new SpeechSynthesisUtterance(spoken);
-  utterance.lang = "ko-KR";
-  utterance.rate = 0.95;
-  const voice = koreanVoice();
-  if (voice) utterance.voice = voice;
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(utterance);
+  if (!spoken) {
+    onUnavailable?.(SPEECH_BLOCKED_MESSAGE);
+    return false;
+  }
+  const token = ++speakToken;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    onUnavailable?.(SPEECH_BLOCKED_MESSAGE);
+    return false;
+  }
+  window.setTimeout(() => {
+    if (token !== speakToken) return;
+    withVoice((voice) => {
+      if (token !== speakToken) return;
+      try {
+        const utterance = new SpeechSynthesisUtterance(spoken);
+        utterance.lang = "ko-KR";
+        utterance.rate = 0.95;
+        if (voice) utterance.voice = voice;
+        let started = false;
+        utterance.onstart = () => {
+          started = true;
+        };
+        utterance.onerror = (event) => {
+          if (event.error === "interrupted" || event.error === "canceled") return;
+          onUnavailable?.(SPEECH_BLOCKED_MESSAGE);
+        };
+        window.speechSynthesis.speak(utterance);
+        window.setTimeout(() => {
+          if (token !== speakToken || started) return;
+          if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+            onUnavailable?.(SPEECH_BLOCKED_MESSAGE);
+          }
+        }, 900);
+      } catch {
+        onUnavailable?.(SPEECH_BLOCKED_MESSAGE);
+      }
+    });
+  }, 80);
   return true;
 }
 
+let voicesWarmed = false;
+
 export function warmVoices(): void {
-  if (typeof window === "undefined" || !window.speechSynthesis) return;
+  if (voicesWarmed || typeof window === "undefined" || !window.speechSynthesis) return;
+  voicesWarmed = true;
   window.speechSynthesis.getVoices();
+  window.speechSynthesis.addEventListener("voiceschanged", () => {
+    window.speechSynthesis.getVoices();
+  });
 }
 
 export function stopSpeaking(): void {

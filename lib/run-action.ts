@@ -1,3 +1,4 @@
+import { begShareText } from "@/lib/commerce";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import type { SolveAction } from "@/lib/types";
 import { shareKakaoText } from "@/lib/kakao";
@@ -67,8 +68,22 @@ function scheduleAlarm(payload: string): string {
 
 export async function runAction(action: SolveAction): Promise<string> {
   switch (action.type) {
+    case "ITEM_BEG_SHARE": {
+      const url = action.payload.match(/https?:\/\/\S+/)?.[0] ?? "";
+      const name =
+        action.payload
+          .split("\n")
+          .map((line) => line.replace(/https?:\/\/\S+/g, "").trim())
+          .find((line) => line.length >= 2) || "이거";
+      const message = begShareText(name, url);
+      const channel = await shareKakaoText(message, url || undefined);
+      if (channel === "copy") {
+        await copyText(message);
+        return "공유 창이 없어 상품 링크와 함께 문장을 복사했어요.";
+      }
+      return channel === "kakao" ? "카카오 공유 창을 열었어요." : "공유 창을 열었어요.";
+    }
     case "KAKAO_SHARE":
-    case "ITEM_BEG_SHARE":
     case "NOTIFY_PARTNER": {
       const text = action.type === "NOTIFY_PARTNER" ? `함께 확인해요.\n${action.payload}` : action.payload;
       const channel = await shareKakaoText(text);

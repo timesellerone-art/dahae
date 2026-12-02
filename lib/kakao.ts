@@ -42,21 +42,58 @@ export function loadKakao(appKey = kakaoAppKey()): Promise<void> {
   });
 }
 
+function firstUrl(text: string): string {
+  return text.match(/https?:\/\/\S+/)?.[0] ?? "";
+}
+
+function isProductUrl(url: string): boolean {
+  return /coupang\.com|coupa\.ng/i.test(url);
+}
+
+function shareMessage(text: string, url: string): string {
+  if (!url || text.includes(url)) return text;
+  return `${text}\n${url}`;
+}
+
+function kakaoBody(sentence: string, url: string): string {
+  if (!isProductUrl(url)) return sentence.slice(0, 200);
+  const room = 200 - url.length - 1;
+  if (room < 8) return url.slice(0, 200);
+  return `${sentence.slice(0, room)}\n${url}`;
+}
+
 export async function shareKakaoText(text: string, linkUrl?: string): Promise<"kakao" | "share" | "copy"> {
   const key = kakaoAppKey();
   const origin = window.location.origin;
-  const found = text.match(/https?:\/\/\S+/);
-  const url = linkUrl || found?.[0] || origin;
-  const message = `${text}${linkUrl && !text.includes(linkUrl) ? `\n${linkUrl}` : ""}`;
-  const kakaoText = text.replace(/https?:\/\/\S+/g, "").trim().slice(0, 200) || message.slice(0, 200);
+  const url = linkUrl?.trim() || firstUrl(text) || origin;
+  const sentence = text.replace(/https?:\/\/\S+/g, "").replace(/\n{2,}/g, "\n").trim();
+  const message = shareMessage(text, url === origin ? "" : url);
+  const product = isProductUrl(url);
+  const productName = (sentence.split("\n")[0] || "이 상품 부탁해요").slice(0, 40);
   if (key) {
     try {
       await loadKakao(key);
+      if (product && origin.startsWith("https://") && window.Kakao) {
+        window.Kakao.Share.sendDefault({
+          objectType: "feed",
+          content: {
+            title: productName,
+            description: kakaoBody(sentence, url),
+            imageUrl: `${origin}/icon-512.png`,
+            link: { mobileWebUrl: url, webUrl: url },
+          },
+          buttons: [
+            { title: "상품 보러가기", link: { mobileWebUrl: url, webUrl: url } },
+            { title: "사주러 가기", link: { mobileWebUrl: url, webUrl: url } },
+          ],
+        });
+        return "kakao";
+      }
       window.Kakao?.Share.sendDefault({
         objectType: "text",
-        text: kakaoText,
+        text: product ? kakaoBody(sentence, url) : sentence.slice(0, 200) || message.slice(0, 200),
         link: { mobileWebUrl: url, webUrl: url },
-        buttonTitle: url.includes("coupang") || url.includes("map.kakao") ? "보러 가기" : "다해줘 열기",
+        buttonTitle: product ? "상품 보러가기" : url.includes("map.kakao") ? "보러 가기" : "다해줘 열기",
       });
       return "kakao";
     } catch {
@@ -65,7 +102,9 @@ export async function shareKakaoText(text: string, linkUrl?: string): Promise<"k
   }
   if (navigator.share) {
     try {
-      await navigator.share({ text: message, title: "다해줘" });
+      await navigator.share(
+        product ? { title: productName, text: `${sentence}\n${url}`, url } : { text: message, title: "다해줘" },
+      );
       return "share";
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return "share";
