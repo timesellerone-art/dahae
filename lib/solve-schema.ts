@@ -1,5 +1,5 @@
 import { Type } from "@google/genai";
-import { ACTION_TYPES, INTENTS, SOLVE_CATEGORIES, type ActionType, type Intent, type RiskLevel, type SolveCategory, type SolveResult } from "@/lib/types";
+import { ACTION_MODES, ACTION_TYPES, INTENTS, SOLVE_CATEGORIES, type ActionMode, type ActionType, type Intent, type RiskLevel, type SolveCategory, type SolveResult } from "@/lib/types";
 
 export const SOLVE_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -10,6 +10,7 @@ export const SOLVE_RESPONSE_SCHEMA = {
     displayBody: { type: Type.STRING },
     riskLevel: { type: Type.STRING, enum: ["SAFE", "WARNING", "DANGER"] },
     category: { type: Type.STRING, enum: [...SOLVE_CATEGORIES] },
+    actionMode: { type: Type.STRING, enum: [...ACTION_MODES] },
     actions: {
       type: Type.ARRAY,
       items: {
@@ -23,7 +24,7 @@ export const SOLVE_RESPONSE_SCHEMA = {
       },
     },
   },
-  required: ["intent", "summarySpeech", "displayTitle", "displayBody", "riskLevel", "category", "actions"],
+  required: ["intent", "summarySpeech", "displayTitle", "displayBody", "riskLevel", "category", "actionMode", "actions"],
 };
 
 function clip(value: unknown, max: number): string {
@@ -67,6 +68,9 @@ export function parseSolveResult(raw: string): Omit<SolveResult, "source" | "mod
   const category = SOLVE_CATEGORIES.includes(record.category as SolveCategory)
     ? (record.category as SolveCategory)
     : "general";
+  const actionMode = ACTION_MODES.includes(record.actionMode as ActionMode)
+    ? (record.actionMode as ActionMode)
+    : "simple_qa";
   return {
     intent: intent as Intent,
     summarySpeech,
@@ -74,6 +78,7 @@ export function parseSolveResult(raw: string): Omit<SolveResult, "source" | "mod
     displayBody,
     riskLevel: risk as RiskLevel,
     category,
+    actionMode,
     actions,
   };
 }

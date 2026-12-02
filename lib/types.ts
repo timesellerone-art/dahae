@@ -30,6 +30,8 @@ export type RiskLevel = "SAFE" | "WARNING" | "DANGER";
 export type AnswerSource = "gemini" | "guide" | "live";
 export const SOLVE_CATEGORIES = ["shopping", "medical_insurance", "auto_tax", "telecom_utility", "general"] as const;
 export type SolveCategory = (typeof SOLVE_CATEGORIES)[number];
+export const ACTION_MODES = ["need_photo", "blurry_photo", "draft_copy", "doc_analyzed", "product_analyzed", "simple_qa"] as const;
+export type ActionMode = (typeof ACTION_MODES)[number];
 
 export interface SolveAction {
   type: ActionType;
@@ -47,6 +49,7 @@ export interface SolveResult {
   source: AnswerSource;
   model?: string;
   category?: SolveCategory;
+  actionMode?: ActionMode;
 }
 
 export interface SolveRequestBody {

@@ -16,7 +16,7 @@ import { useRef, useState } from "react";
 import { affiliateOffer, normalizeCategory } from "@/lib/affiliate";
 import { runAction } from "@/lib/run-action";
 import { speak } from "@/lib/speech";
-import type { ActionType, SolveCategory, SolveResult } from "@/lib/types";
+import type { ActionMode, ActionType, SolveAction, SolveCategory, SolveResult } from "@/lib/types";
 
 const ICONS: Record<ActionType, typeof Phone> = {
   PHONE_CALL: Phone,
@@ -52,41 +52,31 @@ function isShopping(result: SolveResult): boolean {
   return finalCategoryOf(result) === "shopping";
 }
 
+function modeOf(result: SolveResult): ActionMode {
+  const mode = result.actionMode;
+  if (
+    mode === "need_photo" ||
+    mode === "blurry_photo" ||
+    mode === "draft_copy" ||
+    mode === "doc_analyzed" ||
+    mode === "product_analyzed" ||
+    mode === "simple_qa"
+  ) {
+    return mode;
+  }
+  return "simple_qa";
+}
+
 function shownBody(result: SolveResult): string {
-  if (isShopping(result)) return result.displayBody;
+  if (modeOf(result) === "product_analyzed" && isShopping(result)) return result.displayBody;
   return result.displayBody
     .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
-const ASK_MORE = /보내\s*주시면|알려\s*주시면|올려\s*주시면|찍어\s*주|사진이나 내용|보여\s*주시면/;
-
-function isAnswerCopy(action: { type: string; label: string }): boolean {
-  return action.type === "COPY_TEXT" && /^내용\s*복사(하기)?$/.test(action.label.replace(/\s+/g, " ").trim());
-}
-
-function asksForSource(result: SolveResult): boolean {
-  const raw = `${result.displayTitle}\n${shownBody(result)}`;
-  if (!ASK_MORE.test(raw)) return false;
-  const kept = raw
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter((line) => line && !ASK_MORE.test(line));
-  return kept.join("").replace(/\s+/g, "").length < 40;
-}
-
-function shownActions(result: SolveResult) {
-  const visible = isShopping(result)
-    ? result.actions
-    : result.actions.filter(
-        (action) =>
-          action.type !== "COUPANG_SEARCH" &&
-          action.type !== "ITEM_BEG_SHARE" &&
-          !/쿠팡 최저가|사달라고 조르기/.test(action.label),
-      );
-  if (!asksForSource(result)) return visible;
-  return visible.filter((action) => !isAnswerCopy(action));
+function isCommerceAction(action: SolveAction): boolean {
+  return action.type === "COUPANG_SEARCH" || action.type === "ITEM_BEG_SHARE" || /쿠팡 최저가|사달라고 조르기/.test(action.label);
 }
 
 export function ResultPanel({
@@ -112,24 +102,29 @@ export function ResultPanel({
     !result.actions.some((action) => action.type === "PHONE_CALL") &&
     /약국|병원|응급실|위치가 필요/.test(result.displayTitle);
   const note = footnote(result);
-  const offer = result.riskLevel === "DANGER" ? null : affiliateOffer(finalCategoryOf(result));
-  const needsSource = asksForSource(result);
-  const offerButton = offer ? (
-    <a
-      href={offer.href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={`flex min-h-16 items-center justify-center rounded-2xl border-2 px-4 text-center leading-snug font-black ${
-        danger ? "border-white bg-white text-[var(--danger)]" : "border-[var(--charcoal)] bg-white text-[var(--charcoal)]"
-      }`}
-    >
-      {offer.label}
-    </a>
-  ) : null;
+  const mode = modeOf(result);
+  const category = finalCategoryOf(result);
+  const offer = result.riskLevel === "DANGER" ? null : affiliateOffer(category);
+  const showCamera = mode === "need_photo" || mode === "blurry_photo";
+  const showCopy = mode === "draft_copy" || mode === "doc_analyzed";
+  const showCommerce = mode === "product_analyzed" && category === "shopping";
+  const showOffer = Boolean(offer) && (showCamera || mode === "doc_analyzed" || mode === "simple_qa");
+  const offerIsMain = mode === "doc_analyzed" || mode === "simple_qa";
+  const copyPayload = result.actions.find((action) => action.type === "COPY_TEXT")?.payload || shownBody(result);
+  const commerce = showCommerce ? result.actions.filter(isCommerceAction) : [];
+  const extras =
+    showCamera || mode === "simple_qa"
+      ? []
+      : result.actions.filter((action) => !isCommerceAction(action) && action.type !== "COPY_TEXT");
+  const mainClass = `flex min-h-16 items-center justify-center gap-3 rounded-2xl px-4 text-center leading-snug font-black ${
+    danger ? "bg-white text-[var(--danger)]" : "bg-[var(--green)] text-white"
+  }`;
+  const subClass = `flex min-h-16 items-center justify-center gap-3 rounded-2xl border-2 px-4 text-center leading-snug font-black ${
+    danger ? "border-white bg-white text-[var(--danger)]" : "border-[var(--charcoal)] bg-white text-[var(--charcoal)]"
+  }`;
 
-  async function onAction(index: number) {
-    const action = shownActions(result)[index];
-    if (!action || busy !== null) return;
+  async function onAction(action: SolveAction, index: number) {
+    if (busy !== null) return;
     setBusy(index);
     try {
       setNotice(await runAction(action));
@@ -158,41 +153,63 @@ export function ResultPanel({
       <p className="whitespace-pre-wrap font-medium">{shownBody(result)}</p>
       {result.source === "guide" ? <p className="text-[0.9rem] font-bold">간단한 안내로 답했어요.</p> : null}
       <div className="flex flex-col gap-3">
-        {needsSource ? offerButton : null}
-        {needsSource && onOpenCamera ? (
-          <button
-            type="button"
-            onClick={onOpenCamera}
-            className={`flex min-h-16 items-center justify-center gap-3 rounded-2xl px-4 text-center leading-snug font-black ${
-              danger ? "bg-white text-[var(--danger)]" : "bg-[var(--green)] text-white"
-            }`}
-          >
-            📷 사진 찍어서 바로 확인하기
+        {showCamera && onOpenCamera ? (
+          <button type="button" onClick={onOpenCamera} className={mainClass}>
+            📷 서류·약관 사진 찍어서 확인하기
           </button>
         ) : null}
-        {shownActions(result).map((action, index) => {
+        {showOffer && offer && !showCamera ? (
+          <a href={offer.href} target="_blank" rel="noopener noreferrer" className={offerIsMain ? mainClass : subClass}>
+            {offer.label}
+          </a>
+        ) : null}
+        {showCopy ? (
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void onAction({ type: "COPY_TEXT", label: "내용 복사하기", payload: copyPayload }, 0)}
+            className={mode === "doc_analyzed" && offer ? subClass : mainClass}
+          >
+            <Copy aria-hidden size={26} strokeWidth={2.4} />
+            {busy === 0 ? "열고 있어요" : "내용 복사하기"}
+          </button>
+        ) : null}
+        {showCamera && showOffer && offer ? (
+          <a href={offer.href} target="_blank" rel="noopener noreferrer" className={subClass}>
+            {offer.label}
+          </a>
+        ) : null}
+        {commerce.map((action, index) => {
           const Icon = ICONS[action.type];
-          const primary = !needsSource && index === 0;
           return (
             <button
               key={`${action.type}-${action.label}`}
               type="button"
               disabled={busy !== null}
-              onClick={() => void onAction(index)}
-              className={`flex min-h-16 items-center justify-center gap-3 rounded-2xl px-4 text-center leading-snug font-black whitespace-normal ${
-                danger
-                  ? "bg-white text-[var(--danger)]"
-                  : primary
-                    ? "bg-[var(--green)] text-white"
-                    : "border-2 border-[var(--charcoal)] bg-white text-[var(--charcoal)]"
-              }`}
+              onClick={() => void onAction(action, index + 1)}
+              className={index === 0 ? mainClass : subClass}
             >
               <Icon aria-hidden size={26} strokeWidth={2.4} />
-              {busy === index ? "열고 있어요" : action.label}
+              {busy === index + 1 ? "열고 있어요" : action.label}
             </button>
           );
         })}
-        {needsSource ? null : offerButton}
+        {extras.map((action, index) => {
+          const Icon = ICONS[action.type];
+          const busyIndex = 20 + index;
+          return (
+            <button
+              key={`${action.type}-${action.label}`}
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void onAction(action, busyIndex)}
+              className={subClass}
+            >
+              <Icon aria-hidden size={26} strokeWidth={2.4} />
+              {busy === busyIndex ? "열고 있어요" : action.label}
+            </button>
+          );
+        })}
         {nearby ? (
           <button
             type="button"

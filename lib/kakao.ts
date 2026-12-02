@@ -73,13 +73,53 @@ function plainSentence(text: string): string {
   return text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
 }
 
+export const KAKAO_TEXT_LIMIT = 200;
+
+export function buildKakaoTextShare(input: { baseUrl: string; itemName: string; type: string; message: string }): {
+  objectType: "text";
+  text: string;
+  targetUrl: string;
+  link: { webUrl: string; mobileWebUrl: string };
+  buttonTitle: "자세히 보기";
+} {
+  const baseUrl = input.baseUrl.replace(/\/$/, "") || "https://dahae-omega.vercel.app";
+  const type = (input.type.trim() || "shopping").slice(0, 24);
+  let item = (input.itemName.trim() || "선물").slice(0, 40);
+  const note = plainSentence(input.message) || `${item} 부탁해요`;
+  let msg = note;
+  const urlFor = (itemValue: string, msgValue: string) =>
+    `${baseUrl}/gift?item=${encodeURIComponent(itemValue)}&type=${encodeURIComponent(type)}&msg=${encodeURIComponent(msgValue)}`;
+  let targetUrl = urlFor(item, msg);
+  while (targetUrl.length > KAKAO_TEXT_LIMIT - 8 && (msg.length > 2 || item.length > 1)) {
+    if (msg.length > 2) msg = msg.slice(0, Math.max(2, msg.length - 4));
+    else item = item.slice(0, Math.max(1, item.length - 1));
+    targetUrl = urlFor(item, msg);
+  }
+  if (targetUrl.length > KAKAO_TEXT_LIMIT - 8) {
+    item = "선물";
+    msg = "부탁";
+    targetUrl = urlFor(item, msg);
+  }
+  const room = KAKAO_TEXT_LIMIT - targetUrl.length - 1;
+  const lead = (room > 0 ? note.slice(0, room).trim() : "") || "선물하기";
+  let text = room > 0 ? `${lead.slice(0, room)}\n${targetUrl}` : targetUrl;
+  if (text.length > KAKAO_TEXT_LIMIT || !text.includes(targetUrl)) text = targetUrl;
+  return {
+    objectType: "text",
+    text,
+    targetUrl,
+    link: { webUrl: targetUrl, mobileWebUrl: targetUrl },
+    buttonTitle: "자세히 보기",
+  };
+}
+
 export async function shareKakaoFeed(input: { itemName: string; type: string; message: string }): Promise<"kakao" | "share" | "copy"> {
   const baseUrl = typeof window !== "undefined" && window.location.origin.includes("vercel.app") ? window.location.origin : "https://dahae-omega.vercel.app";
   const itemName = input.itemName.trim() || "이 상품";
   const type = input.type.trim() || "shopping";
-  const message = plainSentence(input.message).slice(0, 180) || `${itemName} 하나만 사 주세요.`;
-  const targetUrl = `${baseUrl}/gift?item=${encodeURIComponent(itemName)}&type=${encodeURIComponent(type)}&msg=${encodeURIComponent(message)}`;
-  const shareText = `${message}\n\n👉 확인하고 선물하기:\n${targetUrl}`;
+  const message = plainSentence(input.message) || `${itemName} 하나만 사 주세요.`;
+  const payload = buildKakaoTextShare({ baseUrl, itemName, type, message });
+  const targetUrl = payload.targetUrl;
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
   if (kakaoKey && typeof window !== "undefined") {
     try {
@@ -87,21 +127,17 @@ export async function shareKakaoFeed(input: { itemName: string; type: string; me
       if (window.Kakao && !window.Kakao.isInitialized()) window.Kakao.init(kakaoKey);
       if (!window.Kakao?.Share?.sendDefault) throw new Error("카카오 공유를 열 수 없어요.");
       window.Kakao.Share.sendDefault({
-        objectType: "feed",
-        content: {
-          title: itemName.slice(0, 40),
-          description: `${message}\n👉 ${targetUrl}`,
-          imageUrl: `${baseUrl}/og-gift.png`,
-          link: { webUrl: targetUrl, mobileWebUrl: targetUrl },
-        },
-        buttons: [{ title: "확인하고 선물하기", link: { webUrl: targetUrl, mobileWebUrl: targetUrl } }],
+        objectType: payload.objectType,
+        text: payload.text,
+        link: payload.link,
+        buttonTitle: payload.buttonTitle,
       });
       return "kakao";
     } catch {
       // SDK가 없거나 키가 없거나 팝업이 막히면 링크가 포함된 공유로 이어간다.
     }
   }
-  const shareData = { title: itemName.slice(0, 40), text: shareText, url: targetUrl };
+  const shareData = { title: itemName.slice(0, 40), text: payload.text, url: targetUrl };
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
       await navigator.share(shareData);
@@ -110,7 +146,7 @@ export async function shareKakaoFeed(input: { itemName: string; type: string; me
       if (error instanceof DOMException && error.name === "AbortError") return "share";
     }
   }
-  await copyText(shareText);
+  await copyText(payload.text);
   return "copy";
 }
 

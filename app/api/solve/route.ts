@@ -13,7 +13,7 @@ import {
 } from "@/lib/pharmacy";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
-import { classifySolveCategory, normalizeCategory } from "@/lib/affiliate";
+import { BLURRY_COPY, NEED_PHOTO_COPY, categoryForQuery, classifySolveCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
@@ -21,7 +21,7 @@ import { assertQuota, logUsage } from "@/lib/quota";
 import { looksLikeScam } from "@/lib/safety";
 import { parseSolveResult, SOLVE_RESPONSE_SCHEMA, stripDangerousCalls } from "@/lib/solve-schema";
 import { cleanDeviceId } from "@/lib/device";
-import type { SolveCategory, SolveRequestBody, SolveResult } from "@/lib/types";
+import type { ActionMode, SolveCategory, SolveRequestBody, SolveResult } from "@/lib/types";
 
 const MODEL_LIST = "https://generativelanguage.googleapis.com/v1beta/models";
 const LIST_CACHE_MS = 60 * 60 * 1000;
@@ -188,23 +188,38 @@ async function callGemini(input: {
   throw lastError;
 }
 
-function lockShoppingPitch(result: SolveResult, category: SolveCategory, userQuery: string): SolveResult & { userQuery: string } {
-  if (category === "shopping") return { ...result, category, userQuery };
-  return {
-    ...result,
-    category,
-    userQuery,
-    displayBody: result.displayBody
+function applySituation(result: SolveResult, category: SolveCategory, mode: ActionMode, userQuery: string): SolveResult & { userQuery: string } {
+  let displayBody = result.displayBody;
+  let summarySpeech = result.summarySpeech;
+  if (mode === "need_photo") {
+    displayBody = NEED_PHOTO_COPY;
+    summarySpeech = NEED_PHOTO_COPY;
+  } else if (mode === "blurry_photo") {
+    displayBody = BLURRY_COPY;
+    summarySpeech = BLURRY_COPY;
+  }
+  const product = mode === "product_analyzed" && category === "shopping";
+  if (!product) {
+    displayBody = displayBody
       .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
       .replace(/\n{3,}/g, "\n\n")
-      .trim(),
-    actions: result.actions.filter(
-      (action) =>
-        action.type !== "COUPANG_SEARCH" &&
-        action.type !== "ITEM_BEG_SHARE" &&
-        !/쿠팡 최저가|사달라고 조르기/.test(action.label),
-    ),
-  };
+      .trim();
+  }
+  let actions = result.actions.filter((action) => {
+    const commerce = action.type === "COUPANG_SEARCH" || action.type === "ITEM_BEG_SHARE" || /쿠팡 최저가|사달라고 조르기/.test(action.label);
+    return commerce ? product : true;
+  });
+  const copyable = mode === "draft_copy" || mode === "doc_analyzed";
+  if (!copyable) {
+    actions = actions.filter((action) => action.type !== "COPY_TEXT");
+  } else if (!actions.some((action) => action.type === "COPY_TEXT")) {
+    actions = [{ type: "COPY_TEXT", label: "내용 복사하기", payload: displayBody.slice(0, 1000) }, ...actions];
+  } else {
+    actions = actions.map((action) =>
+      action.type === "COPY_TEXT" && /^내용\s*복사/.test(action.label) ? { ...action, label: "내용 복사하기" } : action,
+    );
+  }
+  return { ...result, category, actionMode: mode, displayBody, summarySpeech, actions, userQuery };
 }
 
 export async function POST(request: Request) {
@@ -246,8 +261,17 @@ export async function POST(request: Request) {
     const classified = classifySolveCategory(`${text}\n${result.displayTitle}\n${result.displayBody}`, result.category);
     const category = normalizeCategory(classified, result.displayTitle, result.displayBody, text);
     const ready = withCommerceActions({ ...result, category }, text);
-    const finalCategory = normalizeCategory(ready.category ?? category, ready.displayTitle, ready.displayBody, text);
-    const locked = lockShoppingPitch(ready, finalCategory, text);
+    const normalized = normalizeCategory(ready.category ?? category, ready.displayTitle, ready.displayBody, text);
+    const finalCategory = categoryForQuery(normalized, text);
+    const mode = resolveActionMode({
+      userQuery: text,
+      title: ready.displayTitle,
+      body: ready.displayBody,
+      hasImage: usedImage,
+      category: finalCategory,
+      modelMode: result.actionMode,
+    });
+    const locked = applySituation(ready, finalCategory, mode, text);
     if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
     await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model, adFreeExempt });
