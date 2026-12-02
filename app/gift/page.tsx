@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
+import { GiftJump } from "@/components/gift-jump";
 import { coupangPartnersUrl } from "@/lib/coupang";
 
 export const instant = false;
@@ -47,12 +47,16 @@ export default async function GiftPage({
   const msg = first(query.msg).slice(0, 180);
   const userAgent = (await headers()).get("user-agent")?.toLowerCase() ?? "";
   const crawler = userAgent.includes("kakaotalk") || userAgent.includes("scrap") || userAgent.includes("bot");
-  if (!crawler && item && type !== "voucher") {
-    redirect(coupangPartnersUrl(type === "food" ? `${item} 기프티콘` : item));
-  }
-
   const name = item || "이 상품";
-  const coupangUrl = coupangPartnersUrl(name);
+  const keyword = type === "food" || name.includes("기프티콘") ? (name.includes("기프티콘") ? name : `${name} 기프티콘`) : name;
+  const coupangUrl = coupangPartnersUrl(keyword);
+  if (!crawler && item && type !== "voucher") {
+    return (
+      <AppShell>
+        <GiftJump url={coupangUrl} />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell>

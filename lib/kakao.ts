@@ -73,14 +73,26 @@ function plainSentence(text: string): string {
   return text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
 }
 
-export async function shareKakaoFeed(input: { itemName: string; type: string; message: string }): Promise<"kakao" | "share" | "copy"> {
-  const baseUrl = typeof window !== "undefined" && window.location.origin.includes("vercel.app") ? window.location.origin : "https://dahae-omega.vercel.app";
-  const itemName = input.itemName.trim() || "이 상품";
-  const type = input.type.trim() || "shopping";
-  const message = plainSentence(input.message).slice(0, 80) || `${itemName} 하나만 사 주세요.`;
-  const targetUrl = `${baseUrl}/gift?item=${encodeURIComponent(itemName)}&type=${encodeURIComponent(type)}&msg=${encodeURIComponent(message)}`;
-  const imageUrl = `https://dahae-omega.vercel.app/api/og/gift?item=${encodeURIComponent(itemName)}`;
-  const link = { mobileWebUrl: targetUrl, webUrl: targetUrl };
+function shortProductName(itemName: string, title = ""): string {
+  const raw = (itemName || title).replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim();
+  const line = raw.split(/[.!?]/)[0]?.trim() || raw;
+  return line.slice(0, 40) || "이 상품";
+}
+
+function giftShareText(item: string): { cleanItem: string; giftUrl: string; text: string } {
+  let cleanItem = item;
+  let giftUrl = "https://dahae-omega.vercel.app/gift?item=" + encodeURIComponent(cleanItem);
+  let text = `${cleanItem} 사주세요!\n${giftUrl}`;
+  while (text.length > 200 && cleanItem.length > 1) {
+    cleanItem = cleanItem.slice(0, -1).trim();
+    giftUrl = "https://dahae-omega.vercel.app/gift?item=" + encodeURIComponent(cleanItem);
+    text = `${cleanItem} 사주세요!\n${giftUrl}`;
+  }
+  return { cleanItem, giftUrl, text };
+}
+
+async function sendKakaoText(text: string, linkUrl: string, title: string): Promise<"kakao" | "share" | "copy"> {
+  const link = { mobileWebUrl: linkUrl, webUrl: linkUrl };
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
   if (kakaoKey && typeof window !== "undefined") {
     try {
@@ -88,21 +100,16 @@ export async function shareKakaoFeed(input: { itemName: string; type: string; me
       if (window.Kakao && !window.Kakao.isInitialized()) window.Kakao.init(kakaoKey);
       if (!window.Kakao?.Share?.sendDefault) throw new Error("카카오 공유를 열 수 없어요.");
       window.Kakao.Share.sendDefault({
-        objectType: "feed",
-        content: {
-          title: `${itemName} 사주세요!`,
-          description: message,
-          imageUrl,
-          link,
-        },
-        buttons: [{ title: "쿠팡에서 바로 사주기", link }],
+        objectType: "text",
+        text,
+        link,
       });
       return "kakao";
     } catch {
       // SDK가 없거나 키가 없거나 팝업이 막히면 링크가 포함된 공유로 이어간다.
     }
   }
-  const shareData = { title: `${itemName} 사주세요!`, text: message, url: targetUrl };
+  const shareData = { title, text, url: linkUrl };
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
       await navigator.share(shareData);
@@ -111,14 +118,23 @@ export async function shareKakaoFeed(input: { itemName: string; type: string; me
       if (error instanceof DOMException && error.name === "AbortError") return "share";
     }
   }
-  await copyText(`${message}\n${targetUrl}`);
+  await copyText(text.includes(linkUrl) ? text : `${text}\n${linkUrl}`);
   return "copy";
 }
 
+export async function shareKakaoFeed(input: { itemName: string; title?: string; type: string; message: string }): Promise<"kakao" | "share" | "copy"> {
+  const named = shortProductName(input.itemName, input.title);
+  const cleanSource = input.type === "food" && !named.includes("기프티콘") ? `${named} 기프티콘` : named;
+  const { cleanItem, giftUrl, text } = giftShareText(cleanSource);
+  return sendKakaoText(text, giftUrl, `${cleanItem} 사주세요!`);
+}
+
 export async function shareKakaoText(text: string, linkUrl?: string): Promise<"kakao" | "share" | "copy"> {
-  const sentence = plainSentence(text) || "다해줘에서 확인해요.";
-  const type = linkUrl?.includes("/connect/") ? "family" : "general";
-  return shareKakaoFeed({ itemName: sentence.slice(0, 40), type, message: sentence });
+  const sentence = plainSentence(text).slice(0, 80) || "다해줘에서 확인해요.";
+  const registered = linkUrl && /^https:\/\/[^/\s]*vercel\.app(?:\/|$)/.test(linkUrl) ? linkUrl : "";
+  const url = registered || "https://dahae-omega.vercel.app";
+  const body = registered ? `${sentence}\n${registered}` : sentence;
+  return sendKakaoText(body.slice(0, 200), url, "다해줘");
 }
 
 export async function shareGiftCard(): Promise<"share" | "copy"> {

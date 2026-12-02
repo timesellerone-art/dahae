@@ -26,7 +26,8 @@ export async function GET(request: Request) {
           flexDirection: "column",
           justifyContent: "space-between",
           background: "#F7F4EC",
-          padding: "42px 48px",
+          padding: "40px 56px",
+          wordBreak: "keep-all",
           fontFamily: "Noto Sans KR",
         }}
       >
@@ -53,6 +54,7 @@ export async function GET(request: Request) {
             alignItems: "center",
             justifyContent: "center",
             textAlign: "center",
+            wordBreak: "keep-all",
             color: "#1F2937",
             fontSize: item.length > 14 ? 52 : 72,
             fontWeight: 700,
