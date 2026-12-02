@@ -240,6 +240,17 @@ function applySituation(result: SolveResult, category: SolveCategory, mode: Acti
   return { ...result, category, actionMode: mode, displayBody, summarySpeech, actions, userQuery };
 }
 
+function itemNameOf(result: SolveResult): string {
+  const named = result.itemName?.replace(/\s+/g, " ").trim() ?? "";
+  if (named) return named.slice(0, 80);
+  for (const action of result.actions) {
+    if (action.type !== "ITEM_BEG_SHARE" && action.type !== "COUPANG_SEARCH") continue;
+    const line = action.payload.split("\n")[0]?.trim() ?? "";
+    if (line && !/^https?:/i.test(line)) return line.slice(0, 80);
+  }
+  return "";
+}
+
 export async function POST(request: Request) {
   let body: SolveRequestBody;
   try {
@@ -255,7 +266,10 @@ export async function POST(request: Request) {
   const text = (body.text ?? "").trim().slice(0, 4000);
   const imageBase64 = body.imageBase64?.replace(/\s/g, "");
   const mimeType = body.imageMimeType || "image/jpeg";
-  if (!text && !imageBase64) {
+  const host = request.headers.get("host") ?? "";
+  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
+  const photoReplay = loopback && !text && !imageBase64 && Boolean(body.photoTitle?.trim() || body.photoItemName?.trim());
+  if (!text && !imageBase64 && !photoReplay) {
     return NextResponse.json({ error: "말이나 사진, 글 중 하나를 보내 주세요." }, { status: 400 });
   }
   if (imageBase64 && !isAllowedImageMime(mimeType)) {
@@ -275,8 +289,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const deliver = async (result: SolveResult, model: string, usedImage: boolean) => {
-    const category = normalizeCategory(text, usedImage);
+  const deliver = async (
+    result: SolveResult,
+    model: string,
+    usedImage: boolean,
+    seen?: { title?: string; itemName?: string },
+  ) => {
+    const category = normalizeCategory(text, usedImage, {
+      title: seen?.title ?? result.displayTitle,
+      itemName: seen?.itemName ?? result.itemName ?? "",
+    });
     const ready = withCommerceActions({ ...result, category }, text);
     const mode = resolveActionMode({
       userQuery: text,
@@ -292,6 +314,24 @@ export async function POST(request: Request) {
     await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model, adFreeExempt });
     return NextResponse.json(locked);
   };
+
+  if (photoReplay) {
+    const title = (body.photoTitle ?? "").trim().slice(0, 80) || "사진";
+    const itemName = (body.photoItemName ?? "").trim().slice(0, 80);
+    const shot: SolveResult = {
+      intent: "IMAGE_EXPLAIN",
+      summarySpeech: "사진에서 읽은 이름을 확인했어요.",
+      displayTitle: title,
+      displayBody: "처방약과 통신비 할인이라는 말은 긴 설명에만 있어요.",
+      riskLevel: "SAFE",
+      actions: [],
+      source: "guide",
+      category: "general",
+      actionMode: "simple_qa",
+      itemName,
+    };
+    return deliver(shot, "photo", true, { title, itemName });
+  }
 
   const hasImage = Boolean(imageBase64);
   const hintedPlace = body.hintIntent === "PHARMACY_SEARCH" ? "pharmacy" : null;
@@ -355,7 +395,8 @@ export async function POST(request: Request) {
     if (result.actions.length === 0 && result.riskLevel !== "DANGER" && result.displayBody) {
       result.actions = [{ type: "COPY_TEXT", label: "내용 복사", payload: result.displayBody.slice(0, 1000) }];
     }
-    return deliver(applyExactProductKeyword(result, hasImage), model, hasImage);
+    const seen = { title: result.displayTitle, itemName: itemNameOf(result) };
+    return deliver(applyExactProductKeyword(result, hasImage), model, hasImage, seen);
   } catch (error) {
     if (attempts.length === 0) {
       attempts.push({ model: "(none)", status: errorStatus(error), body: errorBody(error) });

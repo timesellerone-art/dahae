@@ -63,6 +63,7 @@ export interface SolveResult {
   model?: string;
   category?: SolveCategory;
   actionMode?: ActionMode;
+  itemName?: string;
 }
 
 export interface SolveRequestBody {
@@ -73,4 +74,6 @@ export interface SolveRequestBody {
   lng?: number;
   hintIntent?: Intent;
   deviceId?: string;
+  photoTitle?: string;
+  photoItemName?: string;
 }

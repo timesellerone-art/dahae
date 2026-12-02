@@ -8,6 +8,7 @@ export const SOLVE_RESPONSE_SCHEMA = {
     summarySpeech: { type: Type.STRING },
     displayTitle: { type: Type.STRING },
     displayBody: { type: Type.STRING },
+    itemName: { type: Type.STRING },
     riskLevel: { type: Type.STRING, enum: ["SAFE", "WARNING", "DANGER"] },
     category: { type: Type.STRING, enum: [...SOLVE_CATEGORIES] },
     actionMode: { type: Type.STRING, enum: [...ACTION_MODES] },
@@ -64,6 +65,7 @@ export function parseSolveResult(raw: string): Omit<SolveResult, "source" | "mod
   const displayBody = clip(record.displayBody, 4000);
   const summarySpeech = clip(record.summarySpeech, 500);
   const displayTitle = clip(record.displayTitle, 80);
+  const itemName = clip(record.itemName, 80);
   if (!displayBody || !summarySpeech || !displayTitle) return null;
   const category = SOLVE_CATEGORIES.includes(record.category as SolveCategory)
     ? (record.category as SolveCategory)
@@ -80,6 +82,7 @@ export function parseSolveResult(raw: string): Omit<SolveResult, "source" | "mod
     category,
     actionMode,
     actions,
+    ...(itemName ? { itemName } : {}),
   };
 }
 

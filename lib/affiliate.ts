@@ -1,12 +1,13 @@
 import type { ActionMode, SolveCategory } from "@/lib/types";
 
-const HEALTH_SELLABLE = /점안액|인공\s*눈물|영양제|비타민|홍삼|유산균|루테인|오메가\s*-?\s*3|밴드|마스크|파스/;
+const HEALTH_SELLABLE = /점안액|인공\s*눈물|영양제|비타민|홍삼|유산균|루테인|오메가\s*-?\s*3|밴드|마스크|파스|구강\s*청결제|프로폴리스/;
 const PHARMACY_OTC = /전문\s*의약품|처방약|약봉투|조제약|항생제|감기약|해열제|진통제|소화제|연고/;
 const SMISHING = /스미싱|피싱|사기\s*문자|택배\s*사칭|부고\s*문자|청첩장\s*링크|검찰|경찰|법원\s*출석|카드\s*승인\s*문자|링크\s*(?:눌러|누르)/;
 const GIFT = /도서|(^|[^가-힣])책([^가-힣]|$)|소설|사료|간식|꽃다발|화환|꽃배달|어버이날\s*선물|생일\s*선물/;
-const MEDICAL = /병원비|실비|실손|보험금\s*청구|보험\s*비교|보험\s*약관|진단서|수술\s*확인서|입원|영수증/;
+const MEDICAL = /병원비|실비|실손|보험금\s*청구|보험\s*비교|보험\s*약관|진단서|수술\s*확인서|입원|영수증|진료비|약제비/;
+const MEDICAL_PHOTO = /병원|수술/;
 const AUTO = /자동차\s*보험|다이렉트\s*보험|자동차세|과태료|범칙금|타이어|엔진\s*오일/;
-const TELECOM = /인터넷\s*가입|인터넷\s*변경|인터넷\s*약정|통신비\s*할인|정수기\s*렌탈|공기청정기\s*렌탈|비데\s*렌탈|안마의자\s*렌탈|가전\s*렌탈/;
+const TELECOM = /인터넷\s*가입|인터넷\s*변경|인터넷\s*약정|통신비\s*할인|정수기\s*렌탈|공기청정기\s*렌탈|비데\s*렌탈|안마의자\s*렌탈|가전\s*렌탈|통신\s*요금\s*고지서/;
 const FINANCE = /신용카드\s*추천|카드\s*추천|체크카드|연회비\s*비교|예적금|적금|금리|대출/;
 const HOME = /이사\s*견적|입주\s*청소|보일러\s*수리|에어컨\s*청소|인테리어|상조|장례/;
 const TRAVEL = /펜션|호텔|효도\s*관광|패키지\s*여행|항공권|숙소|제주도\s*여행/;
@@ -47,19 +48,39 @@ function compact(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-export function normalizeCategory(userQuery: string, hasImage = false): SolveCategory {
-  const query = compact(userQuery);
+function concreteProduct(value: string): boolean {
+  const name = compact(value);
+  if (name.length < 4 || !/[가-힣]/.test(name)) return false;
+  if (/알려|추천해|어때|뭐야|방법|확인해|흐려|안 보여|판독/.test(name)) return false;
+  if (/^(사진|사진을 받았어요|문서|안내|상품|제품|고지서|영수증)$/.test(name)) return false;
+  if (/\d+\s?(?:mg|kg|ml|g|l|팩|개입|포|관|입|개)(?![\dA-Za-z])/i.test(name)) return true;
+  const words = name.split(" ").filter((word) => word.length >= 2);
+  return words.length >= 2 && name.length >= 6;
+}
+
+export function normalizeCategory(
+  userQuery: string,
+  hasImage = false,
+  seen?: { title?: string; itemName?: string },
+): SolveCategory {
+  const written = compact(userQuery);
+  const title = compact(seen?.title ?? "");
+  const itemName = compact(seen?.itemName ?? "");
+  const broad = hasImage || written.length === 0;
+  const query = broad ? compact([written, title, itemName].filter(Boolean).join("\n")) : written;
   if (PHARMACY_OTC.test(query) && !HEALTH_SELLABLE.test(query)) return "pharmacy_otc";
   if (SMISHING.test(query)) return "smishing_guard";
   if (HEALTH_SELLABLE.test(query)) return "shopping_health";
-  if (GIFT.test(query)) return "shopping_gift";
-  if (MEDICAL.test(query)) return "medical_insurance";
-  if (AUTO.test(query)) return "auto_tax";
+  if (GIFT.test(query) || (broad && /선물/.test(query))) return "shopping_gift";
+  if (MEDICAL.test(query) || (broad && MEDICAL_PHOTO.test(query))) return "medical_insurance";
+  if (AUTO.test(query) || (broad && /다이렉트/.test(query))) return "auto_tax";
   if (TELECOM.test(query)) return "telecom_utility";
   if (FINANCE.test(query)) return "finance_card";
   if (HOME.test(query)) return "home_service";
   if (TRAVEL.test(query)) return "travel_stay";
+  if (broad && /보험|약관|증권/.test(query)) return "medical_insurance";
   if (SHOPPING.test(query) || (hasImage && /상품|가전|식품|생필품/.test(query))) return "shopping_general";
+  if (hasImage && concreteProduct(itemName)) return "shopping_general";
   return "general";
 }
 
