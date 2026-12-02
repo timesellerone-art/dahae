@@ -13,7 +13,7 @@ import {
 } from "@/lib/pharmacy";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
-import { classifySolveCategory } from "@/lib/affiliate";
+import { classifySolveCategory, normalizeCategory } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
@@ -21,7 +21,7 @@ import { assertQuota, logUsage } from "@/lib/quota";
 import { looksLikeScam } from "@/lib/safety";
 import { parseSolveResult, SOLVE_RESPONSE_SCHEMA, stripDangerousCalls } from "@/lib/solve-schema";
 import { cleanDeviceId } from "@/lib/device";
-import type { SolveRequestBody, SolveResult } from "@/lib/types";
+import type { SolveCategory, SolveRequestBody, SolveResult } from "@/lib/types";
 
 const MODEL_LIST = "https://generativelanguage.googleapis.com/v1beta/models";
 const LIST_CACHE_MS = 60 * 60 * 1000;
@@ -188,6 +188,25 @@ async function callGemini(input: {
   throw lastError;
 }
 
+function lockShoppingPitch(result: SolveResult, category: SolveCategory, userQuery: string): SolveResult & { userQuery: string } {
+  if (category === "shopping") return { ...result, category, userQuery };
+  return {
+    ...result,
+    category,
+    userQuery,
+    displayBody: result.displayBody
+      .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim(),
+    actions: result.actions.filter(
+      (action) =>
+        action.type !== "COUPANG_SEARCH" &&
+        action.type !== "ITEM_BEG_SHARE" &&
+        !/쿠팡 최저가|사달라고 조르기/.test(action.label),
+    ),
+  };
+}
+
 export async function POST(request: Request) {
   let body: SolveRequestBody;
   try {
@@ -224,12 +243,15 @@ export async function POST(request: Request) {
   }
 
   const deliver = async (result: SolveResult, model: string, usedImage: boolean) => {
-    const category = classifySolveCategory(`${text}\n${result.displayTitle}\n${result.displayBody}`, result.category);
+    const classified = classifySolveCategory(`${text}\n${result.displayTitle}\n${result.displayBody}`, result.category);
+    const category = normalizeCategory(classified, result.displayTitle, result.displayBody, text);
     const ready = withCommerceActions({ ...result, category }, text);
-    if (ready.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
-    const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: ready.intent });
-    await logUsage({ deviceId, intent: ready.intent, hasImage: usedImage, model, adFreeExempt });
-    return NextResponse.json(ready);
+    const finalCategory = normalizeCategory(ready.category ?? category, ready.displayTitle, ready.displayBody, text);
+    const locked = lockShoppingPitch(ready, finalCategory, text);
+    if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
+    const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
+    await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model, adFreeExempt });
+    return NextResponse.json(locked);
   };
 
   const hasImage = Boolean(imageBase64);

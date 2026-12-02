@@ -13,10 +13,10 @@ import {
   Volume2,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { affiliateOffer } from "@/lib/affiliate";
+import { affiliateOffer, normalizeCategory } from "@/lib/affiliate";
 import { runAction } from "@/lib/run-action";
 import { speak } from "@/lib/speech";
-import type { ActionType, SolveResult } from "@/lib/types";
+import type { ActionType, SolveCategory, SolveResult } from "@/lib/types";
 
 const ICONS: Record<ActionType, typeof Phone> = {
   PHONE_CALL: Phone,
@@ -39,8 +39,17 @@ function footnote(result: SolveResult): string | null {
   return null;
 }
 
+function askedQuery(result: SolveResult): string {
+  const extra = result as SolveResult & { userQuery?: string };
+  return extra.userQuery ?? "";
+}
+
+function finalCategoryOf(result: SolveResult): SolveCategory {
+  return normalizeCategory(result.category, result.displayTitle, result.displayBody, askedQuery(result));
+}
+
 function isShopping(result: SolveResult): boolean {
-  return result.category === "shopping";
+  return finalCategoryOf(result) === "shopping";
 }
 
 function shownBody(result: SolveResult): string {
@@ -82,10 +91,10 @@ export function ResultPanel({
     !result.actions.some((action) => action.type === "PHONE_CALL") &&
     /약국|병원|응급실|위치가 필요/.test(result.displayTitle);
   const note = footnote(result);
-  const offer = result.riskLevel === "DANGER" ? null : affiliateOffer(result.category);
+  const offer = result.riskLevel === "DANGER" ? null : affiliateOffer(finalCategoryOf(result));
 
   async function onAction(index: number) {
-      const action = shownActions(result)[index];
+    const action = shownActions(result)[index];
     if (!action || busy !== null) return;
     setBusy(index);
     try {
