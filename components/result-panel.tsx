@@ -13,7 +13,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { affiliateOffer, isCpaCategory, isShoppingCategory, PHARMACY_MAP_URL } from "@/lib/affiliate";
+import { affiliateOffer, isCpaCategory, isShoppingCategory, PHARMACY_MAP_URL, productSearchQuery } from "@/lib/affiliate";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { runAction } from "@/lib/run-action";
 import { speak } from "@/lib/speech";
@@ -38,11 +38,6 @@ function footnote(result: SolveResult): string | null {
     return "건강과 결제 안내는 참고용이에요. 약사, 의사, 고지서 원문을 먼저 확인해 주세요.";
   }
   return null;
-}
-
-function askedQuery(result: SolveResult): string {
-  const extra = result as SolveResult & { userQuery?: string };
-  return extra.userQuery ?? "";
 }
 
 function finalCategoryOf(result: SolveResult): SolveCategory {
@@ -99,7 +94,6 @@ export function ResultPanel({
   const mode = modeOf(result);
   const category = finalCategoryOf(result);
   const body = shownBody(result);
-  const query = askedQuery(result);
   const shopping = isShoppingCategory(category);
   const pharmacy = category === "pharmacy_otc";
   const isolated = category === "smishing_guard" || category === "general";
@@ -112,7 +106,6 @@ export function ResultPanel({
   const showOffer = Boolean(offer) && !showCommerce && !pharmacy;
   const offerIsMain = !cameraFirst;
   const copyPayload = result.actions.find((action) => action.type === "COPY_TEXT")?.payload || body;
-  const coupangAction = result.actions.find((action) => action.type === "COUPANG_SEARCH");
   const begAction = result.actions.find((action) => action.type === "ITEM_BEG_SHARE");
   const extras =
     cameraFirst || pharmacy || shopping || showOffer || category === "smishing_guard" || mode === "draft_copy"
@@ -126,8 +119,11 @@ export function ResultPanel({
     category !== "smishing_guard" &&
     !result.actions.some((action) => action.type === "PHONE_CALL") &&
     /약국|병원|응급실|위치가 필요/.test(result.displayTitle);
-  const coupangPayload = coupangAction?.payload || coupangPartnersUrl(query || result.displayTitle);
-  const begPayload = begAction?.payload || `${query || result.displayTitle}\nshopping`;
+  const productQuery = productSearchQuery(result);
+  const rawType = begAction?.payload.split("\n")[1]?.trim();
+  const shareType = rawType === "food" || rawType === "pass" ? rawType : "shopping";
+  const coupangPayload = coupangPartnersUrl(productQuery);
+  const begPayload = `${productQuery}\n${shareType}`;
   const cameraLabel = mode === "blurry_photo" ? "📷 다시 선명하게 찍기" : "📷 서류·약관 사진 찍어서 확인하기";
   const mainClass = `flex min-h-16 items-center justify-center gap-3 rounded-2xl px-4 text-center leading-snug font-black ${
     danger ? "bg-white text-[var(--danger)]" : "bg-[var(--green)] text-white"

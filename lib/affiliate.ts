@@ -29,6 +29,16 @@ const BLURRY = /흐려|흐릿|잘 안 보여|글자가 안|판독할 수 없/;
 export const NEED_PHOTO_COPY = "아직 서류를 보지 못했어요. 아래 버튼을 눌러 서류를 비춰 찍어주시면 알기 쉽게 정리해 드릴게요!";
 export const BLURRY_COPY = "글씨가 흐려서 잘 안 보여요. 밝은 곳에서 글자가 크게 나오게 다시 찍어주세요!";
 
+const EXPLAIN_TAIL = /약사|의사|안내|참고용|이에요|제품이에요/;
+
+export function productSearchQuery(result: { itemName?: string; displayTitle?: string; title?: string }): string {
+  const titleSource = result.displayTitle || result.title || "";
+  const titleLine = titleSource.split("\n")[0]?.replace(/\s+/g, " ").trim() ?? "";
+  const productQuery = (result.itemName || titleSource).replace(/\s+/g, " ").trim();
+  if (!productQuery || EXPLAIN_TAIL.test(productQuery)) return titleLine;
+  return productQuery;
+}
+
 export function isShoppingCategory(category: SolveCategory | undefined): boolean {
   return category === "shopping_general" || category === "shopping_health" || category === "shopping_gift";
 }
