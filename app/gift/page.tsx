@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { coupangPartnersUrl } from "@/lib/coupang";
 
-export const metadata: Metadata = { title: "상품 조르기" };
 export const instant = false;
+
+const GIFT_ORIGIN = "https://dahae-omega.vercel.app";
 
 function first(value: string | string[] | undefined): string {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -18,7 +20,23 @@ function typeLabel(type: string): string {
   return type || "상품";
 }
 
-export default async function GiftAskPage({
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ item?: string | string[]; type?: string | string[]; msg?: string | string[] }>;
+}): Promise<Metadata> {
+  const item = first((await searchParams).item).slice(0, 80) || "선물";
+  const title = `${item} 사주세요!`;
+  return {
+    title,
+    openGraph: {
+      title,
+      images: [`${GIFT_ORIGIN}/api/og/gift?item=${encodeURIComponent(item)}`],
+    },
+  };
+}
+
+export default async function GiftPage({
   searchParams,
 }: {
   searchParams: Promise<{ item?: string | string[]; type?: string | string[]; msg?: string | string[] }>;
@@ -27,7 +45,9 @@ export default async function GiftAskPage({
   const item = first(query.item).slice(0, 80);
   const type = first(query.type).slice(0, 40);
   const msg = first(query.msg).slice(0, 180);
-  if (item && type !== "voucher") {
+  const userAgent = (await headers()).get("user-agent")?.toLowerCase() ?? "";
+  const crawler = userAgent.includes("kakaotalk") || userAgent.includes("scrap") || userAgent.includes("bot");
+  if (!crawler && item && type !== "voucher") {
     redirect(coupangPartnersUrl(type === "food" ? `${item} 기프티콘` : item));
   }
 
