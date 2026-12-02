@@ -36,11 +36,24 @@ export async function requestSolve(input: {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const plan = planHeader();
   if (plan) headers["x-dahae-plan"] = plan;
-  const response = await fetch("/api/solve", {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  let response: Response;
+  try {
+    response = await fetch("/api/solve", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new SolveError("응답이 늦어져 멈췄어요. 다시 한번 눌러 주세요.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   const data = (await response.json()) as SolveResult & {
     error?: string;
     code?: string;

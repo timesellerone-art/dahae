@@ -1,6 +1,7 @@
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const CAPTURE_MAX_WIDTH = 1024;
-const CAPTURE_QUALITY = 0.8;
+const CAPTURE_MAX_EDGE = 768;
+const CAPTURE_QUALITY = 0.65;
+const CAPTURE_TARGET_BYTES = 100 * 1024;
 
 async function blobToBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -26,18 +27,35 @@ async function canvasJpeg(draw: (context: CanvasRenderingContext2D, width: numbe
   return { base64: await blobToBase64(blob), mimeType: "image/jpeg" as const };
 }
 
+function jpegBytes(base64: string): number {
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  return Math.floor((base64.length * 3) / 4) - padding;
+}
+
+async function renderJpeg(source: CanvasImageSource, width: number, height: number, maxEdge: number, quality: number) {
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  const targetWidth = Math.max(1, Math.round(width * scale));
+  const targetHeight = Math.max(1, Math.round(height * scale));
+  return canvasJpeg((context) => {
+    context.drawImage(source, 0, 0, targetWidth, targetHeight);
+  }, targetWidth, targetHeight, quality);
+}
+
 export async function jpegFromSource(
   source: CanvasImageSource,
   width: number,
   height: number,
 ): Promise<{ base64: string; mimeType: "image/jpeg" }> {
   if (width < 1 || height < 1) throw new Error("empty");
-  const scale = Math.min(1, CAPTURE_MAX_WIDTH / width);
-  const targetWidth = Math.max(1, Math.round(width * scale));
-  const targetHeight = Math.max(1, Math.round(height * scale));
-  return canvasJpeg((context) => {
-    context.drawImage(source, 0, 0, targetWidth, targetHeight);
-  }, targetWidth, targetHeight, CAPTURE_QUALITY);
+  let edge = CAPTURE_MAX_EDGE;
+  let quality = CAPTURE_QUALITY;
+  let result = await renderJpeg(source, width, height, edge, quality);
+  for (let step = 0; step < 3 && jpegBytes(result.base64) > CAPTURE_TARGET_BYTES; step += 1) {
+    quality = Math.max(0.4, quality - 0.1);
+    if (step > 0) edge = Math.max(480, Math.round(edge * 0.8));
+    result = await renderJpeg(source, width, height, edge, quality);
+  }
+  return result;
 }
 
 export async function compressCaptureFile(file: File): Promise<{ base64: string; mimeType: "image/jpeg" }> {

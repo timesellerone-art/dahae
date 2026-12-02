@@ -165,6 +165,7 @@ export function HomeScreen() {
       if (gift) setQuotaOpen(true);
     } finally {
       inflight.current = false;
+      setStatus("idle");
       void refreshAccount();
     }
   }

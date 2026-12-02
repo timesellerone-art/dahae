@@ -22,7 +22,8 @@ import { cleanDeviceId } from "@/lib/device";
 import type { SolveRequestBody, SolveResult } from "@/lib/types";
 
 const MODEL_LIST = "https://generativelanguage.googleapis.com/v1beta/models";
-const LIST_CACHE_MS = 10 * 60 * 1000;
+const LIST_CACHE_MS = 60 * 60 * 1000;
+const GEMINI_TIMEOUT_MS = 5000;
 const DEDICATED_MODEL = /tts|image|audio|embedding/i;
 
 type ModelListResponse = {
@@ -94,7 +95,7 @@ async function listFlashModels(apiKey: string): Promise<string[]> {
     const url = pageToken
       ? `${MODEL_LIST}?key=${encodeURIComponent(apiKey)}&pageSize=100&pageToken=${encodeURIComponent(pageToken)}`
       : `${MODEL_LIST}?key=${encodeURIComponent(apiKey)}&pageSize=100`;
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
     if (!response.ok) {
       const body = await response.text();
       const error = new Error(body || response.statusText);
@@ -155,8 +156,10 @@ async function callGemini(input: {
   if (input.imageBase64 && input.mimeType) {
     parts.push({ inlineData: inlineImage(input.imageBase64, input.mimeType) });
   }
-  const run = (model: string, lean: boolean) =>
-    ai.models.generateContent({
+  const model = input.models[0];
+  if (!model) throw new Error("사용할 Gemini 모델이 없어요.");
+  try {
+    const response = await ai.models.generateContent({
       model,
       contents: [{ role: "user", parts }],
       config: {
@@ -165,35 +168,16 @@ async function callGemini(input: {
         maxOutputTokens: 1200,
         responseMimeType: "application/json",
         responseSchema: SOLVE_RESPONSE_SCHEMA,
-        ...(lean ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        thinkingConfig: { thinkingBudget: 0 },
+        abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
       },
     });
-  let lastError: unknown;
-  for (const model of input.models) {
-    try {
-      try {
-        const response = await run(model, true);
-        if (!response.text) throw new Error("empty");
-        return { text: response.text, model };
-      } catch (error) {
-        const status = errorStatus(error);
-        input.attempts.push({ model, status, body: errorBody(error) });
-        if (status === 404 || status === 429) throw error;
-        try {
-          const response = await run(model, false);
-          if (!response.text) throw new Error("empty");
-          input.attempts.pop();
-          return { text: response.text, model };
-        } catch (second) {
-          input.attempts.push({ model, status: errorStatus(second), body: errorBody(second) });
-          throw second;
-        }
-      }
-    } catch (error) {
-      lastError = error;
-    }
+    if (!response.text) throw new Error("empty");
+    return { text: response.text, model };
+  } catch (error) {
+    input.attempts.push({ model, status: errorStatus(error), body: errorBody(error) });
+    throw error;
   }
-  throw lastError instanceof Error ? lastError : new Error("사용할 Gemini 모델이 없어요.");
 }
 
 export async function POST(request: Request) {
@@ -266,7 +250,7 @@ export async function POST(request: Request) {
 
   const attempts: AttemptFailure[] = [];
   try {
-    const models = await flashModels(apiKey);
+    const models = (await flashModels(apiKey)).slice(0, 1);
     if (models.length === 0) {
       attempts.push({ model: "(none)", status: null, body: "generateContent를 지원하는 flash 모델이 없어요." });
       throw new Error("generateContent를 지원하는 flash 모델이 없어요.");
