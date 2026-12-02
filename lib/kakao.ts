@@ -90,8 +90,8 @@ export async function shareKakaoFeed(input: { itemName: string; type: string; me
         objectType: "feed",
         content: {
           title: itemName.slice(0, 40),
-          description: message,
-          imageUrl: `${baseUrl}/icon-512.png`,
+          description: `${message}\n👉 ${targetUrl}`,
+          imageUrl: `${baseUrl}/og-gift.png`,
           link: { webUrl: targetUrl, mobileWebUrl: targetUrl },
         },
         buttons: [{ title: "확인하고 선물하기", link: { webUrl: targetUrl, mobileWebUrl: targetUrl } }],

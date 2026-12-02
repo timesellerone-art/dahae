@@ -39,6 +39,28 @@ function footnote(result: SolveResult): string | null {
   return null;
 }
 
+function isShopping(result: SolveResult): boolean {
+  return result.category === "shopping";
+}
+
+function shownBody(result: SolveResult): string {
+  if (isShopping(result)) return result.displayBody;
+  return result.displayBody
+    .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function shownActions(result: SolveResult) {
+  if (isShopping(result)) return result.actions;
+  return result.actions.filter(
+    (action) =>
+      action.type !== "COUPANG_SEARCH" &&
+      action.type !== "ITEM_BEG_SHARE" &&
+      !/쿠팡 최저가|사달라고 조르기/.test(action.label),
+  );
+}
+
 export function ResultPanel({
   result,
   onClose,
@@ -63,7 +85,7 @@ export function ResultPanel({
   const offer = result.riskLevel === "DANGER" ? null : affiliateOffer(result.category);
 
   async function onAction(index: number) {
-    const action = result.actions[index];
+      const action = shownActions(result)[index];
     if (!action || busy !== null) return;
     setBusy(index);
     try {
@@ -90,10 +112,10 @@ export function ResultPanel({
       <h1 className={`text-[1.7rem] leading-tight font-black ${danger ? "text-white" : "text-[var(--green)]"}`}>
         {result.displayTitle}
       </h1>
-      <p className="whitespace-pre-wrap font-medium">{result.displayBody}</p>
+      <p className="whitespace-pre-wrap font-medium">{shownBody(result)}</p>
       {result.source === "guide" ? <p className="text-[0.9rem] font-bold">간단한 안내로 답했어요.</p> : null}
       <div className="flex flex-col gap-3">
-        {result.actions.map((action, index) => {
+        {shownActions(result).map((action, index) => {
           const Icon = ICONS[action.type];
           return (
             <button
