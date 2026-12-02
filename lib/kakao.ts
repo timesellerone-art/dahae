@@ -22,18 +22,46 @@ export function kakaoAppKey(): string {
   return process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
 }
 
+function initKakao(appKey: string) {
+  if (!window.Kakao || window.Kakao.isInitialized()) return;
+  window.Kakao.init(appKey);
+}
+
 export function loadKakao(appKey = kakaoAppKey()): Promise<void> {
   if (!appKey || typeof window === "undefined") return Promise.resolve();
   if (window.Kakao) {
-    if (!window.Kakao.isInitialized()) window.Kakao.init(appKey);
+    initKakao(appKey);
     return Promise.resolve();
+  }
+  const existing = document.querySelector<HTMLScriptElement>(`script[src="${SDK_SRC}"]`);
+  if (existing) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (failed = false) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        if (failed || !window.Kakao) {
+          reject(new Error("카카오 연결에 실패했어요."));
+          return;
+        }
+        initKakao(appKey);
+        resolve();
+      };
+      const timer = window.setTimeout(() => finish(!window.Kakao), 4000);
+      existing.addEventListener("load", () => finish(false), { once: true });
+      existing.addEventListener("error", () => finish(true), { once: true });
+      window.setTimeout(() => {
+        if (window.Kakao) finish(false);
+      }, 0);
+    });
   }
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.src = SDK_SRC;
     script.async = true;
     script.onload = () => {
-      window.Kakao?.init(appKey);
+      initKakao(appKey);
       resolve();
     };
     script.onerror = () => reject(new Error("카카오 연결에 실패했어요."));
@@ -51,11 +79,14 @@ export async function shareKakaoFeed(input: { itemName: string; type: string; me
   const type = input.type.trim() || "shopping";
   const message = plainSentence(input.message).slice(0, 180) || `${itemName} 하나만 사 주세요.`;
   const targetUrl = `${baseUrl}/gift?item=${encodeURIComponent(itemName)}&type=${encodeURIComponent(type)}&msg=${encodeURIComponent(message)}`;
-  const key = kakaoAppKey();
-  if (key) {
+  const shareText = `${message}\n\n👉 확인하고 선물하기:\n${targetUrl}`;
+  const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
+  if (kakaoKey && typeof window !== "undefined") {
     try {
-      await loadKakao(key);
-      window.Kakao?.Share.sendDefault({
+      if (!window.Kakao) await loadKakao(kakaoKey);
+      if (window.Kakao && !window.Kakao.isInitialized()) window.Kakao.init(kakaoKey);
+      if (!window.Kakao?.Share?.sendDefault) throw new Error("카카오 공유를 열 수 없어요.");
+      window.Kakao.Share.sendDefault({
         objectType: "feed",
         content: {
           title: itemName.slice(0, 40),
@@ -67,18 +98,19 @@ export async function shareKakaoFeed(input: { itemName: string; type: string; me
       });
       return "kakao";
     } catch {
-      // 키가 없거나 팝업이 막히면 아래 공유로 이어간다.
+      // SDK가 없거나 키가 없거나 팝업이 막히면 링크가 포함된 공유로 이어간다.
     }
   }
-  if (navigator.share) {
+  const shareData = { title: itemName.slice(0, 40), text: shareText, url: targetUrl };
+  if (typeof navigator !== "undefined" && navigator.share) {
     try {
-      await navigator.share({ title: itemName.slice(0, 40), text: message, url: targetUrl });
+      await navigator.share(shareData);
       return "share";
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return "share";
     }
   }
-  await copyText(`${message}\n${targetUrl}`);
+  await copyText(shareText);
   return "copy";
 }
 

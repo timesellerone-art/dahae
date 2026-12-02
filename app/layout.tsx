@@ -41,6 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Script id="dahae-font" strategy="beforeInteractive">
           {`try{if(localStorage.getItem("dahae-font")==="lg")document.documentElement.dataset.font="lg"}catch(e){}`}
         </Script>
+        <Script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js" strategy="afterInteractive" />
         <FontSizeProvider>
           <PwaRegister />
           {children}
