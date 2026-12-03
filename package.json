@@ -2,7 +2,7 @@
   "name": "dahae",
   "version": "0.1.0",
   "private": true,
-  "description": "다해줘. 말하거나 찍으면 바로 도와주는 생활 비서",
+  "description": "ORBA. 말하거나 찍으면 바로 도와주는 생활 비서",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

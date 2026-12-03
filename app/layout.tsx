@@ -6,11 +6,11 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "다해줘",
-    template: "%s · 다해줘",
+    default: "ORBA",
+    template: "%s · ORBA",
   },
-  description: "말하거나 찍으면 바로 도와주는 생활 비서",
-  applicationName: "다해줘",
+  description: "ORBA. 말하거나 찍으면 바로 도와주는 생활 비서",
+  applicationName: "ORBA",
   manifest: "/manifest.json",
   icons: {
     icon: [
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: "다해줘",
+    title: "ORBA",
     statusBarStyle: "default",
   },
   formatDetection: { telephone: false },

@@ -8,10 +8,10 @@ export const PLUS_PRICE = 5900;
 export const TOGETHER_PRICE = 9900;
 export const UNLIMITED_PRICE = 14900;
 export const PLUS_DAYS = 30;
-export const PLUS_ORDER_NAME = "다해줘 플러스 30일";
-export const TOGETHER_ORDER_NAME = "다해줘 투게더 30일";
-export const UNLIMITED_ORDER_NAME = "다해줘 투게더 무제한 30일";
-export const APP_NAME = "다해줘";
+export const PLUS_ORDER_NAME = "ORBA 플러스 30일";
+export const TOGETHER_ORDER_NAME = "ORBA 투게더 30일";
+export const UNLIMITED_ORDER_NAME = "ORBA 투게더 무제한 30일";
+export const APP_NAME = "ORBA";
 
 export type PaidPlan = "plus" | "together" | "unlimited";
 
@@ -30,4 +30,4 @@ export const PHOTO_HINTS = [
 
 export const WELCOME_LINE = "무엇이든 말하거나 비춰보세요";
 
-export const WELCOME_SPEECH = "다해줘예요. 무엇이든 말하거나, 사진을 비춰 주세요.";
+export const WELCOME_SPEECH = "ORBA예요. 무엇이든 말하거나, 사진을 비춰 주세요.";

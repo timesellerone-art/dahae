@@ -317,10 +317,11 @@ export function AdviceChat() {
           aria-labelledby="advice-title"
         >
           <header className="flex h-[48px] shrink-0 items-center justify-between px-4">
-            <div className="flex min-w-0 items-baseline gap-2">
-              <h2 id="advice-title" className="shrink-0 text-[16px] font-semibold tracking-tight text-white">
-                다해줘
-              </h2>
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                aria-hidden
+                className="h-5 w-5 shrink-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,rgba(255,255,255,0)_28%),radial-gradient(circle_at_50%_54%,#99f6e4_0%,#2dd4bf_36%,#10b981_72%,transparent_82%)] shadow-[0_0_10px_2px_rgba(45,212,191,0.55)]"
+              />
               {editingPlace ? (
                 <input
                   autoFocus
@@ -380,11 +381,16 @@ export function AdviceChat() {
               >
                 <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${busy ? "dahae-orb-fast" : ""}`} />
                 <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${busy ? "dahae-orb-fast" : ""}`} />
-                {draft ? null : (
-                  <p className="pointer-events-none absolute inset-x-2 top-[20%] z-10 text-center text-[16px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)]">
-                    {ORB_HINT}
-                  </p>
-                )}
+                <div className="pointer-events-none absolute inset-x-3 top-[16%] z-10 flex flex-col items-center">
+                  <h1 id="advice-title" className="pl-[0.25em] text-lg font-semibold tracking-[0.25em] text-white/95 drop-shadow-[0_2px_10px_rgba(4,12,10,0.75)]">
+                    ORBA
+                  </h1>
+                  {draft ? null : (
+                    <p className="mt-2 text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)]">
+                      {ORB_HINT}
+                    </p>
+                  )}
+                </div>
                 <textarea
                   ref={draftRef}
                   value={draft}
@@ -392,7 +398,7 @@ export function AdviceChat() {
                   rows={2}
                   aria-label="무엇이든 물어보거나 보여주세요"
                   placeholder=""
-                  className="absolute inset-x-2 top-[20%] z-10 h-[72px] resize-none bg-transparent text-center text-[16px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)] outline-none"
+                  className="absolute inset-x-3 top-[46%] z-10 h-[64px] resize-none bg-transparent text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)] outline-none"
                 />
                 <div className="absolute inset-x-0 bottom-7 z-10 flex items-center justify-center gap-5">
                   <input
@@ -480,8 +486,8 @@ export function AdviceChat() {
                 aria-labelledby="plan-sheet-title"
               >
                 <div className="flex items-center justify-between">
-                  <h3 id="plan-sheet-title" className="text-[16px] font-semibold text-[#F3F4F6]">
-                    구독
+                  <h3 id="plan-sheet-title" className="text-[16px] font-semibold tracking-tight text-[#F3F4F6]">
+                    ORBA
                   </h3>
                   <button type="button" aria-label="닫기" onClick={() => setPlanOpen(false)} className="text-[#9CA3AF]">
                     <X aria-hidden size={18} strokeWidth={1.5} />

@@ -185,14 +185,15 @@ export async function shareKakaoFeed(input: {
   const giftUrl = `https://dahae-omega.vercel.app/gift?item=${encodeURIComponent(cleanItem)}`;
   const photoId = input.photo?.base64 ? await uploadGiftPhoto(input.photo) : null;
   const shareUrl = photoId ? `${giftUrl}&pid=${photoId}` : giftUrl;
-  const shareTitle = `${cleanItem} 사주세요!`;
+  const shareTitle = "ORBA";
+  const shareText = `${cleanItem} 사주세요!`;
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
       const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
       await navigator.share(
         ios
-          ? { title: shareTitle, text: shareTitle, url: shareUrl }
-          : { title: shareTitle, text: `${shareTitle}\n${shareUrl}` },
+          ? { title: shareTitle, text: shareText, url: shareUrl }
+          : { title: shareTitle, text: `${shareText}\n${shareUrl}` },
       );
       showShareToast("기기 공유 창을 열었어요.");
       return "share";
@@ -206,16 +207,16 @@ export async function shareKakaoFeed(input: {
       return "share";
     }
   }
-  await copyText(`${shareTitle}\n${shareUrl}`);
+  await copyText(`${shareTitle}\n${shareText}\n${shareUrl}`);
   showShareToast("공유 창이 없어 링크를 복사했어요.");
   return "copy";
 }
 
 export async function shareKakaoText(text: string, linkUrl?: string): Promise<"kakao" | "share" | "copy"> {
-  const sentence = plainSentence(text).slice(0, 80) || "다해줘에서 확인해요.";
+  const sentence = plainSentence(text).slice(0, 80) || "ORBA에서 확인해요.";
   const registered = linkUrl && /^https:\/\/[^/\s]*vercel\.app(?:\/|$)/.test(linkUrl) ? linkUrl : "";
   const url = registered || "https://dahae-omega.vercel.app";
   const body = registered ? `${sentence}\n${registered}` : sentence;
-  return sendKakaoText(body.slice(0, 200), url, "다해줘");
+  return sendKakaoText(body.slice(0, 200), url, "ORBA");
 }
 

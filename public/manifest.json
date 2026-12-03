@@ -1,7 +1,7 @@
 {
-  "name": "다해줘",
-  "short_name": "다해줘",
-  "description": "말하거나 찍으면 바로 도와주는 생활 비서",
+  "name": "ORBA",
+  "short_name": "ORBA",
+  "description": "ORBA. 말하거나 찍으면 바로 도와주는 생활 비서",
   "lang": "ko",
   "id": "/",
   "start_url": "/",
