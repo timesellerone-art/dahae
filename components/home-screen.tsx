@@ -96,6 +96,7 @@ export function HomeScreen() {
   const heldResultRef = useRef<SolveResult | null>(null);
   const [interstitialOpen, setInterstitialOpen] = useState(false);
   const [shareToast, setShareToast] = useState("");
+  const [exitHint, setExitHint] = useState("");
   const shareToastTimer = useRef(0);
 
   function showAnswer(answer: SolveResult) {
@@ -366,9 +367,9 @@ export function HomeScreen() {
       else if (id === "result") setResult(null);
     },
     () => {
-      setShareToast("뒤로 가기를 한 번 더 누르면 종료됩니다");
+      setExitHint("뒤로 가기를 한 번 더 누르면 종료됩니다");
       window.clearTimeout(shareToastTimer.current);
-      shareToastTimer.current = window.setTimeout(() => setShareToast(""), 2000);
+      shareToastTimer.current = window.setTimeout(() => setExitHint(""), 2000);
     },
   );
 
@@ -615,6 +616,14 @@ export function HomeScreen() {
         }}
         onSharePass={begPass}
       />
+      {exitHint ? (
+        <p
+          role="status"
+          className="fixed top-[calc(env(safe-area-inset-top)+6.4rem)] left-1/2 z-[90] w-[min(22rem,calc(100%-2.5rem))] -translate-x-1/2 rounded-2xl bg-[#1F2937] px-4 py-3 text-center text-[14px] leading-snug font-bold text-white shadow-[0_16px_36px_-16px_rgba(31,41,55,0.7)]"
+        >
+          {exitHint}
+        </p>
+      ) : null}
       {shareToast ? (
         <p
           role="status"

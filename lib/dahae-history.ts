@@ -13,10 +13,11 @@ function exitState() {
 }
 
 function fillExitGuards() {
-  let added = 0;
-  while (window.history.length < 3 && added < 2) {
-    window.history.pushState(exitState(), "");
-    added += 1;
+  const state = window.history.state as { dahaeHold?: number } | null;
+  let held = typeof state?.dahaeHold === "number" ? state.dahaeHold : 0;
+  while (held < 2) {
+    held += 1;
+    window.history.pushState({ ...exitState(), dahaeHold: held }, "");
   }
 }
 
@@ -34,6 +35,7 @@ export function useDahaeStack(layers: readonly string[], close: (id: string) => 
   const mute = useRef(0);
   const trapped = useRef(false);
   const armed = useRef(false);
+  const armedAt = useRef(0);
   const armTimer = useRef(0);
   layersRef.current = layers;
   closeRef.current = close;
@@ -58,6 +60,10 @@ export function useDahaeStack(layers: readonly string[], close: (id: string) => 
       if (current.length === 0) {
         if (!confirmRef.current || !trapped.current) return;
         if (armed.current) {
+          if (Date.now() - armedAt.current < 700) {
+            window.history.pushState({ ...exitState(), dahaeHold: 2 }, "");
+            return;
+          }
           armed.current = false;
           window.clearTimeout(armTimer.current);
           trapped.current = false;
@@ -65,12 +71,13 @@ export function useDahaeStack(layers: readonly string[], close: (id: string) => 
           return;
         }
         armed.current = true;
+        armedAt.current = Date.now();
         window.clearTimeout(armTimer.current);
         armTimer.current = window.setTimeout(() => {
           armed.current = false;
         }, 2000);
         confirmRef.current();
-        window.history.pushState(exitState(), "");
+        window.history.pushState({ ...exitState(), dahaeHold: 2 }, "");
         return;
       }
       armed.current = false;
