@@ -147,7 +147,7 @@ export function ResultPanel({
 
   return (
     <section
-      className={`flex flex-1 flex-col gap-4 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] ${danger ? "bg-[var(--danger)] text-white" : ""}`}
+      className={`flex flex-1 flex-col gap-3 px-4 pt-1 pb-2 ${danger ? "bg-[var(--danger)] text-white" : ""}`}
       aria-live="polite"
     >
       {warning ? (
@@ -162,7 +162,7 @@ export function ResultPanel({
       </h1>
       <p className="whitespace-pre-wrap font-medium">{body}</p>
       {result.source === "guide" ? <p className="text-[0.9rem] font-bold">간단한 안내로 답했어요.</p> : null}
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2">
         {cameraFirst ? (
           <button type="button" onClick={() => onOpenCamera?.()} className={mainClass}>
             {cameraLabel}
@@ -257,7 +257,7 @@ export function ResultPanel({
         </p>
       ) : null}
       {note ? <p className={`text-[0.9rem] font-bold ${danger ? "text-white" : ""}`}>{note}</p> : null}
-      <div className="mt-auto flex flex-col gap-3 pt-2">
+      <div className="mt-auto flex flex-col gap-2 pt-1">
         <button
           type="button"
           onClick={() => {

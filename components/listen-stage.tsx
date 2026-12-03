@@ -20,17 +20,17 @@ export function ListenStage({
   onStop: () => void;
 }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 text-center">
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 pt-1 pb-8 text-center">
       {inKakaoTalk() ? (
         <p className="w-full rounded-2xl bg-white px-3 py-2 text-center text-[12px] leading-snug font-bold break-keep text-[#1F2937]">
           {KAKAO_HINT}
         </p>
       ) : null}
-      <div className="relative grid h-44 w-44 place-items-center">
+      <div className="relative grid h-32 w-32 place-items-center">
         <span className="pulse-ring absolute inset-0 rounded-full bg-[#1B4332]/25" />
-        <span className="pulse-ring absolute inset-4 rounded-full bg-[#1B4332]/20 [animation-delay:0.45s]" />
-        <span className="relative grid h-24 w-24 place-items-center rounded-full bg-[#1B4332] text-white shadow-[0_18px_32px_-16px_rgba(27,67,50,0.8),inset_0_1px_0_rgba(255,255,255,0.28)]">
-          <Mic size={36} strokeWidth={2.2} aria-hidden />
+        <span className="pulse-ring absolute inset-3 rounded-full bg-[#1B4332]/20 [animation-delay:0.45s]" />
+        <span className="relative grid h-20 w-20 place-items-center rounded-full bg-[#1B4332] text-white shadow-[0_18px_32px_-16px_rgba(27,67,50,0.8),inset_0_1px_0_rgba(255,255,255,0.28)]">
+          <Mic size={30} strokeWidth={2.2} aria-hidden />
         </span>
       </div>
       <div className="flex h-12 items-end gap-1.5" aria-hidden>

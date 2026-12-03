@@ -177,6 +177,15 @@ export function InAppCameraModal({
   const [freezeUrl, setFreezeUrl] = useState("");
 
   useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const previous = meta?.getAttribute("content");
+    meta?.setAttribute("content", "#000000");
+    return () => {
+      if (previous) meta?.setAttribute("content", previous);
+    };
+  }, []);
+
+  useEffect(() => {
     const video = videoRef.current;
     let cancelled = false;
     window.clearTimeout(releaseTimer);
@@ -312,8 +321,9 @@ export function InAppCameraModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[70] bg-[#111827] text-white" role="dialog" aria-modal="true" aria-label="카메라">
+    <div className="fixed inset-0 z-[70] flex flex-col bg-black pt-[env(safe-area-inset-top)] text-white" role="dialog" aria-modal="true" aria-label="카메라">
       {albumInput}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-black" />
       <video
         ref={videoRef}
         autoPlay
@@ -330,7 +340,7 @@ export function InAppCameraModal({
       <button
         type="button"
         onClick={close}
-        className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-4 z-10 inline-flex min-h-11 items-center gap-1 rounded-full bg-black/40 px-4 font-bold backdrop-blur-md"
+        className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-4 z-30 inline-flex min-h-11 items-center gap-1 rounded-full bg-black/40 px-4 font-bold backdrop-blur-md"
       >
         <X size={18} strokeWidth={2.4} aria-hidden />
         닫기

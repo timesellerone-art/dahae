@@ -453,7 +453,7 @@ export function HomeScreen() {
                 <span className={`${BEAD} relative h-[56px] w-[56px]`}>
                   <Mic size={28} className="text-white" strokeWidth={2.3} aria-hidden />
                 </span>
-                <span className="relative text-center text-[clamp(16px,1rem,18px)] leading-tight font-black tracking-[-0.04em]">말로 시키기</span>
+                <span className="relative text-center text-[clamp(16px,1rem,18px)] leading-tight font-black tracking-[-0.04em]">말로 묻기</span>
                 <span className={`${CAPSULE} relative flex min-h-[2.35rem] items-center justify-center leading-tight`}>
                   <RollingHint hints={VOICE_EXAMPLES} wrap />
                 </span>
@@ -468,7 +468,7 @@ export function HomeScreen() {
                   <Camera size={26} className="text-white" strokeWidth={2.3} aria-hidden />
                 </span>
                 <span className="relative text-center text-[clamp(16px,1rem,18px)] leading-tight font-black tracking-[-0.04em]">
-                  <span className="block whitespace-nowrap">사진 찍어서</span>
+                  <span className="block whitespace-nowrap">사진 찍어</span>
                   묻기
                 </span>
                 <span className={`${CAPSULE} relative flex min-h-[2.35rem] items-center justify-center leading-tight`}>
