@@ -116,13 +116,13 @@ function toPlace(
   holiday: boolean,
 ): Place | null {
   const name = String(item.dutyName ?? "").trim();
-  const lat = Number(item.wgs84Lat);
-  const lng = Number(item.wgs84Lon);
+  const lat = Number(item.wgs84Lat ?? item.latitude);
+  const lng = Number(item.wgs84Lon ?? item.longitude);
   if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const clock = seoulClock(now);
   const index = holiday ? 8 : clock.index;
-  const start = toMinutes(item[`dutyTime${index}s`]);
-  const end = toMinutes(item[`dutyTime${index}c`]);
+  const start = toMinutes(item[`dutyTime${index}s`] ?? item.startTime);
+  const end = toMinutes(item[`dutyTime${index}c`] ?? item.endTime);
   let open = false;
   if (start != null && end != null && end !== start) {
     open = end > start ? clock.minutes >= start && clock.minutes < end : clock.minutes >= start || clock.minutes < end;

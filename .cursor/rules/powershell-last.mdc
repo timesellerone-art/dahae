@@ -1,0 +1,16 @@
+---
+description: End every code change with the PowerShell deploy command
+alwaysApply: true
+---
+
+# 마지막은 파워셸
+
+코드나 설정을 바꾼 답변의 마지막은 항상 아래 형태의 파워셸 한 줄이다. 커밋, 푸시, 배포는 직접 실행하지 말고 이 명령만 준다.
+
+```powershell
+cd C:\Users\kwonh\dahae; npm run build; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; git add -A; git commit -m "커밋 메시지"; git push; npx.cmd vercel --prod --force
+```
+
+- `&&`를 쓰지 않는다. `npx` 대신 `npx.cmd`를 쓴다.
+- 커밋 메시지는 이번 변경의 이유로 한 문장이다.
+- 변경이 없으면 명령을 만들지 않는다.

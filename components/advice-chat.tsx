@@ -110,7 +110,7 @@ export function AdviceChat({ visible }: { visible: boolean }) {
         imageBase64: image?.base64,
         imageMimeType: image?.mimeType,
         history,
-        timeoutMs: 25000,
+        timeoutMs: 45000,
         advice: true,
         location,
       });

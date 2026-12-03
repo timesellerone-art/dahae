@@ -13,9 +13,9 @@ import {
   type PlaceKind,
 } from "@/lib/pharmacy";
 import { lookupPublicData } from "@/lib/public-data";
-import { ensureFinalAnswer, gatherAdviceBriefs, prepareAdviceQuery } from "@/lib/advice-facts";
+import { runAdviceAgent } from "@/lib/advice-agent";
 import { resolveAdviceArea } from "@/lib/geo";
-import { buildAdvicePrompt, buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
+import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
@@ -377,39 +377,6 @@ export async function POST(request: Request) {
 
   if (advice) {
     const apiKey = process.env.GEMINI_API_KEY;
-    let toolText = text;
-    if (hasImage && apiKey) {
-      try {
-        const models = await flashModels(apiKey);
-        const noted = await callGemini({
-          apiKey,
-          models,
-          prompt: text || "사진 속 핵심 이름만",
-          imageBase64,
-          mimeType: hasImage ? mimeType : undefined,
-          attempts: [],
-          plain: true,
-        });
-        if (noted.text && !/없음/.test(noted.text)) toolText = `${text}\n${noted.text}`.trim();
-      } catch {
-        toolText = text;
-      }
-    }
-    const prepared = prepareAdviceQuery(toolText, history);
-    const saved = body.location && Number.isFinite(body.location.lat) && Number.isFinite(body.location.lng)
-      ? { lat: body.location.lat, lng: body.location.lng, sido: body.location.sido, sigungu: body.location.sigungu }
-      : coords;
-    const area = await resolveAdviceArea(prepared.query, saved);
-    const briefs = await gatherAdviceBriefs(prepared.query, area, prepared.silence);
-    const clock = new Intl.DateTimeFormat("ko-KR", {
-      timeZone: "Asia/Seoul",
-      month: "long",
-      day: "numeric",
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(new Date());
     const soft = (): SolveResult => ({
       intent: "GENERAL_HELP",
       summarySpeech: "지금은 문장으로 정리하기가 어려워요. 지역이나 찾고 싶은 이름을 한 번만 더 알려주시겠어요?",
@@ -420,25 +387,37 @@ export async function POST(request: Request) {
       source: "guide",
     });
     if (!apiKey) return deliver(soft(), "guide", hasImage);
-    const attempts: AttemptFailure[] = [];
+    const saved = body.location && Number.isFinite(body.location.lat) && Number.isFinite(body.location.lng)
+      ? { lat: body.location.lat, lng: body.location.lng, sido: body.location.sido, sigungu: body.location.sigungu }
+      : coords;
+    const area = await resolveAdviceArea(text, saved);
     try {
       const models = await flashModels(apiKey);
-      const { text: raw, model } = await callGemini({
+      const model = models[0];
+      if (!model) return deliver(soft(), "guide", hasImage);
+      const answered = await runAdviceAgent({
         apiKey,
-        models,
-        prompt: buildAdvicePrompt({ text: text || toolText, history, briefs, coords: area, clock, hasImage, silence: prepared.silence }),
-        imageBase64,
+        model,
+        text,
+        history,
+        context: { lat: area?.lat, lng: area?.lng, sido: area?.sido, sigungu: area?.sigungu },
+        imageBase64: hasImage ? imageBase64 : undefined,
         mimeType: hasImage ? mimeType : undefined,
-        attempts,
-        timeoutMs: 8000,
-        systemInstruction: `${SYSTEM_PROMPT}\n상담창에서는 displayBody를 카드 목록이 아닌 대화체로 쓰고, 조회 값에 없는 숫자는 만들지 마세요. 품종, 용량, 산지, 예산처럼 비어 있는 조건을 되묻지 마세요. 키워드나 지역이 있으면 그 지역 조회 결과의 장소 이름, 주소, 요금을 이번 답에 바로 넣으세요. 찾아드릴게요, 알아보고 있어요, 확인해 볼게요처럼 진행 멘트만으로 답을 끝내지 마세요. 직전 답에 질문이 있었거나 사용자가 그냥 찾아줘, 아무거나, 전체, 지역 정정을 하면 어떤 질문도 하지 마세요.`,
       });
-      const parsed = parseSolveResult(raw);
-      if (!parsed) return deliver(soft(), "guide", hasImage);
-      const spoken = stripDangerousCalls({ ...parsed, source: "gemini", model, items: undefined, actions: [] }, text);
-      const displayBody = ensureFinalAnswer(spoken.displayBody, briefs, area?.label ?? "");
-      const summarySpeech = ensureFinalAnswer(spoken.summarySpeech, briefs, area?.label ?? "");
-      return deliver({ ...spoken, displayBody, summarySpeech }, model, hasImage);
+      preferModel(apiKey, answered.model);
+      return deliver({
+        intent: "GENERAL_HELP",
+        summarySpeech: answered.text.slice(0, 280),
+        displayTitle: "AI 생활 상담",
+        displayBody: answered.text,
+        riskLevel: "SAFE",
+        actions: [],
+        source: "gemini",
+        model: answered.model,
+        category: "general",
+        actionMode: "simple_qa",
+        items: undefined,
+      }, answered.model, hasImage);
     } catch {
       return deliver(soft(), "guide", hasImage);
     }

@@ -149,8 +149,18 @@ function xmlRecords(xml: string): { code: string; message: string; items: Record
 
 function jsonRecords(json: unknown): { code: string; message: string; items: Record<string, unknown>[] } {
   const root = isRecord(json) ? json : {};
-  const response = isRecord(root.response) ? root.response : root;
-  const header = isRecord(response.header) ? response.header : isRecord(root.cmmMsgHeader) ? root.cmmMsgHeader : {};
+  const response = isRecord(root.response)
+    ? root.response
+    : isRecord(root.OpenAPI_ServiceResponse)
+      ? root.OpenAPI_ServiceResponse
+      : root;
+  const header = isRecord(response.header)
+    ? response.header
+    : isRecord(response.cmmMsgHeader)
+      ? response.cmmMsgHeader
+      : isRecord(root.cmmMsgHeader)
+        ? root.cmmMsgHeader
+        : {};
   const body = isRecord(response.body) ? response.body : response;
   const code = textOf(header.resultCode ?? header.returnReasonCode ?? header.code ?? root.code ?? root.status_code);
   const message = textOf(header.resultMsg ?? header.returnAuthMsg ?? header.errMsg ?? root.msg ?? root.message);
