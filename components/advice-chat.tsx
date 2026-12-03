@@ -337,7 +337,7 @@ export function AdviceChat() {
         <main
           className="orba-hud fixed inset-0 z-[80] flex flex-col bg-[#07090E] pt-[env(safe-area-inset-top)] text-[#F3F4F6]"
           style={{ colorScheme: "dark", height: "var(--dahae-h, 100lvh)" }}
-          aria-labelledby="advice-title"
+          aria-label="ORBA"
         >
           <header className="flex h-[48px] shrink-0 items-center justify-between px-4">
             <span className="inline-block bg-gradient-to-r from-white via-white/90 to-[#7CE0C3] bg-clip-text text-[15px] font-medium tracking-[0.28em] text-transparent">
@@ -379,9 +379,6 @@ export function AdviceChat() {
                 <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${hearing ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
                 <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${hearing ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
                 <div className="pointer-events-none absolute inset-x-3 top-[16%] z-10 flex flex-col items-center">
-                  <h1 id="advice-title" className="pl-[0.25em] text-base font-semibold tracking-[0.25em] text-white/95 drop-shadow-[0_2px_10px_rgba(4,12,10,0.75)]">
-                    ORBA
-                  </h1>
                   {guide ? (
                     <p className="mt-2 text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)]">
                       {guide}
