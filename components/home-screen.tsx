@@ -394,7 +394,7 @@ export function HomeScreen() {
       }
     >
       {cameraMode ? <InAppCameraModal onClose={closeCamera} onCapture={onCaptured} /> : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex h-full min-h-0 flex-1 flex-col">
       {notices[0] ? (
         <div role="alert" className="mx-5 mt-2 rounded-2xl bg-[#fff1f2] px-4 py-3 font-bold text-[var(--danger)]">
           <p>{notices[0].title}</p>
@@ -402,6 +402,7 @@ export function HomeScreen() {
         </div>
       ) : null}
       {result ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <ResultPanel
           result={result}
           onClose={() => setResult(null)}
@@ -418,16 +419,19 @@ export function HomeScreen() {
           }
           onOpenCamera={() => openCamera("ask")}
         />
+        </div>
       ) : status === "loading" ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="status">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-6 text-center" role="status">
           <span className="listening-dot inline-block h-6 w-6 rounded-full bg-[#1B4332]" />
           <p className="text-[1.45rem] font-black">살펴보고 있어요</p>
           <p className="font-medium">잠시만 기다려 주세요</p>
         </div>
       ) : status === "listening" ? (
-        <ListenStage text={liveText} placeholder={listenCue} onStop={stopListening} />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <ListenStage text={liveText} placeholder={listenCue} onStop={stopListening} />
+        </div>
       ) : (
-        <main className="flex min-h-full flex-1 flex-col gap-3 px-[20px] pt-1 pb-1">
+        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-[20px] pt-1 pb-1">
           {error ? (
             <div role="alert" className="mb-2 rounded-2xl bg-[#fff1f2] px-4 py-3 font-bold text-[var(--danger)]">
               <p>{error}</p>

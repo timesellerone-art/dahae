@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { FontSizeProvider } from "@/components/font-size";
 import { PwaRegister } from "@/components/pwa-register";
 import { DahaeHistory } from "@/lib/dahae-history";
 import "./globals.css";
@@ -39,15 +38,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className="h-full" data-font="md" suppressHydrationWarning>
       <body className="min-h-full antialiased">
-        <Script id="dahae-font" strategy="beforeInteractive">
-          {`try{if(localStorage.getItem("dahae-font")==="lg")document.documentElement.dataset.font="lg"}catch(e){}`}
-        </Script>
         <Script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js" strategy="afterInteractive" />
-        <FontSizeProvider>
-          <DahaeHistory />
-          <PwaRegister />
-          {children}
-        </FontSizeProvider>
+        <DahaeHistory />
+        <PwaRegister />
+        {children}
       </body>
     </html>
   );
