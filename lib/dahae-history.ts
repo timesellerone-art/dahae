@@ -42,6 +42,39 @@ export function useDahaeStack(layers: readonly string[], close: (id: string) => 
   }, [key]);
 }
 
+type Hist = { dahaeGuard?: boolean; __NA?: boolean };
+
+// Next.js reloads the document when a popped entry has no __NA flag.
+// On the launch entry that reload closes the standalone app. On a later entry it
+// remounts this component, which used to push a fresh guard and reset the exit arm.
+function markedGuard(): Hist {
+  const current = (window.history.state ?? {}) as Hist;
+  return { ...current, dahaeGuard: true };
+}
+
+function historyIndex(): number | null {
+  const nav = (window as Window & { navigation?: { currentEntry?: { index?: number } | null } }).navigation;
+  const index = nav?.currentEntry?.index;
+  return typeof index === "number" && index >= 0 ? index : null;
+}
+
+function atBase(): boolean {
+  const index = historyIndex();
+  if (index !== null) return index <= 0;
+  return !(window.history.state as Hist | null)?.dahaeGuard;
+}
+
+function ensureInitialGuard() {
+  if ((window.history.state as Hist | null)?.dahaeGuard) return;
+  const index = historyIndex();
+  if (index !== null && index > 0) return;
+  window.history.pushState(markedGuard(), "");
+}
+
+function restoreGuardIfBase() {
+  if (atBase()) window.history.pushState(markedGuard(), "");
+}
+
 export function DahaeHistory() {
   const router = useRouter();
   const routerRef = useRef(router);
@@ -50,24 +83,32 @@ export function DahaeHistory() {
   routerRef.current = router;
 
   useEffect(() => {
-    window.history.replaceState({ dahaeBase: true }, "");
-    window.history.pushState({ dahaeGuard: true }, "");
+    ensureInitialGuard();
 
-    const onPop = () => {
+    const onPop = (event: PopStateEvent) => {
+      const state = window.history.state as Hist | null;
+      if (state && state.__NA !== true) {
+        event.stopImmediatePropagation();
+        routerRef.current.replace(window.location.pathname + window.location.search);
+      }
       const layers = registeredLayers.current;
-      const state = window.history.state as { dahaeBase?: boolean; dahaeGuard?: boolean } | null;
       if (layers.length > 0) {
         window.clearTimeout(exitTimerRef.current);
         exitArmedRef.current = false;
         for (const id of [...layers].reverse()) registeredClose.current(id);
-        if (!state?.dahaeGuard) window.history.pushState({ dahaeGuard: true }, "");
+        restoreGuardIfBase();
         return;
       }
-      if (state?.dahaeGuard || window.location.pathname !== "/") {
+      if (window.location.pathname !== "/") {
         window.clearTimeout(exitTimerRef.current);
         exitArmedRef.current = false;
-        if (window.location.pathname !== "/") routerRef.current.replace("/");
-        if (!state?.dahaeGuard) window.history.pushState({ dahaeGuard: true }, "");
+        routerRef.current.replace("/");
+        restoreGuardIfBase();
+        return;
+      }
+      if (!atBase()) {
+        window.clearTimeout(exitTimerRef.current);
+        exitArmedRef.current = false;
         return;
       }
       if (!exitArmedRef.current) {
@@ -76,15 +117,16 @@ export function DahaeHistory() {
         window.clearTimeout(exitTimerRef.current);
         exitTimerRef.current = window.setTimeout(() => {
           exitArmedRef.current = false;
-          window.history.pushState({ dahaeGuard: true }, "");
+          if (atBase() && window.location.pathname === "/") window.history.pushState(markedGuard(), "");
         }, 2500);
-        return;
       }
     };
 
-    window.addEventListener("popstate", onPop);
+    window.addEventListener("popstate", onPop, true);
+    const retry = window.setTimeout(ensureInitialGuard, 0);
     return () => {
-      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("popstate", onPop, true);
+      window.clearTimeout(retry);
       window.clearTimeout(exitTimerRef.current);
     };
   }, []);
