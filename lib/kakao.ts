@@ -136,7 +136,7 @@ async function uploadGiftPhoto(photo: { base64: string; mimeType: string }): Pro
 }
 
 async function shareGiftFeed(cleanItem: string, imageUrl: string): Promise<"kakao" | "share" | "copy"> {
-  const giftUrl = `https://dahae-omega.vercel.app/gift/${encodeURIComponent(cleanItem)}`;
+  const giftUrl = `https://dahae-omega.vercel.app/gift?item=${encodeURIComponent(cleanItem)}`;
   const description = "눌러서 쿠팡 최저가로 바로 확인하고 선물해 주세요.";
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
   if (kakaoKey && typeof window !== "undefined") {
@@ -166,13 +166,13 @@ async function shareGiftFeed(cleanItem: string, imageUrl: string): Promise<"kaka
         ],
       });
       return "kakao";
-    } catch {
-      // SDK가 없거나 키가 없거나 팝업이 막히면 링크가 포함된 공유로 이어간다.
+    } catch (error) {
+      console.error(error);
     }
   }
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
-      await navigator.share({ title: `${cleanItem} 사주세요!`, text: description, url: giftUrl });
+      await navigator.share({ url: giftUrl });
       return "share";
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return "share";
