@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { GiftJump } from "@/components/gift-jump";
 import { GiftScreen } from "@/components/gift-screen";
 import { cleanDeviceId } from "@/lib/device";
-import { cleanGiftItem, giftCoupangUrl, giftMetadata, isPreviewCrawler } from "@/lib/gift-route";
+import { coupangUrl } from "@/lib/affiliate";
+import { cleanGiftItem, giftMetadata, isPreviewCrawler } from "@/lib/gift-route";
 
 export const instant = false;
 
@@ -25,7 +26,7 @@ export default async function GiftItemPage({ params }: { params: Promise<{ item:
   }
 
   const userAgent = (await headers()).get("user-agent") ?? "";
-  if (!isPreviewCrawler(userAgent)) return <GiftJump url={giftCoupangUrl(cleanItem)} />;
+  if (!isPreviewCrawler(userAgent)) return <GiftJump url={coupangUrl(cleanItem)} />;
 
   return (
     <main className="px-4 py-8">

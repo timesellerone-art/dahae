@@ -7,7 +7,56 @@ const FALLBACK_JPEG = Buffer.from(
   "base64",
 );
 
-const THUMBNAIL = /https?:\/\/shopping-phinf\.pstatic\.net\/[^"'\\\s>]+\.jpe?g/i;
+const STOP_NOUNS = new Set([
+  "추천",
+  "해줘",
+  "해주세요",
+  "찍어",
+  "찍고",
+  "사진",
+  "상품",
+  "이거",
+  "선물",
+  "조르기",
+  "부탁",
+  "최저가",
+  "비교",
+  "알려줘",
+  "사줘",
+  "사달라고",
+  "맛있는",
+  "하나만",
+  "바로",
+  "확인",
+  "제품",
+  "쇼핑",
+  "쿠팡",
+]);
+
+function coreNouns(item: string): string[] {
+  return item
+    .replace(/[·,./|()]/g, " ")
+    .split(/\s+/)
+    .map((word) => word.replace(/[^0-9A-Za-z가-힣]/g, ""))
+    .filter((word) => word.length >= 2 && !STOP_NOUNS.has(word));
+}
+
+function productHits(html: string): { image: string; title: string }[] {
+  const text = html.replace(/\\u0026/g, "&").replace(/\\\//g, "/").replace(/&amp;/g, "&");
+  const hits: { image: string; title: string }[] = [];
+  const pattern =
+    /<img[^>]+src="(https:\/\/shopping-phinf\.pstatic\.net\/[^"]+\.jpe?g[^"]*)"[^>]*>[\s\S]{0,1200}?class="[^"]*\bproduct\b[^"]*"[^>]*>([^<]+)/gi;
+  for (const match of text.matchAll(pattern)) {
+    const title = match[2]?.replace(/\s+/g, " ").trim() ?? "";
+    if (match[1] && title) hits.push({ image: match[1], title });
+  }
+  return hits;
+}
+
+function titleHasNoun(title: string, nouns: string[]): boolean {
+  const folded = title.toLowerCase().replace(/\s+/g, "");
+  return nouns.some((noun) => folded.includes(noun.toLowerCase()));
+}
 
 function jpegResponse(bytes: Uint8Array) {
   return new NextResponse(Buffer.from(bytes), {
@@ -23,6 +72,8 @@ function isJpeg(bytes: Uint8Array) {
 }
 
 async function shoppingThumbnail(item: string): Promise<Uint8Array | null> {
+  const nouns = coreNouns(item);
+  if (!nouns.length) return null;
   const page = await fetch("https://search.naver.com/search.naver?where=shop&query=" + encodeURIComponent(item), {
     headers: {
       "User-Agent":
@@ -33,10 +84,9 @@ async function shoppingThumbnail(item: string): Promise<Uint8Array | null> {
     signal: AbortSignal.timeout(8000),
   });
   if (!page.ok) return null;
-  const html = (await page.text()).replace(/\\u0026/g, "&").replace(/\\\//g, "/").replace(/&amp;/g, "&");
-  const found = html.match(THUMBNAIL);
-  if (!found) return null;
-  const image = await fetch(found[0], {
+  const matched = productHits(await page.text()).find((hit) => titleHasNoun(hit.title, nouns));
+  if (!matched) return null;
+  const image = await fetch(matched.image, {
     headers: { Accept: "image/jpeg,image/*;q=0.8", Referer: "https://search.naver.com/" },
     cache: "no-store",
     signal: AbortSignal.timeout(8000),

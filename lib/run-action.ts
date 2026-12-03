@@ -1,6 +1,7 @@
 import { begShareText } from "@/lib/commerce";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import type { SolveAction } from "@/lib/types";
+import { currentBegPhoto } from "@/lib/beg-photo";
 import { shareKakaoFeed, shareKakaoText } from "@/lib/kakao";
 import { copyText, saveLocalMemo } from "@/lib/local-store";
 import { getDeviceId } from "@/lib/device";
@@ -73,7 +74,8 @@ export async function runAction(action: SolveAction): Promise<string> {
       const name = nameLine.replace(/https?:\/\/\S+/g, "").trim() || "이거";
       const type = typeLine === "food" || typeLine === "pass" ? typeLine : "shopping";
       const message = begShareText(name, "");
-      const channel = await shareKakaoFeed({ itemName: name, type, message });
+      const photo = currentBegPhoto();
+      const channel = await shareKakaoFeed({ itemName: name, type, message, photo: photo ?? undefined });
       if (channel === "copy") {
         return "공유 창이 없어 조르기 링크를 복사했어요.";
       }

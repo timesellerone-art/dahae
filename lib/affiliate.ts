@@ -156,3 +156,5 @@ export function affiliateOffer(category: SolveCategory | undefined): { label: st
   }
   return null;
 }
+
+export { coupangPartnersUrl as coupangUrl } from "@/lib/coupang";

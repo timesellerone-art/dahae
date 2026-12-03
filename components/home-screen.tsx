@@ -13,6 +13,7 @@ import { ListenStage } from "@/components/listen-stage";
 import { ResultPanel } from "@/components/result-panel";
 import { RollingHint } from "@/components/rolling-hint";
 import { useServerPlan } from "@/components/use-server-plan";
+import { clearBegPhoto, rememberBegPhoto } from "@/lib/beg-photo";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { WELCOME_LINE, WELCOME_SPEECH } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
@@ -135,6 +136,8 @@ export function HomeScreen() {
     setInterstitialOpen(false);
     setStatus("loading");
     setLastQuery(input);
+    if (input.imageBase64) rememberBegPhoto(input.imageBase64, input.imageMimeType || "image/jpeg");
+    else clearBegPhoto();
     try {
       let lat: number | undefined;
       let lng: number | undefined;

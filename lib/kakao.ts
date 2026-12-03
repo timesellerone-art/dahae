@@ -110,9 +110,23 @@ async function sendKakaoText(text: string, linkUrl: string, title: string): Prom
   return "copy";
 }
 
-async function shareGiftFeed(cleanItem: string): Promise<"kakao" | "share" | "copy"> {
-  const giftUrl = `https://dahae-omega.vercel.app/gift/${encodeURIComponent(cleanItem)}`;
-  const imageUrl = `https://dahae-omega.vercel.app/api/gift-image?item=${encodeURIComponent(cleanItem)}`;
+async function uploadGiftPhoto(photo: { base64: string; mimeType: string }): Promise<string | null> {
+  try {
+    const response = await fetch("/api/gift-photo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageBase64: photo.base64, mimeType: photo.mimeType }),
+    });
+    const data = (await response.json()) as { url?: string };
+    if (response.ok && data.url) return data.url;
+  } catch {
+    // 원본을 올리지 못하면 검색 사진 대신 기본 선물 이미지를 쓴다.
+  }
+  return null;
+}
+
+async function shareGiftFeed(cleanItem: string, imageUrl: string): Promise<"kakao" | "share" | "copy"> {
+  const giftUrl = `https://dahae-omega.vercel.app/gift?item=${encodeURIComponent(cleanItem)}`;
   const link = { mobileWebUrl: giftUrl, webUrl: giftUrl };
   const description = "눌러서 쿠팡 최저가로 바로 확인하고 선물해 주세요.";
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
@@ -148,10 +162,18 @@ async function shareGiftFeed(cleanItem: string): Promise<"kakao" | "share" | "co
   return "copy";
 }
 
-export async function shareKakaoFeed(input: { itemName: string; title?: string; type: string; message: string }): Promise<"kakao" | "share" | "copy"> {
+export async function shareKakaoFeed(input: {
+  itemName: string;
+  title?: string;
+  type: string;
+  message: string;
+  photo?: { base64: string; mimeType: string };
+}): Promise<"kakao" | "share" | "copy"> {
   const named = shortProductName(input.itemName, input.title);
   const cleanItem = input.type === "food" && !named.includes("기프티콘") ? `${named} 기프티콘` : named;
-  return shareGiftFeed(cleanItem);
+  const searched = `https://dahae-omega.vercel.app/api/gift-image?item=${encodeURIComponent(cleanItem)}`;
+  const imageUrl = input.photo?.base64 ? (await uploadGiftPhoto(input.photo)) || searched.replace(/\?item=.*$/, "") : searched;
+  return shareGiftFeed(cleanItem, imageUrl);
 }
 
 export async function shareKakaoText(text: string, linkUrl?: string): Promise<"kakao" | "share" | "copy"> {
