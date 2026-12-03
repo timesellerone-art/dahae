@@ -104,10 +104,11 @@ export function AdviceChat({ visible }: { visible: boolean }) {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="fixed z-40 flex h-14 items-center rounded-full bg-[#1B4332] px-4 text-[15px] font-black text-white shadow-[0_12px_28px_-12px_rgba(27,67,50,0.8)]"
+          aria-label="AI 생활 상담"
+          className="fixed z-40 flex h-16 w-16 items-center justify-center whitespace-nowrap rounded-full bg-[#1B4332] text-[14px] font-black text-white shadow-[0_12px_28px_-12px_rgba(27,67,50,0.8)]"
           style={{ right: 16, bottom: "calc(62px + env(safe-area-inset-bottom) + 12px)" }}
         >
-          💬 AI 상담
+          💬 AI
         </button>
       ) : null}
       {open ? (
