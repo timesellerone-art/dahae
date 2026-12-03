@@ -36,6 +36,7 @@ async function usageCount(
 }
 
 function limits(plan: PlanName): { daily: number; monthly: number | null } {
+  if (plan === "unlimited") return { daily: Number.POSITIVE_INFINITY, monthly: null };
   if (plan === "together") return { daily: TOGETHER_DAILY_LIMIT, monthly: TOGETHER_MONTHLY_LIMIT };
   if (plan === "plus") return { daily: PLUS_DAILY_LIMIT, monthly: PLUS_MONTHLY_LIMIT };
   return { daily: FREE_DAILY_LIMIT, monthly: null };
@@ -62,6 +63,7 @@ export async function assertQuota(
   claimedPlan: string | null,
 ): Promise<{ ok: true } | { ok: false; message: string; canReward: boolean; offerGift: boolean }> {
   const plan = await resolvePlan(deviceId, claimedPlan);
+  if (plan === "unlimited") return { ok: true };
   const ids = await partnerIds(deviceId, plan);
   const day = seoulDay();
   const month = seoulMonth();

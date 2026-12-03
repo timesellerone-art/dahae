@@ -33,14 +33,16 @@ function confirmPayment(paymentKey: string, orderId: string, amount: string) {
     if (!response.ok || !data.currentPeriodEnd) {
       return { ok: false, message: data.error || "결제 확인에 실패했어요.", connectCode: null };
     }
-    if (data.plan === "plus" || data.plan === "together") setActivePlan(data.plan, data.currentPeriodEnd);
+    if (data.plan === "plus" || data.plan === "together" || data.plan === "unlimited") setActivePlan(data.plan, data.currentPeriodEnd);
     return {
       ok: true,
       connectCode: data.connectCode ?? null,
       message:
-        data.plan === "together"
-          ? `투게더를 켰어요. 광고 없이 하루 ${TOGETHER_DAILY_LIMIT}회, 한 달 ${TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회까지 쓸 수 있어요.`
-          : `플러스를 켰어요. 광고 없이 하루 ${PLUS_DAILY_LIMIT}회, 한 달 ${PLUS_MONTHLY_LIMIT.toLocaleString("ko-KR")}회까지 쓸 수 있어요.`,
+        data.plan === "unlimited"
+          ? "투게더 무제한을 켰어요. 광고 없이 횟수 제한 없이 쓸 수 있어요."
+          : data.plan === "together"
+            ? `투게더를 켰어요. 광고 없이 하루 ${TOGETHER_DAILY_LIMIT}회, 한 달 ${TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회까지 쓸 수 있어요.`
+            : `플러스를 켰어요. 광고 없이 하루 ${PLUS_DAILY_LIMIT}회, 한 달 ${PLUS_MONTHLY_LIMIT.toLocaleString("ko-KR")}회까지 쓸 수 있어요.`,
     };
   })();
   confirmations.set(paymentKey, pending);

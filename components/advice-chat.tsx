@@ -1,20 +1,42 @@
 "use client";
 
-import { ArrowUp, Camera, Mic, Plus } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowUp, Camera, Mic, Plus, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
-import { PLUS_PRICE, TOGETHER_PRICE } from "@/lib/constants";
+import { PLUS_MONTHLY_LIMIT, PLUS_ORDER_NAME, PLUS_PRICE, TOGETHER_MONTHLY_LIMIT, TOGETHER_ORDER_NAME, TOGETHER_PRICE, UNLIMITED_ORDER_NAME, UNLIMITED_PRICE } from "@/lib/constants";
+import { coupangPartnersUrl } from "@/lib/coupang";
 import { placeLabel, spokenArea } from "@/lib/geo";
+import { shareKakaoFeed } from "@/lib/kakao";
 import { emptyRemainSnapshot, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
 import { canListen, createRecognition, speechErrorMessage, type SpeechRec } from "@/lib/speech";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
+import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
+
+const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
+const COUPANG_DISCLOSURE = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
+
+const SUBSCRIPTIONS: CheckoutPlan[] = [
+  { id: "plus", amount: PLUS_PRICE, orderName: PLUS_ORDER_NAME, label: "플러스" },
+  { id: "together", amount: TOGETHER_PRICE, orderName: TOGETHER_ORDER_NAME, label: "투게더" },
+  { id: "unlimited", amount: UNLIMITED_PRICE, orderName: UNLIMITED_ORDER_NAME, label: "투게더 무제한" },
+];
+
+const PLAN_DETAIL: Record<CheckoutPlan["id"], string> = {
+  plus: `1인 · 월 ${PLUS_MONTHLY_LIMIT.toLocaleString("ko-KR")}회 · 광고 제거`,
+  together: `2인 · 월 ${TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회 · 광고 제거`,
+  unlimited: "2인 · 횟수 제한 없는 완전 무제한 · 광고 제거",
+};
+
+type Shot = { base64: string; mimeType: string };
+
+type Shop = { query: string; url: string; disclosureText: string; photo?: Shot };
 
 type Bubble = {
   role: "user" | "assistant";
   text: string;
   quickReplies?: string[];
   actionCard?: AdviceActionCard;
+  shop?: Shop;
 };
 
 const DISCLOSURE_LINE = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?|일정액의 수수료를 제공받을 수 있습니다\.?/g;
@@ -40,9 +62,20 @@ function adviceReply(result: {
   };
 }
 
-type Shot = { base64: string; mimeType: string };
-
-const price = (amount: number) => `${amount.toLocaleString("ko-KR")}원`;
+function shopFor(spoken: string, image: Shot | null, reply: Bubble): Shop | undefined {
+  const asked = /구매|최저가|사\s*줘|조르|쇼핑|장바구니/.test(spoken);
+  const medical = /약|효능|처방|각인|응급실|약국/.test(reply.text);
+  const coupang = reply.actionCard?.category === "coupang" ? reply.actionCard : undefined;
+  const productPhoto = Boolean(image) && !medical;
+  if (!coupang && !asked && !productPhoto) return undefined;
+  const query = (coupang?.query || spoken).trim() || "상품";
+  return {
+    query,
+    url: coupang?.url || coupangPartnersUrl(query),
+    disclosureText: coupang?.disclosureText || COUPANG_DISCLOSURE,
+    photo: image ?? undefined,
+  };
+}
 
 export function AdviceChat({ visible }: { visible: boolean }) {
   const remain = useSyncExternalStore(subscribeRemain, remainSnapshot, emptyRemainSnapshot);
@@ -54,6 +87,11 @@ export function AdviceChat({ visible }: { visible: boolean }) {
   const [place, setPlace] = useState<AdviceLocation | null>(null);
   const [profile, setProfile] = useState<Record<string, string>>({});
   const [planOpen, setPlanOpen] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(SUBSCRIPTIONS[0]);
+  const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
+  const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
+    payRef.current = pay;
+  }, []);
   const [editingPlace, setEditingPlace] = useState(false);
   const [regionDraft, setRegionDraft] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -98,6 +136,10 @@ export function AdviceChat({ visible }: { visible: boolean }) {
   useEffect(() => {
     return () => recRef.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (open && remain === "광고 보고 무제한") setPlanOpen(true);
+  }, [open, remain]);
 
   function onFile(file: File | undefined) {
     if (!file) return;
@@ -218,9 +260,12 @@ export function AdviceChat({ visible }: { visible: boolean }) {
         userProfile: profile,
       });
       if (result.updatedProfile) setProfile((current) => ({ ...current, ...result.updatedProfile }));
-      setMessages((current) => [...current, adviceReply(result)]);
+      const reply = adviceReply(result);
+      reply.shop = shopFor(spoken, image, reply);
+      setMessages((current) => [...current, reply]);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
+      if (quota) setPlanOpen(true);
       setMessages((current) => [
         ...current,
         { role: "assistant", text: quota || "말씀을 잠깐 놓쳤어요. 지역이나 찾고 싶은 이름을 한 번만 더 적어 주실래요?" },
@@ -311,14 +356,19 @@ export function AdviceChat({ visible }: { visible: boolean }) {
               >
                 <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${busy ? "dahae-orb-fast" : ""}`} />
                 <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${busy ? "dahae-orb-fast" : ""}`} />
+                {draft ? null : (
+                  <p className="pointer-events-none absolute inset-x-8 top-[22%] z-10 whitespace-pre-line break-keep text-center text-[15px] leading-snug text-white/55">
+                    {ORB_HINT}
+                  </p>
+                )}
                 <textarea
                   ref={draftRef}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   rows={3}
                   aria-label="무엇이든 물어보거나 보여주세요"
-                  placeholder="무엇이든 물어보거나 보여주세요"
-                  className="absolute inset-x-8 top-[24%] z-10 h-[88px] resize-none bg-transparent text-center text-[15px] leading-snug text-white/70 outline-none placeholder:text-white/55"
+                  placeholder=""
+                  className="absolute inset-x-8 top-[22%] z-10 h-[88px] resize-none bg-transparent text-center text-[15px] leading-snug whitespace-pre-line break-keep text-white/70 outline-none"
                 />
                 <div className="absolute inset-x-0 bottom-8 z-10 flex items-center justify-center gap-8">
                   <input
@@ -360,7 +410,28 @@ export function AdviceChat({ visible }: { visible: boolean }) {
                       ))}
                     </div>
                   ) : null}
-                  {latest.actionCard ? (
+                  {latest.shop ? (
+                    <div className="mt-5">
+                      <a href={latest.shop.url} target="_blank" rel="noopener noreferrer" className="text-[15px] font-medium text-[#2DD4BF]">
+                        → 쿠팡 최저가 보기
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void shareKakaoFeed({
+                            itemName: latest.shop?.query || "상품",
+                            type: "item",
+                            message: latest.shop?.query || "상품",
+                            photo: latest.shop?.photo,
+                          })
+                        }
+                        className="mt-2 block text-[15px] font-medium text-[#F3F4F6]"
+                      >
+                        💛 카카오톡 조르기
+                      </button>
+                      <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{latest.shop.disclosureText}</p>
+                    </div>
+                  ) : latest.actionCard ? (
                     <div className="mt-5">
                       <a href={latest.actionCard.url} target="_blank" rel="noopener noreferrer" className="text-[15px] font-medium text-[#2DD4BF]">
                         → {latest.actionCard.ctaLabel || latest.actionCard.title}
@@ -375,15 +446,52 @@ export function AdviceChat({ visible }: { visible: boolean }) {
           {planOpen ? (
             <div className="fixed inset-0 z-[90] flex items-end bg-black/50" onClick={() => setPlanOpen(false)}>
               <div
-                className="flex w-full flex-col bg-[#07090E] px-6 pt-8 pb-[max(28px,env(safe-area-inset-bottom))]"
+                className="dahae-sheet flex max-h-[88%] w-full flex-col overflow-y-auto bg-[rgba(7,9,14,0.78)] px-5 pt-4 pb-[max(20px,env(safe-area-inset-bottom))] backdrop-blur-xl"
                 onClick={(event) => event.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="plan-sheet-title"
               >
-                <Link href="/pricing" className="py-3 text-[18px] font-semibold text-[#2DD4BF]" onClick={() => setPlanOpen(false)}>
-                  {price(PLUS_PRICE)} 플러스
-                </Link>
-                <Link href="/pricing" className="py-3 text-[18px] font-semibold text-[#10B981]" onClick={() => setPlanOpen(false)}>
-                  {price(TOGETHER_PRICE)} 투게더 무제한
-                </Link>
+                <div className="flex items-center justify-between">
+                  <h3 id="plan-sheet-title" className="text-[16px] font-semibold text-[#F3F4F6]">
+                    구독
+                  </h3>
+                  <button type="button" aria-label="닫기" onClick={() => setPlanOpen(false)} className="text-[#9CA3AF]">
+                    <X aria-hidden size={18} strokeWidth={1.5} />
+                  </button>
+                </div>
+                <div className="mt-4 flex flex-col gap-2">
+                  {SUBSCRIPTIONS.map((plan) => {
+                    const picked = selectedPlan.id === plan.id;
+                    return (
+                      <button
+                        key={plan.id}
+                        type="button"
+                        onClick={() => setSelectedPlan(plan)}
+                        className={`rounded-2xl px-4 py-3 text-left ${picked ? "bg-[rgba(45,212,191,0.16)]" : "bg-[rgba(243,244,246,0.06)]"}`}
+                      >
+                        <p className="text-[15px] font-semibold text-[#F3F4F6]">{plan.label}</p>
+                        <p className="mt-1 text-[18px] font-semibold text-[#2DD4BF]">월 {plan.amount.toLocaleString("ko-KR")}원</p>
+                        <p className="mt-1 text-[12px] text-[#9CA3AF]">{PLAN_DETAIL[plan.id]}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void payRef.current(selectedPlan)}
+                  className="mt-4 rounded-full bg-[#2DD4BF] py-3 text-[16px] font-semibold text-[#07090E]"
+                >
+                  구독 결제하기
+                </button>
+                <TossCheckout
+                  orderPrefix=""
+                  successUrl="/pricing/success"
+                  failUrl="/pricing/fail"
+                  plans={SUBSCRIPTIONS}
+                  buttonless
+                  onPayRef={bindPay}
+                />
               </div>
             </div>
           ) : null}

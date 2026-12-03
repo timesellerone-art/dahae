@@ -210,6 +210,19 @@ button {
   background: radial-gradient(circle, rgba(45, 212, 191, 0.28) 0%, rgba(16, 185, 129, 0.08) 42%, rgba(7, 9, 14, 0) 70%);
 }
 
+.dahae-sheet {
+  animation: dahae-sheet-up 0.38s ease-out;
+}
+
+@keyframes dahae-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
 @keyframes dahae-orb-breathe {
   0%,
   100% {
@@ -230,7 +243,8 @@ button {
   .ad-marquee,
   .spin,
   .dahae-orb,
-  .dahae-orb-halo {
+  .dahae-orb-halo,
+  .dahae-sheet {
     animation: none;
   }
 }

@@ -45,7 +45,12 @@ export async function refreshAccount() {
   const response = await fetch(`/api/plan?deviceId=${encodeURIComponent(getDeviceId())}`);
   if (!response.ok) return;
   const data = (await response.json()) as { plan?: string; until?: string | null; remaining?: number };
-  const paid = data.plan === "plus" || data.plan === "together";
+  const paid = data.plan === "plus" || data.plan === "together" || data.plan === "unlimited";
+  if (data.plan === "unlimited") {
+    setRemainLabel("무제한");
+    if (data.until) setActivePlan("unlimited", data.until);
+    return;
+  }
   if (typeof data.remaining === "number") {
     if (paid) {
       setRemainLabel(`오늘 ${data.remaining}회 남음`);
@@ -55,6 +60,6 @@ export async function refreshAccount() {
     }
   }
   if (paid && data.until) {
-    setActivePlan(data.plan as "plus" | "together", data.until);
+    setActivePlan(data.plan as "plus" | "together" | "unlimited", data.until);
   }
 }

@@ -61,7 +61,7 @@ export function deleteLocalMemo(id: string) {
   writeMemos(readMemos().filter((memo) => memo.id !== id));
 }
 
-export type ClientPlan = "free" | "plus" | "together";
+export type ClientPlan = "free" | "plus" | "together" | "unlimited";
 
 type PlanState = { plan: ClientPlan; until: string; active: boolean };
 
@@ -71,7 +71,7 @@ function readPlan(): PlanState {
     if (raw) {
       const parsed = JSON.parse(raw) as { plan?: string; until?: string };
       const until = typeof parsed.until === "string" ? parsed.until : "";
-      const named = parsed.plan === "together" || parsed.plan === "plus" ? parsed.plan : "free";
+      const named = parsed.plan === "unlimited" || parsed.plan === "together" || parsed.plan === "plus" ? parsed.plan : "free";
       const active = Boolean(until) && new Date(until).getTime() > Date.now();
       return { plan: active ? named : "free", until, active };
     }
@@ -83,7 +83,7 @@ function readPlan(): PlanState {
   return { plan: active ? "plus" : "free", until, active };
 }
 
-export function setActivePlan(plan: "plus" | "together", until: string) {
+export function setActivePlan(plan: "plus" | "together" | "unlimited", until: string) {
   localStorage.setItem("dahae-plan", JSON.stringify({ plan, until }));
   emit(planListeners);
 }

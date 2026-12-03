@@ -6,12 +6,14 @@ export const TOGETHER_DAILY_LIMIT = 50;
 export const TOGETHER_MONTHLY_LIMIT = 1500;
 export const PLUS_PRICE = 5900;
 export const TOGETHER_PRICE = 9900;
+export const UNLIMITED_PRICE = 14900;
 export const PLUS_DAYS = 30;
 export const PLUS_ORDER_NAME = "다해줘 플러스 30일";
 export const TOGETHER_ORDER_NAME = "다해줘 투게더 30일";
+export const UNLIMITED_ORDER_NAME = "다해줘 투게더 무제한 30일";
 export const APP_NAME = "다해줘";
 
-export type PaidPlan = "plus" | "together";
+export type PaidPlan = "plus" | "together" | "unlimited";
 
 export const VOICE_HINTS = [
   "예) 지금 문 연 약국 찾아줘",

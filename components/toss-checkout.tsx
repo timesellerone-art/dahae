@@ -5,7 +5,7 @@ import { getDeviceId } from "@/lib/device";
 import { createOrderId, loadTossPayments, tossClientKey, type TossWidgets } from "@/lib/toss";
 
 export type CheckoutPlan = {
-  id: "plus" | "together";
+  id: "plus" | "together" | "unlimited";
   amount: number;
   orderName: string;
   label: string;
