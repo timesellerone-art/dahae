@@ -52,6 +52,18 @@ button {
   outline-offset: 3px;
 }
 
+.orba-hud,
+.orba-hud * {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.orba-hud :focus,
+.orba-hud :focus-visible {
+  outline: none !important;
+  outline-offset: 0 !important;
+  box-shadow: none !important;
+}
+
 ::selection {
   background: #b7d4c6;
 }
@@ -199,6 +211,31 @@ button {
   animation-duration: 1.6s;
 }
 
+.dahae-orb.animate-orb-active {
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 24%),
+    radial-gradient(circle at 62% 58%, rgba(103, 232, 249, 0.72) 0%, rgba(34, 211, 238, 0) 46%),
+    radial-gradient(circle at 50% 48%, #ecfeff 0%, #67e8f9 18%, #22d3ee 48%, rgba(45, 212, 191, 0.2) 72%, rgba(7, 9, 14, 0) 80%);
+  animation: dahae-orb-active 1.05s ease-in-out infinite;
+}
+
+.dahae-orb-halo.animate-orb-active {
+  background: radial-gradient(circle, rgba(103, 232, 249, 0.46) 0%, rgba(34, 211, 238, 0.16) 42%, rgba(7, 9, 14, 0) 72%);
+  animation: dahae-orb-active 1.05s ease-in-out infinite;
+}
+
+@keyframes dahae-orb-active {
+  0%,
+  100% {
+    transform: scale(0.98);
+    opacity: 0.86;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
 .dahae-orb {
   background:
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 24%),
@@ -244,7 +281,9 @@ button {
   .spin,
   .dahae-orb,
   .dahae-orb-halo,
-  .dahae-sheet {
+  .dahae-sheet,
+  .dahae-orb.animate-orb-active,
+  .dahae-orb-halo.animate-orb-active {
     animation: none;
   }
 }

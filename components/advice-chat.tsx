@@ -11,7 +11,7 @@ import { coupangPartnersUrl } from "@/lib/coupang";
 import { placeLabel, spokenArea } from "@/lib/geo";
 import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyRemainSnapshot, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
-import { canListen, createRecognition, speechErrorMessage, type SpeechRec } from "@/lib/speech";
+import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 
@@ -96,9 +96,14 @@ export function AdviceChat() {
   }, []);
   const [exitHint, setExitHint] = useState("");
   const [notice, setNotice] = useState("");
+  const [hearing, setHearing] = useState(false);
+  const [heard, setHeard] = useState("");
+  const [voiceNote, setVoiceNote] = useState("");
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [editingPlace, setEditingPlace] = useState(false);
   const [regionDraft, setRegionDraft] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const albumRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const recRef = useRef<SpeechRec | null>(null);
   const locating = useRef<Promise<AdviceLocation | null> | null>(null);
@@ -188,6 +193,9 @@ export function AdviceChat() {
   function resetChat() {
     recRef.current?.abort();
     recRef.current = null;
+    setHearing(false);
+    setHeard("");
+    setVoiceNote("");
     setMessages([]);
     setDraft("");
     setShot(null);
@@ -228,18 +236,51 @@ export function AdviceChat() {
     setPlace({ lat: lat as number, lng: lng as number, sido, sigungu, label: placeLabel(sido, sigungu) });
   }
 
+  function releaseMic() {
+    const rec = recRef.current;
+    recRef.current = null;
+    if (!rec) return;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try {
+      rec.stop();
+    } catch {
+      try {
+        rec.abort();
+      } catch {
+        // 이미 끝난 인식은 그대로 둔다.
+      }
+    }
+  }
+
   function listen() {
+    setCameraOpen(false);
     if (recRef.current) {
-      recRef.current.stop();
-      recRef.current = null;
+      releaseMic();
+      setHearing(false);
       return;
     }
-    const recognition = createRecognition();
-    if (!recognition || !canListen()) {
-      setMessages((current) => [...current, { role: "assistant", text: "이 브라우저는 음성 인식을 지원하지 않아요. 글로 적어 주세요." }]);
+    const host = window as Window & {
+      SpeechRecognition?: new () => SpeechRec;
+      webkitSpeechRecognition?: new () => SpeechRec;
+    };
+    const Ctor = host.SpeechRecognition || host.webkitSpeechRecognition;
+    if (!Ctor) {
+      setHearing(false);
+      setVoiceNote("음성 권한을 허용해 주세요");
       return;
     }
+    const recognition = new Ctor();
+    recognition.lang = "ko-KR";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    let spoken = "";
+    let blocked = false;
     recRef.current = recognition;
+    setVoiceNote("");
+    setHeard("");
+    setHearing(true);
     recognition.onresult = (event) => {
       let finalText = "";
       let interim = "";
@@ -248,20 +289,30 @@ export function AdviceChat() {
         if (event.results[index]?.isFinal) finalText += piece;
         else interim += piece;
       }
-      setDraft((finalText || interim).trim());
+      spoken = (finalText || interim).trim();
+      setHeard(spoken);
     };
     recognition.onerror = (event) => {
-      recRef.current = null;
-      setMessages((current) => [...current, { role: "assistant", text: speechErrorMessage(event.error) }]);
+      blocked = true;
+      if (recRef.current === recognition) recRef.current = null;
+      setHearing(false);
+      setHeard("");
+      const denied = event.error === "not-allowed" || event.error === "service-not-allowed" || event.error === "audio-capture";
+      setVoiceNote(denied ? "음성 권한을 허용해 주세요" : speechErrorMessage(event.error));
     };
     recognition.onend = () => {
-      recRef.current = null;
+      if (recRef.current === recognition) recRef.current = null;
+      setHearing(false);
+      const text = spoken.trim();
+      setHeard("");
+      if (!blocked && text) void send(text);
     };
     try {
       recognition.start();
     } catch {
       recRef.current = null;
-      setMessages((current) => [...current, { role: "assistant", text: "음성 인식을 시작하지 못했어요. 다시 눌러 주세요." }]);
+      setHearing(false);
+      setVoiceNote("음성 권한을 허용해 주세요");
     }
   }
 
@@ -269,7 +320,9 @@ export function AdviceChat() {
     const spoken = raw.trim();
     const image = imageOverride === undefined ? shot : imageOverride;
     if ((!spoken && !image) || busy) return;
-    recRef.current?.stop();
+    releaseMic();
+    setHearing(false);
+    setHeard("");
     const history: ChatTurn[] = messages.slice(-6).map((message) => ({ role: message.role, text: message.text }));
     const shown = spoken || "이 사진 좀 봐줘";
     setMessages((current) => [...current, { role: "user", text: image ? `${shown}\n(사진을 첨부했어요)` : shown }]);
@@ -308,16 +361,18 @@ export function AdviceChat() {
 
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
   const chips = latest && !busy ? (latest.quickReplies ?? []).slice(0, 3) : [];
+  const guide = voiceNote || (hearing ? heard || "듣고 있어요..." : draft ? "" : ORB_HINT);
+  const flat = "border-none bg-transparent shadow-none ring-0 outline-none focus:border-none focus:bg-transparent focus:shadow-none focus:ring-0 focus:outline-none focus-visible:outline-none";
 
   return (
     <>
         <main
-          className="fixed inset-0 z-[80] flex flex-col bg-[#07090E] pt-[env(safe-area-inset-top)] text-[#F3F4F6]"
+          className="orba-hud fixed inset-0 z-[80] flex flex-col bg-[#07090E] pt-[env(safe-area-inset-top)] text-[#F3F4F6]"
           style={{ colorScheme: "dark", height: "var(--dahae-h, 100lvh)" }}
           aria-labelledby="advice-title"
         >
           <header className="flex h-[48px] shrink-0 items-center justify-between px-4">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <span
                 aria-hidden
                 className="h-5 w-5 shrink-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,rgba(255,255,255,0)_28%),radial-gradient(circle_at_50%_54%,#99f6e4_0%,#2dd4bf_36%,#10b981_72%,transparent_82%)] shadow-[0_0_10px_2px_rgba(45,212,191,0.55)]"
@@ -336,7 +391,7 @@ export function AdviceChat() {
                   }}
                   aria-label="지역 변경"
                   placeholder="지역"
-                  className="w-28 bg-transparent text-[13px] font-medium text-[#2DD4BF] outline-none placeholder:text-[#2DD4BF]/70"
+                  className={`w-28 text-[13px] font-medium text-[#2DD4BF] placeholder:text-[#2DD4BF]/70 ${flat}`}
                 />
               ) : (
                 <button
@@ -345,7 +400,7 @@ export function AdviceChat() {
                     setRegionDraft(place?.label ?? "");
                     setEditingPlace(true);
                   }}
-                  className="truncate text-[13px] font-medium text-[#2DD4BF]"
+                  className={`whitespace-nowrap text-[13px] font-medium text-[#2DD4BF] ${flat}`}
                 >
                   {place?.label || "지역 설정"}
                 </button>
@@ -355,7 +410,7 @@ export function AdviceChat() {
               <button
                 type="button"
                 onClick={() => setPlanOpen(true)}
-                className="rounded-full border border-white/15 bg-white/[0.07] px-2.5 py-1 text-xs font-medium text-white/90"
+                className={`rounded-full border border-white/15 bg-white/[0.07] px-2.5 py-1 text-xs font-medium text-white/90 outline-none focus:outline-none focus-visible:outline-none ring-0 focus:ring-0 shadow-none`}
               >
                 {remain}
               </button>
@@ -363,7 +418,7 @@ export function AdviceChat() {
                 type="button"
                 aria-label="대화 초기화"
                 onClick={resetChat}
-                className="ml-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white"
+                className="ml-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white outline-none shadow-none ring-0 focus:outline-none focus-visible:outline-none focus:ring-0"
               >
                 <Plus aria-hidden size={16} strokeWidth={2} />
               </button>
@@ -379,47 +434,98 @@ export function AdviceChat() {
                   void send(draft);
                 }}
               >
-                <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${busy ? "dahae-orb-fast" : ""}`} />
-                <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${busy ? "dahae-orb-fast" : ""}`} />
+                <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${hearing ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
+                <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${hearing ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
                 <div className="pointer-events-none absolute inset-x-3 top-[16%] z-10 flex flex-col items-center">
-                  <h1 id="advice-title" className="pl-[0.25em] text-lg font-semibold tracking-[0.25em] text-white/95 drop-shadow-[0_2px_10px_rgba(4,12,10,0.75)]">
+                  <h1 id="advice-title" className="pl-[0.25em] text-base font-semibold tracking-[0.25em] text-white/95 drop-shadow-[0_2px_10px_rgba(4,12,10,0.75)]">
                     ORBA
                   </h1>
-                  {draft ? null : (
+                  {guide ? (
                     <p className="mt-2 text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)]">
-                      {ORB_HINT}
+                      {guide}
                     </p>
-                  )}
+                  ) : null}
                 </div>
                 <textarea
                   ref={draftRef}
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
+                  value={hearing ? "" : draft}
+                  onChange={(event) => {
+                    setVoiceNote("");
+                    setDraft(event.target.value);
+                  }}
                   rows={2}
                   aria-label="무엇이든 물어보거나 보여주세요"
                   placeholder=""
-                  className="absolute inset-x-3 top-[46%] z-10 h-[64px] resize-none bg-transparent text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)] outline-none"
+                  readOnly={hearing}
+                  className={`absolute inset-x-3 top-[46%] z-10 h-[64px] resize-none text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)] ${flat}`}
                 />
+                {cameraOpen ? (
+                  <div className="absolute bottom-[4.6rem] left-1/2 z-20 flex -translate-x-1/2 gap-1 rounded-full bg-[rgba(7,9,14,0.72)] px-1.5 py-1 backdrop-blur-md">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCameraOpen(false);
+                        cameraRef.current?.click();
+                      }}
+                      className={`rounded-full px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-white ${flat}`}
+                    >
+                      📸 카메라 촬영
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCameraOpen(false);
+                        albumRef.current?.click();
+                      }}
+                      className={`rounded-full px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-white ${flat}`}
+                    >
+                      🖼️ 앨범 선택
+                    </button>
+                  </div>
+                ) : null}
                 <div className="absolute inset-x-0 bottom-7 z-10 flex items-center justify-center gap-5">
                   <input
-                    ref={fileRef}
+                    ref={cameraRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/*"
+                    capture="environment"
                     className="hidden"
                     onChange={(event) => {
                       onFile(event.target.files?.[0]);
                       event.target.value = "";
                     }}
                   />
-                  <button type="button" aria-label="카메라 사진" onClick={() => fileRef.current?.click()} className="relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105">
+                  <input
+                    ref={albumRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(event) => {
+                      onFile(event.target.files?.[0]);
+                      event.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="카메라 사진"
+                    onClick={() => {
+                      if (window.matchMedia("(pointer: coarse)").matches) {
+                        setCameraOpen((open) => !open);
+                        return;
+                      }
+                      setCameraOpen(false);
+                      albumRef.current?.click();
+                    }}
+                    className={`relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105 ${flat}`}
+                  >
                     <span className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px]" />
                     <Camera aria-hidden className="relative z-10 h-5 w-5 text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]" strokeWidth={2} />
                   </button>
-                  <button type="button" aria-label="음성으로 묻기" onClick={listen} className="relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105">
-                    <span className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px]" />
+                  <button type="button" aria-label="음성으로 묻기" onClick={listen} className={`relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105 ${hearing ? "animate-pulse" : ""} ${flat}`}>
+                    <span className={`pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px] ${hearing ? "shadow-[0_0_18px_4px_rgba(103,232,249,0.8)]" : ""}`} />
                     <Mic aria-hidden className="relative z-10 h-5 w-5 text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]" strokeWidth={2} />
                   </button>
-                  <button type="submit" aria-label="보내기" disabled={busy || (!draft.trim() && !shot)} className="relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105 disabled:opacity-100">
+                  <button type="submit" aria-label="보내기" disabled={busy || (!draft.trim() && !shot)} className={`relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105 disabled:opacity-100 ${flat}`}>
                     <span className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px]" />
                     <ArrowUp aria-hidden className="relative z-10 h-5 w-5 text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]" strokeWidth={2} />
                   </button>
