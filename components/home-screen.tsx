@@ -73,6 +73,11 @@ export function HomeScreen() {
   const [error, setError] = useState("");
   const [textOpen, setTextOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  const composerRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!textOpen) return;
+    composerRef.current?.scrollIntoView({ block: "end" });
+  }, [textOpen]);
   const [helper, setHelper] = useState("");
   const [quotaOpen, setQuotaOpen] = useState(false);
   const [offerGift, setOfferGift] = useState(false);
@@ -431,7 +436,7 @@ export function HomeScreen() {
           <ListenStage text={liveText} placeholder={listenCue} onStop={stopListening} />
         </div>
       ) : (
-        <main className="grid min-h-0 flex-1 basis-0 grid-rows-[minmax(210px,1fr)_auto] gap-3 overflow-y-auto px-[20px] pt-1 pb-1">
+        <main className="flex min-h-0 flex-1 basis-0 flex-col gap-3 overflow-y-auto px-[20px] pt-1 pb-1">
           {error ? (
             <div role="alert" className="mb-2 rounded-2xl bg-[#fff1f2] px-4 py-3 font-bold text-[var(--danger)]">
               <p>{error}</p>
@@ -447,7 +452,8 @@ export function HomeScreen() {
               {helper}
             </p>
           ) : null}
-          <div className="grid h-full min-h-[210px] grid-cols-2 gap-3.5">
+          {textOpen ? null : (
+          <div className="grid h-full min-h-[210px] flex-1 grid-cols-2 gap-3.5">
               <button
                 type="button"
                 onClick={() => startListening()}
@@ -480,7 +486,8 @@ export function HomeScreen() {
                 </span>
               </button>
             </div>
-          <div className="flex shrink-0 flex-col gap-2.5">
+          )}
+          <div className={`flex shrink-0 flex-col gap-2.5 ${textOpen ? "mt-auto" : ""}`}>
             <button
               type="button"
               onClick={() => setBegOpen(true)}
@@ -497,7 +504,8 @@ export function HomeScreen() {
             </button>
           {textOpen ? (
             <form
-              className="flex flex-col gap-3 rounded-[24px] bg-white p-3"
+              ref={composerRef}
+              className="flex shrink-0 flex-col gap-3 rounded-[24px] bg-white p-3"
               style={{ boxShadow: CARD_SHADOW }}
               onSubmit={(event) => {
                 event.preventDefault();
@@ -515,7 +523,7 @@ export function HomeScreen() {
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 placeholder="여기에 적거나 붙여넣으세요"
-                className="min-h-28 w-full resize-none bg-transparent px-2 py-2 outline-none"
+                className="min-h-[96px] w-full resize-none bg-transparent px-2 py-2 outline-none"
               />
               <div className="flex gap-2">
                 <button
