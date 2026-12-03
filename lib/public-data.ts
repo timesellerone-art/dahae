@@ -1,4 +1,5 @@
 import { fetchDataGoKr, PUBLIC_ENDPOINTS, type PublicFetchResult } from "@/lib/data-go-kr";
+import { cleanFactValue } from "@/lib/public-sanitize";
 import { seoulDay } from "@/lib/seoul-time";
 import type { Intent, PublicItem, SolveAction, SolveResult } from "@/lib/types";
 
@@ -329,9 +330,10 @@ async function tourism(text: string, coords: Coords): Promise<SolveResult | null
       : await fetchDataGoKr(PUBLIC_ENDPOINTS.tourismKeyword, { ...mobile, keyword: name || "관광지", arrange: "Q" });
   const fallback = fromStatus(fetched, "관광 정보", "관광", name || "관광지");
   if (fallback) return fallback;
-  const items = fetched.items.slice(0, 5).map((item) => {
-    const title = field(item, ["title", "addr1"]) || "관광지";
-    return {
+  const items = fetched.items.slice(0, 5).flatMap((item) => {
+    const title = cleanFactValue(field(item, ["title", "addr1"]));
+    if (!title) return [];
+    return [{
       name: title,
       badge: field(item, ["contenttypeid"]),
       detail: field(item, ["dist"]) ? `${field(item, ["dist"])}m` : "",
@@ -341,7 +343,7 @@ async function tourism(text: string, coords: Coords): Promise<SolveResult | null
       detailUrl: field(item, ["contentid"])
         ? `https://korean.visitkorea.or.kr/detail/ms_detail.do?cotid=${field(item, ["contentid"])}`
         : undefined,
-    };
+    }];
   });
   const first = items[0];
   return answered({
@@ -365,19 +367,20 @@ async function apt(text: string): Promise<SolveResult | null> {
   const fetched = await fetchDataGoKr(PUBLIC_ENDPOINTS.aptTrade, { LAWD_CD: code, DEAL_YMD: month, pageNo: 1, numOfRows: 10 });
   const fallback = fromStatus(fetched, "아파트 실거래가", "실거래");
   if (fallback) return fallback;
-  const items = fetched.items.slice(0, 5).map((item) => {
-    const name = field(item, ["aptNm"]) || "아파트";
+  const items = fetched.items.slice(0, 5).flatMap((item) => {
+    const name = cleanFactValue(field(item, ["aptNm"]));
+    if (!name) return [];
     const area = field(item, ["excluUseAr"]);
     const amount = field(item, ["dealAmount"]);
     const when = `${field(item, ["dealYear"])}.${field(item, ["dealMonth"])}.${field(item, ["dealDay"])}`.replace(/\.+/g, ".").replace(/^\.|\.$/g, "");
-    return {
+    return [{
       name,
       badge: when,
       detail: [amount ? `${amount.trim()}만원` : "", area ? `${area}㎡` : "", field(item, ["floor"]) ? `${field(item, ["floor"])}층` : ""]
         .filter(Boolean)
         .join(" · "),
       address: [field(item, ["umdNm"]), field(item, ["jibun"]), field(item, ["roadNm"])].filter(Boolean).join(" "),
-    };
+    }];
   });
   return answered({
     title: "아파트 실거래가",
@@ -398,9 +401,10 @@ async function kiosk(text: string): Promise<SolveResult | null> {
   );
   const fallback = fromStatus(fetched, "무인민원발급기", "무인민원발급기", token || "무인민원발급기");
   if (fallback) return fallback;
-  const items = fetched.items.slice(0, 5).map((item) => {
-    const name = field(item, ["INSTL_PLC_NM", "INST_NM", "KIOSK_NM", "fcltyNm", "instlPlace"]) || "무인민원발급기";
-    return {
+  const items = fetched.items.slice(0, 5).flatMap((item) => {
+    const name = cleanFactValue(field(item, ["INSTL_PLC_NM", "INST_NM", "KIOSK_NM", "fcltyNm", "instlPlace"]));
+    if (!name) return [];
+    return [{
       name,
       badge: field(item, ["USE_YN", "useYn"]),
       detail: [field(item, ["WKDAY_OPER_BGNG_HR", "weekdayOpen"]), field(item, ["WKDAY_OPER_END_HR", "weekdayClose"])]
@@ -409,7 +413,7 @@ async function kiosk(text: string): Promise<SolveResult | null> {
       address: field(item, ["RDNMADR", "ROAD_NM_ADDR", "rdnmadr", "LOTNO_ADDR", "addr", "SGG_NM"]),
       phone: field(item, ["TELNO", "phoneNumber", "tel"]),
       mapUrl: mapOf(name, field(item, ["LAT", "lat", "latitude"]), field(item, ["LOT", "lng", "longitude"])),
-    };
+    }];
   });
   return answered({
     title: "무인민원발급기",
@@ -566,7 +570,8 @@ async function ev(text: string, coords: Coords): Promise<SolveResult | null> {
   });
   const items = (rows.length ? rows : fetched.items)
     .map((item) => {
-      const name = field(item, ["statNm", "csNm", "name"]) || "충전소";
+      const name = cleanFactValue(field(item, ["statNm", "csNm", "name"]));
+      if (!name) return null;
       const lat = field(item, ["lat", "latitude"]);
       const lng = field(item, ["lng", "lon", "longitude"]);
       const distance = coords && lat && lng ? distanceMeters(coords.lat, coords.lng, Number(lat), Number(lng)) : Number.POSITIVE_INFINITY;
@@ -582,6 +587,7 @@ async function ev(text: string, coords: Coords): Promise<SolveResult | null> {
         },
       };
     })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
     .sort((a, b) => a.distance - b.distance)
     .slice(0, 5)
     .map((entry) => entry.card);
@@ -615,7 +621,8 @@ async function parking(text: string, coords: Coords): Promise<SolveResult | null
   if (fallback) return fallback;
   const items = fetched.items
     .map((item) => {
-      const name = field(item, ["prkplceNm", "prkplceNm"]) || "주차장";
+      const name = cleanFactValue(field(item, ["prkplceNm"]));
+      if (!name) return null;
       const lat = field(item, ["latitude", "lat"]);
       const lng = field(item, ["longitude", "lng"]);
       const distance = coords ? distanceMeters(coords.lat, coords.lng, Number(lat), Number(lng)) : Number.POSITIVE_INFINITY;
@@ -633,6 +640,7 @@ async function parking(text: string, coords: Coords): Promise<SolveResult | null
         },
       };
     })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
     .sort((a, b) => a.distance - b.distance)
     .slice(0, 5)
     .map((entry) => entry.card);
@@ -711,7 +719,7 @@ async function air(text: string): Promise<SolveResult | null> {
   const items = fetched.items.slice(0, 5).map((item) => ({
     name: field(item, ["stationName"]) || sido,
     badge: field(item, ["pm10Grade1h", "pm10Grade"]),
-    detail: [`미세먼지 ${field(item, ["pm10Value"]) || "-"}`, `초미세 ${field(item, ["pm25Value"]) || "-"}`].join(" · "),
+    detail: [field(item, ["pm10Value"]) ? `미세먼지 ${field(item, ["pm10Value"])}` : "", field(item, ["pm25Value"]) ? `초미세 ${field(item, ["pm25Value"])}` : ""].filter(Boolean).join(" · "),
     address: field(item, ["sidoName"]) || sido,
   }));
   const first = items[0];
@@ -795,7 +803,7 @@ async function benefit(text: string): Promise<SolveResult | null> {
   const fallback = fromStatus(fetched, "정부 지원", "지원 서비스");
   if (fallback) return fallback;
   const items = fetched.items.slice(0, 5).map((item) => ({
-    name: field(item, ["서비스명", "svcNm", "서비스명 "]) || "지원 서비스",
+    name: cleanFactValue(field(item, ["서비스명", "svcNm"])),
     badge: field(item, ["지원유형", "소관기관유형"]),
     detail: field(item, ["서비스목적요약", "서비스목적", "지원내용"]).slice(0, 140),
     address: field(item, ["소관기관명", "접수기관명"]),
@@ -952,16 +960,17 @@ async function nonpay(text: string): Promise<SolveResult | null> {
   const source = hospitals.status === "OK" && hospitals.items.length ? hospitals : codes;
   const fallback = fromStatus(source, "비급여 진료비", "비급여");
   if (fallback) return fallback;
-  const items = source.items.slice(0, 5).map((item) => {
-    const title = field(item, ["yadmNm", "npayKorNm", "npayCdNm"]) || "비급여 항목";
+  const items = source.items.slice(0, 5).flatMap((item) => {
+    const title = cleanFactValue(field(item, ["yadmNm", "npayKorNm", "npayCdNm"]));
+    if (!title) return [];
     const amount = field(item, ["curAmt", "maxPrc", "minPrc"]);
-    return {
+    return [{
       name: title,
       badge: field(item, ["clCdNm", "npayMdivCdNm"]),
       detail: [field(item, ["npayKorNm"]), amount ? won(amount) : "", field(item, ["yadmNpayCdNm"])].filter(Boolean).join(" · "),
       address: [field(item, ["sidoCdNm"]), field(item, ["sgguCdNm"])].filter(Boolean).join(" "),
       detailUrl: field(item, ["urlAddr"]) || undefined,
-    };
+    }];
   });
   return answered({
     title: "비급여 진료비",
@@ -982,7 +991,7 @@ async function indemnity(text: string): Promise<SolveResult | null> {
   const fallback = fromStatus(fetched, "실손보험", "실손보험");
   if (fallback) return fallback;
   const items = fetched.items.slice(0, 5).map((item) => ({
-    name: field(item, ["prdNm", "ptrn"]) || "실손보험",
+    name: cleanFactValue(field(item, ["prdNm", "ptrn"])),
     badge: field(item, ["cmpyNm"]),
     detail: [
       field(item, ["mog"]),
@@ -1017,7 +1026,7 @@ async function autoInsurance(text: string): Promise<SolveResult | null> {
   const fallback = fromStatus(fetched, "자동차보험 통계", "자동차보험");
   if (fallback) return fallback;
   const items = fetched.items.slice(0, 5).map((item) => ({
-    name: field(item, ["isuItmsNm", "dthInjClsfNm", "mogClsfNm"]) || "자동차보험",
+    name: cleanFactValue(field(item, ["isuItmsNm", "dthInjClsfNm", "mogClsfNm"])),
     badge: field(item, ["sexNm", "kncrNm", "impYn"]),
     detail: [
       field(item, ["aggr"]),

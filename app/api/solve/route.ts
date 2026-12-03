@@ -13,7 +13,8 @@ import {
   type PlaceKind,
 } from "@/lib/pharmacy";
 import { lookupPublicData } from "@/lib/public-data";
-import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
+import { gatherAdviceBriefs } from "@/lib/advice-facts";
+import { buildAdvicePrompt, buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
@@ -155,6 +156,9 @@ async function callGemini(input: {
   imageBase64?: string;
   mimeType?: string;
   attempts: AttemptFailure[];
+  plain?: boolean;
+  timeoutMs?: number;
+  systemInstruction?: string;
 }): Promise<{ text: string; model: string }> {
   const ai = new GoogleGenAI({ apiKey: input.apiKey, apiVersion: "v1beta" });
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
@@ -170,14 +174,21 @@ async function callGemini(input: {
       const response = await ai.models.generateContent({
         model,
         contents: [{ role: "user", parts }],
-        config: {
-          systemInstruction: SYSTEM_PROMPT,
-          temperature: 0.3,
-          maxOutputTokens: 1200,
-          responseMimeType: "application/json",
-          responseSchema: SOLVE_RESPONSE_SCHEMA,
-          abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-        },
+        config: input.plain
+          ? {
+              systemInstruction: "사진과 글에서 약 이름, 상품명, 장소, 기관명만 한 줄로 적으세요. 없으면 없음이라고만 적으세요.",
+              temperature: 0,
+              maxOutputTokens: 80,
+              abortSignal: AbortSignal.timeout(input.timeoutMs ?? 4000),
+            }
+          : {
+              systemInstruction: input.systemInstruction ?? SYSTEM_PROMPT,
+              temperature: 0.3,
+              maxOutputTokens: 1200,
+              responseMimeType: "application/json",
+              responseSchema: SOLVE_RESPONSE_SCHEMA,
+              abortSignal: AbortSignal.timeout(input.timeoutMs ?? GEMINI_TIMEOUT_MS),
+            },
       });
       const text = response.text?.trim();
       if (!text) throw new Error("empty");
@@ -349,7 +360,70 @@ export async function POST(request: Request) {
         return line ? [{ role: turn.role, text: line }] : [];
       })
     : [];
-  const places = placeKind && placeKinds.length === 1 && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
+  const advice = body.advice === true;
+  const places = !advice && placeKind && placeKinds.length === 1 && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
+
+  if (advice) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    let toolText = text;
+    if (hasImage && apiKey) {
+      try {
+        const models = await flashModels(apiKey);
+        const noted = await callGemini({
+          apiKey,
+          models,
+          prompt: text || "사진 속 핵심 이름만",
+          imageBase64,
+          mimeType: hasImage ? mimeType : undefined,
+          attempts: [],
+          plain: true,
+        });
+        if (noted.text && !/없음/.test(noted.text)) toolText = `${text}\n${noted.text}`.trim();
+      } catch {
+        toolText = text;
+      }
+    }
+    const briefs = await gatherAdviceBriefs(toolText, coords);
+    const clock = new Intl.DateTimeFormat("ko-KR", {
+      timeZone: "Asia/Seoul",
+      month: "long",
+      day: "numeric",
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date());
+    const soft = (): SolveResult => ({
+      intent: "GENERAL_HELP",
+      summarySpeech: "지금은 문장으로 정리하기가 어려워요. 지역이나 찾고 싶은 이름을 한 번만 더 알려주시겠어요?",
+      displayTitle: "다시 물어볼게요",
+      displayBody: "지금은 문장으로 정리하기가 어려워요. 지역이나 찾고 싶은 이름을 한 번만 더 알려주시겠어요?",
+      riskLevel: "SAFE",
+      actions: [],
+      source: "guide",
+    });
+    if (!apiKey) return deliver(soft(), "guide", hasImage);
+    const attempts: AttemptFailure[] = [];
+    try {
+      const models = await flashModels(apiKey);
+      const { text: raw, model } = await callGemini({
+        apiKey,
+        models,
+        prompt: buildAdvicePrompt({ text: text || toolText, history, briefs, coords, clock, hasImage }),
+        imageBase64,
+        mimeType: hasImage ? mimeType : undefined,
+        attempts,
+        timeoutMs: 8000,
+        systemInstruction: `${SYSTEM_PROMPT}\n상담창에서는 displayBody를 카드 목록이 아닌 대화체로 쓰고, 조회 값에 없는 숫자는 만들지 마세요. 조건이 부족하면 한 가지만 질문하세요.`,
+      });
+      const parsed = parseSolveResult(raw);
+      if (!parsed) return deliver(soft(), "guide", hasImage);
+      const spoken = stripDangerousCalls({ ...parsed, source: "gemini", model, items: undefined, actions: [] }, text);
+      return deliver(spoken, model, hasImage);
+    } catch {
+      return deliver(soft(), "guide", hasImage);
+    }
+  }
 
   if (placeKinds.length > 1 && isPurePlaceQuery(text || "지금 문 연 약국 찾아줘", placeKind)) {
     if (!coords) return deliver(locationNeededResult(placeKind ?? "pharmacy"), "live-place", false);

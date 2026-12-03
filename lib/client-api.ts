@@ -25,6 +25,7 @@ export async function requestSolve(input: {
   hintIntent?: Intent;
   history?: ChatTurn[];
   timeoutMs?: number;
+  advice?: boolean;
 }): Promise<SolveResult> {
   const body: SolveRequestBody = {
     text: input.text,
@@ -35,6 +36,7 @@ export async function requestSolve(input: {
     hintIntent: input.hintIntent,
     deviceId: getDeviceId(),
     history: input.history,
+    advice: input.advice,
   };
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const plan = planHeader();

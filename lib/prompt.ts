@@ -112,3 +112,36 @@ export function buildUserPrompt(
   }
   return lines.join("\n\n");
 }
+
+export function buildAdvicePrompt(input: {
+  text: string;
+  history?: { role: "user" | "assistant"; text: string }[];
+  briefs: { tool: string; rows: Record<string, string>[]; gap?: string }[];
+  coords: { lat: number; lng: number } | null;
+  clock: string;
+  hasImage: boolean;
+}): string {
+  const prior = (input.history ?? [])
+    .slice(-6)
+    .map((turn) => `${turn.role === "assistant" ? "이전 답" : "이전 질문"}: ${turn.text}`)
+    .join("\n");
+  const notes = input.briefs.length
+    ? input.briefs
+        .map((brief) => {
+          const body = brief.rows.length ? JSON.stringify(brief.rows) : "결과 없음";
+          return `[${brief.tool}] ${brief.gap ? `부족한 점: ${brief.gap}\n` : ""}${body}`;
+        })
+        .join("\n")
+    : "이번 질문과 맞는 공공데이터 조회는 없습니다.";
+  return [
+    `지금 시각: ${input.clock}`,
+    input.coords ? `사용자 위치: 위도 ${input.coords.lat}, 경도 ${input.coords.lng}` : "사용자 위치: 없음",
+    prior ? `이전 대화:\n${prior}` : "",
+    input.text ? `사용자 말:\n${input.text}` : "사용자가 사진을 보냈습니다.",
+    input.hasImage ? "사진이 함께 있습니다. 사진에서 읽히는 이름과 숫자만 답에 쓰세요." : "",
+    `정제된 공공데이터:\n${notes}`,
+    "displayBody에 말하듯 답하세요. 조회 JSON을 카드처럼 늘어놓지 마세요. 있는 수치만 말하고, 없거나 지역·나이·품목·정류장이 빠졌으면 실패라고 하지 말고 필요한 한 가지만 물어보세요. 공공데이터와 무관한 말이면 대화를 이어서 답하세요. actions는 빈 배열로 두세요.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
-import type { ChatTurn, PublicItem } from "@/lib/types";
+import type { ChatTurn } from "@/lib/types";
 
 const SUGGESTIONS = [
   "지금 문 연 근처 약국·응급실 알려줘",
@@ -14,15 +14,18 @@ const SUGGESTIONS = [
 type Bubble = {
   role: "user" | "assistant";
   text: string;
-  items?: PublicItem[];
 };
+
+type Shot = { base64: string; mimeType: string };
 
 export function AdviceChat({ visible }: { visible: boolean }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Bubble[]>([]);
+  const [shot, setShot] = useState<Shot | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const node = scroller.current;
@@ -30,27 +33,51 @@ export function AdviceChat({ visible }: { visible: boolean }) {
     node.scrollTop = node.scrollHeight;
   }, [messages, busy, open]);
 
+  function onFile(file: File | undefined) {
+    if (!file) return;
+    if (!/image\/(jpeg|png|webp)/.test(file.type) || file.size > 4_500_000) {
+      setMessages((current) => [...current, { role: "assistant", text: "jpeg, png, webp 사진 한 장만 부탁드려요. 너무 크면 한 번만 더 찍어 주실래요?" }]);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = typeof reader.result === "string" ? reader.result : "";
+      const base64 = raw.split(",")[1] ?? "";
+      if (base64) setShot({ base64, mimeType: file.type });
+    };
+    reader.readAsDataURL(file);
+  }
+
   async function send(raw: string) {
     const spoken = raw.trim();
-    if (!spoken || busy) return;
+    const image = shot;
+    if ((!spoken && !image) || busy) return;
     const history: ChatTurn[] = messages.slice(-6).map((message) => ({ role: message.role, text: message.text }));
-    setMessages((current) => [...current, { role: "user", text: spoken }]);
+    const shown = spoken || "이 사진 좀 봐줘";
+    setMessages((current) => [...current, { role: "user", text: image ? `${shown}\n(사진을 첨부했어요)` : shown }]);
     setDraft("");
+    setShot(null);
     setBusy(true);
     try {
       const coords = await getCurrentPosition().catch(() => null);
       const result = await requestSolve({
         text: spoken,
+        imageBase64: image?.base64,
+        imageMimeType: image?.mimeType,
         lat: coords?.lat,
         lng: coords?.lng,
         history,
-        timeoutMs: 20000,
+        timeoutMs: 25000,
+        advice: true,
       });
-      const reply = [result.displayTitle, result.displayBody].filter(Boolean).join("\n");
-      setMessages((current) => [...current, { role: "assistant", text: reply || result.summarySpeech, items: result.items }]);
+      const reply = result.displayBody || result.summarySpeech;
+      setMessages((current) => [...current, { role: "assistant", text: reply || "어떤 점을 더 알려주시면 이어서 찾아볼게요." }]);
     } catch (error) {
-      const message = error instanceof SolveError ? error.message : "지금 답변을 가져오지 못했어요. 잠시 후 다시 보내 주세요.";
-      setMessages((current) => [...current, { role: "assistant", text: message }]);
+      const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
+      setMessages((current) => [
+        ...current,
+        { role: "assistant", text: quota || "말씀을 잠깐 놓쳤어요. 지역이나 찾고 싶은 이름을 한 번만 더 적어 주실래요?" },
+      ]);
     } finally {
       setBusy(false);
     }
@@ -109,39 +136,13 @@ export function AdviceChat({ visible }: { visible: boolean }) {
                     }
                   >
                     <p className="whitespace-pre-wrap">{message.text}</p>
-                    {message.items?.length ? (
-                      <ul className="flex flex-col gap-2">
-                        {message.items.slice(0, 6).map((item) => (
-                          <li key={`${item.name}-${item.address ?? ""}`} className="rounded-xl bg-[#F7F8F6] px-3 py-2">
-                            <p className="font-black text-[#1F2937]">
-                              {item.name}
-                              {item.badge ? <span className="ml-2 rounded-full bg-[#E7F3EC] px-2 py-0.5 text-[12px] text-[#1B4332]">{item.badge}</span> : null}
-                            </p>
-                            {item.detail ? <p className="mt-1 text-[13px] text-[#4B5563]">{item.detail}</p> : null}
-                            {item.address ? <p className="mt-1 text-[13px] text-[#6B7280]">{item.address}</p> : null}
-                            <p className="mt-1 flex gap-3 text-[13px] font-bold text-[#1B4332]">
-                              {item.phone ? <a href={`tel:${item.phone}`}>전화걸기</a> : null}
-                              {item.mapUrl ? (
-                                <a href={item.mapUrl} target="_blank" rel="noreferrer">
-                                  길찾기
-                                </a>
-                              ) : null}
-                              {item.detailUrl ? (
-                                <a href={item.detailUrl} target="_blank" rel="noreferrer">
-                                  상세보기
-                                </a>
-                              ) : null}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
                   </div>
                 </div>
               ))
             )}
             {busy ? <p className="px-1 text-[14px] font-bold text-[#1B4332]">찾아보고 있어요</p> : null}
           </div>
+          {shot ? <p className="px-4 pb-2 text-[13px] font-bold text-[#1B4332]">사진이 첨부됐어요. 질문과 함께 보내 주세요.</p> : null}
           <form
             className="flex items-end gap-2 border-t border-[#E5E7EB] bg-white px-3 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]"
             onSubmit={(event) => {
@@ -149,14 +150,27 @@ export function AdviceChat({ visible }: { visible: boolean }) {
               void send(draft);
             }}
           >
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(event) => {
+                onFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+            <button type="button" onClick={() => fileRef.current?.click()} className="h-12 shrink-0 rounded-2xl bg-[#F3F4F2] px-3 text-[14px] font-bold text-[#1F2937]">
+              사진
+            </button>
             <textarea
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               rows={1}
-              placeholder="이어서 물어보세요"
+              placeholder={shot ? "사진에 대해 물어보세요" : "이어서 물어보세요"}
               className="max-h-28 min-h-12 flex-1 resize-none bg-transparent px-2 py-3 text-[16px] outline-none"
             />
-            <button type="submit" disabled={busy || !draft.trim()} className="h-12 shrink-0 rounded-2xl bg-[#1B4332] px-4 text-[15px] font-black text-white disabled:opacity-40">
+            <button type="submit" disabled={busy || (!draft.trim() && !shot)} className="h-12 shrink-0 rounded-2xl bg-[#1B4332] px-4 text-[15px] font-black text-white disabled:opacity-40">
               보내기
             </button>
           </form>

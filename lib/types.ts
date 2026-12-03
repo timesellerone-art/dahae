@@ -93,4 +93,5 @@ export interface SolveRequestBody {
   photoTitle?: string;
   photoItemName?: string;
   history?: ChatTurn[];
+  advice?: boolean;
 }
