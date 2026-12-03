@@ -111,9 +111,9 @@ async function sendKakaoText(text: string, linkUrl: string, title: string): Prom
 }
 
 async function shareGiftFeed(cleanItem: string): Promise<"kakao" | "share" | "copy"> {
-  const targetUrl = `https://dahae-omega.vercel.app/gift/${encodeURIComponent(cleanItem)}`;
+  const giftUrl = `https://dahae-omega.vercel.app/gift/${encodeURIComponent(cleanItem)}`;
   const imageUrl = `https://dahae-omega.vercel.app/api/gift-image?item=${encodeURIComponent(cleanItem)}`;
-  const link = { mobileWebUrl: targetUrl, webUrl: targetUrl };
+  const link = { mobileWebUrl: giftUrl, webUrl: giftUrl };
   const description = "눌러서 쿠팡 최저가로 바로 확인하고 선물해 주세요.";
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
   if (kakaoKey && typeof window !== "undefined") {
@@ -129,7 +129,7 @@ async function shareGiftFeed(cleanItem: string): Promise<"kakao" | "share" | "co
           imageUrl,
           link,
         },
-        buttons: [{ title: "쿠팡에서 바로 사주기", link }],
+        buttons: [{ title: "쿠팡에서 바로 사주기", link: { mobileWebUrl: giftUrl, webUrl: giftUrl } }],
       });
       return "kakao";
     } catch {
@@ -138,13 +138,13 @@ async function shareGiftFeed(cleanItem: string): Promise<"kakao" | "share" | "co
   }
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
-      await navigator.share({ title: `${cleanItem} 사주세요!`, text: description, url: targetUrl });
+      await navigator.share({ title: `${cleanItem} 사주세요!`, text: description, url: giftUrl });
       return "share";
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return "share";
     }
   }
-  await copyText(`${description}\n${targetUrl}`);
+  await copyText(`${description}\n${giftUrl}`);
   return "copy";
 }
 
