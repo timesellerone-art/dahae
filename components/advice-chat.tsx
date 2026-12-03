@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Camera, Image, Mic, Plus, X } from "lucide-react";
+import { ArrowUp, Camera, Image, Mic, Plus, Volume2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { useDahaeStack } from "@/lib/dahae-history";
@@ -99,6 +99,7 @@ export function AdviceChat() {
   const [exitHint, setExitHint] = useState("");
   const [notice, setNotice] = useState("");
   const [scanning, setScanning] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [hearing, setHearing] = useState(false);
   const [heard, setHeard] = useState("");
   const [voiceNote, setVoiceNote] = useState("");
@@ -170,6 +171,7 @@ export function AdviceChat() {
       recRef.current?.abort();
       window.clearTimeout(silenceTimer.current);
       window.clearTimeout(exitTimer.current);
+      window.speechSynthesis?.cancel();
     };
   }, []);
 
@@ -228,6 +230,8 @@ export function AdviceChat() {
     setVoiceNote("");
     setScanning(false);
     window.clearTimeout(silenceTimer.current);
+    window.speechSynthesis?.cancel();
+    setIsSpeaking(false);
     setMessages([]);
     setDraft("");
     setShot(null);
@@ -337,6 +341,8 @@ export function AdviceChat() {
     const spoken = raw.trim();
     const image = imageOverride === undefined ? shot : imageOverride;
     if ((!spoken && !image) || busy) return;
+    window.speechSynthesis?.cancel();
+    setIsSpeaking(false);
     releaseMic();
     setHearing(false);
     setHeard("");
@@ -383,6 +389,27 @@ export function AdviceChat() {
   const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
   const freeLeft = remain === "광고 보고 무제한" ? 0 : Number(remain.match(/무광고\s*(\d+)/)?.[1] ?? FREE_DAILY_LIMIT);
   const flat = "border-none bg-transparent shadow-none ring-0 outline-none focus:border-none focus:bg-transparent focus:shadow-none focus:ring-0 focus:outline-none focus-visible:outline-none";
+
+  function handleToggleSpeak() {
+    if (typeof window === "undefined" || !window.speechSynthesis || !latest?.text) return;
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const cleanText = latest.text.replace(/https?:\/\/\S+/g, "").replace(/[*#>`_~|]/g, " ").replace(/\s+/g, " ").trim();
+    if (!cleanText) return;
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = "ko-KR";
+    utterance.rate = 1.05;
+    const voice = window.speechSynthesis.getVoices().find((item) => item.lang.toLowerCase().includes("ko"));
+    if (voice) utterance.voice = voice;
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  }
 
   return (
     <>
@@ -528,7 +555,20 @@ export function AdviceChat() {
               {shot ? <p className="mt-4 text-[12px] text-[#9CA3AF]">사진이 첨부됐어요</p> : null}
               {latest ? (
                 <div className="mt-10 w-full max-w-[420px]">
-                  <p className="whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>
+                  <div className="flex items-start gap-3">
+                    <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>
+                    <button
+                      type="button"
+                      onClick={handleToggleSpeak}
+                      aria-label={isSpeaking ? "음성 읽기 중지" : "결과 음성으로 듣기"}
+                      className={`mt-1 shrink-0 ${flat}`}
+                    >
+                      <Volume2
+                        aria-hidden
+                        className={`h-4 w-4 transition-colors ${isSpeaking ? "animate-pulse text-[#7CE0C3] drop-shadow-[0_0_8px_rgba(124,224,195,0.75)]" : "text-white/50 hover:text-[#7CE0C3]"}`}
+                      />
+                    </button>
+                  </div>
                   {chips.length ? (
                     <div className="mt-5 flex flex-wrap gap-2">
                       {chips.map((chip) => (
