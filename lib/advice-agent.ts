@@ -1,11 +1,14 @@
 import { FunctionCallingConfigMode, GoogleGenAI, type Content, type Part } from "@google/genai";
 import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib/advice-tools";
+import { resolveActionCard } from "@/lib/monetization";
+import type { AdviceActionCard } from "@/lib/types";
 
 type Turn = { role: "user" | "assistant"; text: string };
 
 export type AdviceAnswer = {
   reply: string;
   quickReplies: string[];
+  actionCard: AdviceActionCard | null;
   updatedProfile: Record<string, string>;
   model: string;
 };
@@ -13,8 +16,15 @@ export type AdviceAnswer = {
 const SYSTEM = `너는 생활 비서 앱 다해줘다. 쉬운 한국어 해요체로 답한다.
 사용자 질문, 사진, 대화, 누적 프로필을 보고 의도를 네가 판단한다. 공공데이터가 필요하면 도구를 호출하고, 한 번에 여러 도구를 써도 된다.
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
-{"reply":"본문","quickReplies":[],"updatedProfile":{}}
+{"reply":"본문","quickReplies":[],"actionCard":null,"updatedProfile":{}}
 reply는 사용자에게 보여줄 문장이다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 이번 턴에서 새로 확인한 조건만 담는다.
+actionCard는 제휴 카드다. 주소와 고지 문구는 서버가 채우므로 너는 category와 query만 넣는다. 예: {"category":"coupang","query":"서울우유 1L"}. 필요 없으면 null이다.
+
+광고 노출:
+1. 약국, 응급실, 주차장, 충전소, 날씨, 버스, 지원금, 단순 시세처럼 정보를 안내하는 답에는 actionCard를 null로 둔다.
+2. 상품 사진을 봤거나, 구매·최저가·렌탈·보험 가입 비교·장기렌트·카드 혜택을 찾거나, 맞춤 비교 수치를 방금 보여 준 뒤에만 카드 하나를 고른다. coupang, rental, auto_lease, insurance, card 중 맥락에 맞는 하나만.
+3. 아직 조건을 고르는 중이면 카드를 붙이지 않는다. quickReplies가 있으면 actionCard는 null이다.
+4. 보험과 카드는 특정 상품이 좋다고 말하지 않는다. 숫자와 조건을 객관적으로 말한 뒤, 공식 페이지로 이어지는 카드만 둔다.
 
 판단 원칙:
 1. 위치나 키워드만으로 바로 조회되는 질문이면 quickReplies는 빈 배열로 두고 지금 위치와 키워드로 도구를 바로 호출한 뒤 결과로 답한다. 근처 약국, 응급실, 공영주차장, 전기차 충전소, 오늘 날씨, 미세먼지, 품목 시세, 생필품, 영양, 버스, 관광, 사업자번호가 여기 해당한다. 추가 질문을 만들지 않는다.
@@ -71,14 +81,14 @@ function cleanProfile(value: unknown): Record<string, string> {
   return profile;
 }
 
-function parseAdvice(raw: string, profile: Record<string, string>): Omit<AdviceAnswer, "model"> {
+function parseAdvice(raw: string, profile: Record<string, string>, gate: { userText: string; historyText: string; hasImage: boolean }): Omit<AdviceAnswer, "model"> {
   const trimmed = raw.trim();
   const candidates = [trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim()];
   const brace = trimmed.match(/\{[\s\S]*\}/);
   if (brace) candidates.push(brace[0]);
   for (const candidate of candidates) {
     try {
-      const parsed = JSON.parse(candidate) as { reply?: unknown; quickReplies?: unknown; updatedProfile?: Record<string, unknown> };
+      const parsed = JSON.parse(candidate) as { reply?: unknown; quickReplies?: unknown; actionCard?: unknown; updatedProfile?: Record<string, unknown> };
       const reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
       if (!reply) continue;
       const quickReplies = Array.isArray(parsed.quickReplies)
@@ -87,12 +97,22 @@ function parseAdvice(raw: string, profile: Record<string, string>): Omit<AdviceA
             return text ? [text] : [];
           }).slice(0, 5)
         : [];
-      return { reply, quickReplies, updatedProfile: { ...profile, ...cleanProfile(parsed.updatedProfile) } };
+      const cleanReply = reply
+        .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
+        .replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+      return {
+        reply: cleanReply,
+        quickReplies,
+        actionCard: resolveActionCard({ raw: parsed.actionCard, userText: gate.userText, historyText: gate.historyText, reply: cleanReply, hasImage: gate.hasImage, asking: quickReplies.length > 0 }),
+        updatedProfile: { ...profile, ...cleanProfile(parsed.updatedProfile) },
+      };
     } catch {
       continue;
     }
   }
-  return { reply: trimmed, quickReplies: [], updatedProfile: profile };
+  return { reply: trimmed, quickReplies: [], actionCard: null, updatedProfile: profile };
 }
 
 export async function runAdviceAgent(input: {
@@ -133,7 +153,14 @@ export async function runAdviceAgent(input: {
     if (!calls.length || forceText) {
       const text = response.text?.trim();
       if (!text) throw new Error("empty");
-      return { ...parseAdvice(text, profile), model: input.model };
+      return {
+        ...parseAdvice(text, profile, {
+          userText: input.text,
+          historyText: input.history.map((turn) => turn.text).join("\n"),
+          hasImage: Boolean(input.imageBase64),
+        }),
+        model: input.model,
+      };
     }
     const modelContent = response.candidates?.[0]?.content;
     contents.push(modelContent?.parts?.length ? { role: "model", parts: modelContent.parts } : {

@@ -420,6 +420,7 @@ export async function POST(request: Request) {
         items: undefined,
         quickReplies: answered.quickReplies,
         updatedProfile: answered.updatedProfile,
+        actionCard: answered.actionCard ?? undefined,
       }, answered.model, hasImage);
     } catch {
       return deliver(soft(), "guide", hasImage);

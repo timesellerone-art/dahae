@@ -189,13 +189,48 @@ button {
     0 2px 8px rgba(31, 41, 55, 0.04);
 }
 
+.dahae-orb,
+.dahae-orb-halo {
+  animation: dahae-orb-breathe 5.4s ease-in-out infinite;
+}
+
+.dahae-orb-fast,
+.dahae-orb-fast + .dahae-orb-halo {
+  animation-duration: 1.6s;
+}
+
+.dahae-orb {
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 24%),
+    radial-gradient(circle at 58% 62%, rgba(16, 185, 129, 0.55) 0%, rgba(16, 185, 129, 0) 42%),
+    radial-gradient(circle at 50% 48%, #7ef3e0 0%, #2dd4bf 16%, #10b981 48%, rgba(16, 185, 129, 0.16) 70%, rgba(7, 9, 14, 0) 78%);
+}
+
+.dahae-orb-halo {
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.28) 0%, rgba(16, 185, 129, 0.08) 42%, rgba(7, 9, 14, 0) 70%);
+}
+
+@keyframes dahae-orb-breathe {
+  0%,
+  100% {
+    transform: scale(0.96);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .listening-dot,
   .pulse-ring,
   .eq-bar,
   .listen-caret,
   .ad-marquee,
-  .spin {
+  .spin,
+  .dahae-orb,
+  .dahae-orb-halo {
     animation: none;
   }
 }

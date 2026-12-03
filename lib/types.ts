@@ -62,6 +62,19 @@ export interface PublicItem {
   detailUrl?: string;
 }
 
+export const AFFILIATE_CATEGORIES = ["coupang", "rental", "auto_lease", "insurance", "card"] as const;
+export type AffiliateCategory = (typeof AFFILIATE_CATEGORIES)[number];
+
+export interface AdviceActionCard {
+  category: AffiliateCategory;
+  title: string;
+  description: string;
+  ctaLabel: string;
+  url: string;
+  disclosureText: string;
+  query?: string;
+}
+
 export interface SolveResult {
   intent: Intent;
   summarySpeech: string;
@@ -77,6 +90,7 @@ export interface SolveResult {
   items?: PublicItem[];
   quickReplies?: string[];
   updatedProfile?: Record<string, string>;
+  actionCard?: AdviceActionCard;
 }
 
 export interface ChatTurn {
