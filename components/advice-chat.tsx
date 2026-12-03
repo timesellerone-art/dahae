@@ -6,10 +6,10 @@ import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { useDahaeStack } from "@/lib/dahae-history";
 import { readPendingShare, sharedText } from "@/lib/share-client";
 import { getDeviceId } from "@/lib/device";
-import { PLUS_MONTHLY_LIMIT, PLUS_ORDER_NAME, PLUS_PRICE, TOGETHER_MONTHLY_LIMIT, TOGETHER_ORDER_NAME, TOGETHER_PRICE, UNLIMITED_ORDER_NAME, UNLIMITED_PRICE } from "@/lib/constants";
+import { FREE_DAILY_LIMIT, PLUS_MONTHLY_LIMIT, PLUS_ORDER_NAME, PLUS_PRICE, TOGETHER_MONTHLY_LIMIT, TOGETHER_ORDER_NAME, TOGETHER_PRICE, UNLIMITED_ORDER_NAME, UNLIMITED_PRICE } from "@/lib/constants";
 import { coupangPartnersUrl } from "@/lib/coupang";
-import { placeLabel, spokenArea } from "@/lib/geo";
 import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
+import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 import { emptyRemainSnapshot, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
 import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
@@ -82,6 +82,7 @@ function shopFor(spoken: string, image: Shot | null, reply: Bubble): Shop | unde
 
 export function AdviceChat() {
   const remain = useSyncExternalStore(subscribeRemain, remainSnapshot, emptyRemainSnapshot);
+  const planRaw = useSyncExternalStore(subscribePlan, planSnapshot, emptyPlanSnapshot);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Bubble[]>([]);
@@ -100,14 +101,11 @@ export function AdviceChat() {
   const [heard, setHeard] = useState("");
   const [voiceNote, setVoiceNote] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [editingPlace, setEditingPlace] = useState(false);
-  const [regionDraft, setRegionDraft] = useState("");
   const cameraRef = useRef<HTMLInputElement>(null);
   const albumRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const recRef = useRef<SpeechRec | null>(null);
   const locating = useRef<Promise<AdviceLocation | null> | null>(null);
-  const manual = useRef(false);
   const placeRef = useRef<AdviceLocation | null>(null);
   const exitTimer = useRef(0);
   const sendRef = useRef<(raw: string, imageOverride?: Shot | null) => Promise<void>>(async () => {});
@@ -119,7 +117,7 @@ export function AdviceChat() {
   });
 
   function locate(): Promise<AdviceLocation | null> {
-    if (manual.current && placeRef.current) return Promise.resolve(placeRef.current);
+    if (placeRef.current) return Promise.resolve(placeRef.current);
     if (!locating.current) {
       locating.current = getCurrentPosition()
         .then(async (coords) => {
@@ -132,8 +130,8 @@ export function AdviceChat() {
             sigungu: data.sigungu,
             label: data.label,
           };
-          if (!manual.current) setPlace(next);
-          return manual.current && placeRef.current ? placeRef.current : next;
+          setPlace(next);
+          return next;
         })
         .catch(() => null);
     }
@@ -201,39 +199,6 @@ export function AdviceChat() {
     setShot(null);
     setProfile({});
     setBusy(false);
-  }
-
-  async function commitRegion() {
-    const raw = regionDraft.trim();
-    setEditingPlace(false);
-    if (!raw) return;
-    const named = spokenArea(raw);
-    const query = [named?.sido, named?.sigungu].filter(Boolean).join(" ") || raw;
-    let lat = placeRef.current?.lat;
-    let lng = placeRef.current?.lng;
-    let sido = named?.sido || "";
-    let sigungu = named?.sigungu || raw;
-    try {
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&countrycodes=kr&limit=1&accept-language=ko`,
-      );
-      const data = (await response.json()) as { lat?: string; lon?: string; display_name?: string }[];
-      const hit = data[0];
-      const nextLat = Number(hit?.lat);
-      const nextLng = Number(hit?.lon);
-      if (Number.isFinite(nextLat) && Number.isFinite(nextLng)) {
-        lat = nextLat;
-        lng = nextLng;
-        const parts = (hit?.display_name ?? "").split(",").map((part) => part.trim());
-        sigungu = named?.sigungu || parts.find((part) => /(시|군|구)$/.test(part)) || sigungu;
-        sido = named?.sido || parts.find((part) => /(도|특별시|광역시|특별자치시|특별자치도)$/.test(part)) || sido;
-      }
-    } catch {
-      // 좌표를 못 받아도 적은 지역 이름은 남긴다.
-    }
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-    manual.current = true;
-    setPlace({ lat: lat as number, lng: lng as number, sido, sigungu, label: placeLabel(sido, sigungu) });
   }
 
   function releaseMic() {
@@ -362,6 +327,9 @@ export function AdviceChat() {
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
   const chips = latest && !busy ? (latest.quickReplies ?? []).slice(0, 3) : [];
   const guide = voiceNote || (hearing ? heard || "듣고 있어요..." : draft ? "" : ORB_HINT);
+  const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
+  const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
+  const freeLeft = remain === "광고 보고 무제한" ? 0 : Number(remain.match(/무광고\s*(\d+)/)?.[1] ?? FREE_DAILY_LIMIT);
   const flat = "border-none bg-transparent shadow-none ring-0 outline-none focus:border-none focus:bg-transparent focus:shadow-none focus:ring-0 focus:outline-none focus-visible:outline-none";
 
   return (
@@ -372,47 +340,21 @@ export function AdviceChat() {
           aria-labelledby="advice-title"
         >
           <header className="flex h-[48px] shrink-0 items-center justify-between px-4">
+            <span className="inline-block bg-gradient-to-r from-white via-white/90 to-[#7CE0C3] bg-clip-text text-[15px] font-medium tracking-[0.28em] text-transparent">
+              ORBA
+            </span>
             <div className="flex shrink-0 items-center">
-              <span className="inline-block bg-gradient-to-r from-white via-white/90 to-[#7CE0C3] bg-clip-text text-[15px] font-medium tracking-[0.28em] text-transparent">
-                ORBA
-              </span>
-              <span aria-hidden className="mx-2.5 h-2.5 w-[1px] bg-white/15" />
-              {editingPlace ? (
-                <input
-                  autoFocus
-                  value={regionDraft}
-                  onChange={(event) => setRegionDraft(event.target.value)}
-                  onBlur={() => void commitRegion()}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      void commitRegion();
-                    }
-                  }}
-                  aria-label="지역 변경"
-                  placeholder="지역"
-                  className={`w-24 text-[11px] font-light tracking-wide text-white/45 placeholder:text-white/30 ${flat}`}
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegionDraft(place?.label ?? "");
-                    setEditingPlace(true);
-                  }}
-                  className={`whitespace-nowrap text-[11px] font-light tracking-wide text-white/45 transition-colors hover:text-white/75 ${flat}`}
-                >
-                  {place?.label || "지역 설정"}
-                </button>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center">
-              <button
-                type="button"
-                onClick={() => setPlanOpen(true)}
-                className={`text-[11px] font-normal tracking-wide text-[#8CE6CB]/80 transition-colors hover:text-[#8CE6CB] ${flat}`}
-              >
-                {remain}
+              <button type="button" onClick={() => setPlanOpen(true)} aria-label="구독 결제" className={`flex items-center gap-1.5 ${flat}`}>
+                {paid ? (
+                  <span className="h-2.5 w-2.5 rounded-full border border-[#7CE0C3]" />
+                ) : (
+                  Array.from({ length: FREE_DAILY_LIMIT }, (_, index) => (
+                    <span
+                      key={index}
+                      className={`h-1.5 w-1.5 rounded-full ${index < freeLeft ? "bg-[#7CE0C3] shadow-[0_0_6px_rgba(124,224,195,0.85)]" : "bg-white/15"}`}
+                    />
+                  ))
+                )}
               </button>
               <button
                 type="button"
