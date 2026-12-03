@@ -136,8 +136,7 @@ async function uploadGiftPhoto(photo: { base64: string; mimeType: string }): Pro
 }
 
 async function shareGiftFeed(cleanItem: string, imageUrl: string): Promise<"kakao" | "share" | "copy"> {
-  const giftUrl = `https://dahae-omega.vercel.app/gift?item=${encodeURIComponent(cleanItem)}`;
-  const link = { mobileWebUrl: giftUrl, webUrl: giftUrl };
+  const giftUrl = `https://dahae-omega.vercel.app/gift/${encodeURIComponent(cleanItem)}`;
   const description = "눌러서 쿠팡 최저가로 바로 확인하고 선물해 주세요.";
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
   if (kakaoKey && typeof window !== "undefined") {
@@ -151,11 +150,20 @@ async function shareGiftFeed(cleanItem: string, imageUrl: string): Promise<"kaka
           title: `${cleanItem} 사주세요!`,
           description,
           imageUrl,
-          imageWidth: 800,
-          imageHeight: 420,
-          link,
+          link: {
+            mobileWebUrl: giftUrl,
+            webUrl: giftUrl,
+          },
         },
-        buttons: [{ title: "쿠팡에서 바로 사주기", link }],
+        buttons: [
+          {
+            title: "쿠팡에서 바로 사주기",
+            link: {
+              mobileWebUrl: giftUrl,
+              webUrl: giftUrl,
+            },
+          },
+        ],
       });
       return "kakao";
     } catch {
