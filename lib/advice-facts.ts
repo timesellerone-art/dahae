@@ -1,4 +1,5 @@
 import { fetchDataGoKr, PUBLIC_ENDPOINTS, type PublicFetchResult } from "@/lib/data-go-kr";
+import { evCode, hiraCode, matchesArea, type AdviceArea } from "@/lib/geo";
 import { classifyPlaceQueries, findPlaces, type PlaceKind } from "@/lib/pharmacy";
 import { publicKinds, type PublicKind } from "@/lib/public-data";
 import { cleanFactValue, projectFacts } from "@/lib/public-sanitize";
@@ -13,7 +14,7 @@ export type AdviceBrief = {
 
 type AdviceHistory = { role: "user" | "assistant"; text: string }[];
 
-type Coords = { lat: number; lng: number } | null;
+type Coords = AdviceArea | null;
 
 const PLACE_LABEL: Record<PlaceKind, string> = {
   pharmacy: "약국",
@@ -80,8 +81,6 @@ const VARIETY_PARENT: Record<string, string> = {
   양광: "사과",
   신고: "배",
 };
-const SEOUL_POINT = { lat: 37.5665, lng: 126.978 };
-
 const HIRA: Record<string, string> = {
   서울: "110000",
   부산: "210000",
@@ -137,7 +136,9 @@ export function prepareAdviceQuery(text: string, history: AdviceHistory = []): {
   const lastAnswer = [...history].reverse().find((turn) => turn.role === "assistant")?.text ?? "";
   const alreadyAsked = /[?？]|까요|주실래요|말씀해|알려주세|궁금하신가요/.test(lastAnswer);
   const giveUp = /그냥|아무거나|아무\s*거나|전체|상관없|대충|몰라/.test(text);
-  const silence = alreadyAsked || giveUp;
+  const hasTopic = /주차장|충전|약국|응급실|병원|비급여|시세|농산|생필품/.test(text);
+  const areaFix = !hasTopic && /인데|으로|에서|여기|지역/.test(text);
+  const silence = alreadyAsked || giveUp || areaFix;
   if (!silence) return { query: text, silence: false };
   const prior = history
     .filter((turn) => turn.role === "user")
@@ -205,10 +206,11 @@ function asBrief(tool: string, packed: AdviceBrief["rows"] | { gap: string }): A
 async function places(text: string, coords: Coords): Promise<AdviceBrief[]> {
   const kinds = advicePlaceKinds(text);
   if (!kinds.length) return [];
-  const point = coords ?? SEOUL_POINT;
-  const assumed = !coords;
+  if (!coords) {
+    return kinds.map((kind) => ({ tool: PLACE_LABEL[kind], rows: [], note: `${PLACE_LABEL[kind]}은 현재 위치 좌표가 있어야 가까운 순서로 열 수 있어요.` }));
+  }
   const holiday = /휴일|공휴/.test(text);
-  const searches = await Promise.all(kinds.map((kind) => findPlaces(kind, point.lat, point.lng, { holiday })));
+  const searches = await Promise.all(kinds.map((kind) => findPlaces(kind, coords.lat, coords.lng, { holiday })));
   return kinds.map((kind, index) => {
     const search = searches[index];
     if (!search || search.status !== "OK") {
@@ -231,11 +233,12 @@ async function places(text: string, coords: Coords): Promise<AdviceBrief[]> {
         return row;
       })
       .filter((row): row is Record<string, string> => row !== null)
+      .filter((row) => matchesArea(`${row.address ?? ""} ${row.name}`, coords.sigungu))
       .slice(0, 5);
-    const note = assumed ? "위치 허용이 없어 서울시청 주변 기준으로 먼저 찾아봤어요." : undefined;
+    const where = coords.label || coords.sigungu;
     return rows.length
-      ? { tool: PLACE_LABEL[kind], rows, note }
-      : { tool: PLACE_LABEL[kind], rows: [], note: note ?? `${PLACE_LABEL[kind]} 목록이 비어 있어요.` };
+      ? { tool: PLACE_LABEL[kind], rows }
+      : { tool: PLACE_LABEL[kind], rows: [], note: where ? `${where}에서 ${PLACE_LABEL[kind]}이 조회되지 않았어요.` : `${PLACE_LABEL[kind]} 목록이 비어 있어요.` };
   });
 }
 
@@ -418,31 +421,31 @@ async function nutrition(text: string): Promise<AdviceBrief> {
 }
 
 async function ev(text: string, coords: Coords): Promise<AdviceBrief> {
+  const zcode = evCode(coords?.sido ?? "") || codeOf(text, BUS_CITY, "");
   const fetched = await load(PUBLIC_ENDPOINTS.evCharger, {
     pageNo: 1,
-    numOfRows: 20,
+    numOfRows: 80,
     dataType: "JSON",
-    zcode: codeOf(text, BUS_CITY, coords ? "" : "11") || undefined,
+    zcode: zcode || undefined,
   });
-  return asBrief(
+  const items = coords?.sigungu ? fetched.items.filter((item) => matchesArea(JSON.stringify(item), coords.sigungu)) : fetched.items;
+  const brief = asBrief(
     "전기차 충전소",
-    rowsOrGap(fetched, [{ key: "name", from: ["statNm", "csNm"] }, { key: "address", from: ["addr"] }, { key: "hours", from: ["useTime"] }, { key: "phone", from: ["busiCall"] }], "이 조건의 충전소가 안 보여요."),
+    rowsOrGap({ ...fetched, items }, [{ key: "name", from: ["statNm", "csNm"] }, { key: "address", from: ["addr"] }, { key: "hours", from: ["useTime"] }, { key: "phone", from: ["busiCall"] }], "이 지역 충전소가 조회되지 않았어요."),
   );
+  return coords?.label && !brief.rows.length ? { ...brief, note: `${coords.label} 충전소가 조회되지 않았어요.` } : brief;
 }
 
-async function parking(text: string): Promise<AdviceBrief> {
-  const token = regionToken(text);
-  let fetched = await load(PUBLIC_ENDPOINTS.parking, { pageNo: 1, numOfRows: 20, type: "json", "cond[rdnmadr::LIKE]": token || undefined });
-  let note: string | undefined;
-  if (token && fetched.items.length === 0) {
-    fetched = await load(PUBLIC_ENDPOINTS.parking, { pageNo: 1, numOfRows: 20, type: "json" });
-    note = `${token} 조건은 집계가 없어 전체 주차장 목록을 먼저 안내해 드립니다.`;
-  }
+async function parking(text: string, coords: Coords): Promise<AdviceBrief> {
+  const token = coords?.sigungu || regionToken(text);
+  const fetched = await load(PUBLIC_ENDPOINTS.parking, { pageNo: 1, numOfRows: 40, type: "json", "cond[rdnmadr::LIKE]": token || undefined });
+  const items = token ? fetched.items.filter((item) => matchesArea(JSON.stringify(item), token)) : fetched.items;
+  const where = coords?.label || token;
   const brief = asBrief(
     "주차장",
-    rowsOrGap(fetched, [{ key: "name", from: ["prkplceNm"] }, { key: "address", from: ["rdnmadr", "lnmadr"] }, { key: "fee", from: ["parkingchrgeInfo"] }, { key: "phone", from: ["phoneNumber"] }], "주차장 목록이 비어 있어요."),
+    rowsOrGap({ ...fetched, items }, [{ key: "name", from: ["prkplceNm"] }, { key: "address", from: ["rdnmadr", "lnmadr"] }, { key: "fee", from: ["parkingchrgeInfo"] }, { key: "phone", from: ["phoneNumber"] }], where ? `${where} 주차장이 조회되지 않았어요.` : "주차장 목록이 비어 있어요."),
   );
-  return note ? { ...brief, note } : brief;
+  return where && !brief.rows.length ? { ...brief, note: `${where} 주차장이 조회되지 않았어요.` } : brief;
 }
 
 async function bus(text: string): Promise<AdviceBrief> {
@@ -566,7 +569,7 @@ async function business(text: string): Promise<AdviceBrief> {
   );
 }
 
-async function nonpay(text: string): Promise<AdviceBrief> {
+async function nonpay(text: string, coords: Coords): Promise<AdviceBrief> {
   const name = words(text, /비급여|병원비|진료비|비교|알려줘|맞춤|정부|지원금|보험료|내/g);
   const codes = await load(PUBLIC_ENDPOINTS.nonpayCode, { pageNo: 1, numOfRows: 15 }, { keyName: "ServiceKey" });
   const matched = name.length >= 2 ? codes.items.filter((item) => JSON.stringify(item).includes(name)) : [];
@@ -580,13 +583,15 @@ async function nonpay(text: string): Promise<AdviceBrief> {
   }
   const hospitals = await load(
     PUBLIC_ENDPOINTS.nonpayHosp,
-    { pageNo: 1, numOfRows: 5, itemCd, sidoCd: codeOf(text, HIRA, "110000"), searchWrd: name || undefined },
+    { pageNo: 1, numOfRows: 15, itemCd, sidoCd: hiraCode(coords?.sido ?? "") || codeOf(text, HIRA, coords?.sido ? "" : "110000") || undefined, searchWrd: name || coords?.sigungu || undefined },
     { keyName: "ServiceKey" },
   );
-  return asBrief(
+  const items = coords?.sigungu ? hospitals.items.filter((item) => matchesArea(JSON.stringify(item), coords.sigungu)) : hospitals.items;
+  const brief = asBrief(
     "비급여 진료비",
-    rowsOrGap(hospitals, [{ key: "name", from: ["yadmNm", "npayKorNm"] }, { key: "item", from: ["npayKorNm"] }, { key: "price", from: ["curAmt", "maxPrc"] }, { key: "area", from: ["sgguCdNm", "sidoCdNm"] }], "병원별 금액이 안 보여요."),
+    rowsOrGap({ ...hospitals, items }, [{ key: "name", from: ["yadmNm", "npayKorNm"] }, { key: "item", from: ["npayKorNm"] }, { key: "price", from: ["curAmt", "maxPrc"] }, { key: "area", from: ["sgguCdNm", "sidoCdNm"] }], "병원별 금액이 안 보여요."),
   );
+  return coords?.label && !brief.rows.length ? { ...brief, note: `${coords.label} 비급여 금액이 조회되지 않았어요.` } : brief;
 }
 
 async function indemnity(text: string): Promise<AdviceBrief> {
@@ -619,7 +624,7 @@ const READERS: Record<PublicKind, (text: string, coords: Coords) => Promise<Advi
   necessity: (text) => prices(text),
   nutrition,
   ev,
-  parking: (text) => parking(text),
+  parking,
   bus,
   air,
   weather,
@@ -642,6 +647,29 @@ function calm(text: string | undefined): string | undefined {
     .replace(/\s+/g, " ")
     .trim();
   return next || undefined;
+}
+
+const PROGRESS_ONLY = /찾아\s*드릴게|알아보(?:고|는)\s*있|확인(?:해|했)|바로\s*찾|조회해\s*볼|알려\s*드릴게|위치를\s*확인/;
+
+export function ensureFinalAnswer(body: string, briefs: AdviceBrief[], label: string): string {
+  const trimmed = body.replace(/\s+/g, " ").trim();
+  const names = briefs.flatMap((brief) => brief.rows.map((row) => row.name)).filter((name) => name.length >= 2);
+  const hasPlace = names.some((name) => trimmed.includes(name.slice(0, Math.min(6, name.length))));
+  if (!PROGRESS_ONLY.test(trimmed) || hasPlace) return body;
+  const chunks = briefs
+    .filter((brief) => brief.rows.length > 0)
+    .map((brief) => {
+      const lines = brief.rows.slice(0, 4).map((row) => {
+        const extra = [row.address, row.fee || row.price, row.phone, row.open].filter(Boolean).join(" · ");
+        return extra ? `${row.name} — ${extra}` : row.name;
+      });
+      return `${brief.tool}: ${lines.join("\n")}`;
+    });
+  if (!chunks.length) {
+    return label ? `${label}에서는 지금 조건에 맞는 장소를 찾지 못했어요.` : "지금 조건에 맞는 장소를 찾지 못했어요.";
+  }
+  const head = label ? `${label} 기준으로 찾아봤어요.` : "찾아봤어요.";
+  return `${head}\n${chunks.join("\n")}`;
 }
 
 export async function gatherAdviceBriefs(text: string, coords: Coords, silence = false): Promise<AdviceBrief[]> {

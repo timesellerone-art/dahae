@@ -13,7 +13,8 @@ import {
   type PlaceKind,
 } from "@/lib/pharmacy";
 import { lookupPublicData } from "@/lib/public-data";
-import { gatherAdviceBriefs, prepareAdviceQuery } from "@/lib/advice-facts";
+import { ensureFinalAnswer, gatherAdviceBriefs, prepareAdviceQuery } from "@/lib/advice-facts";
+import { resolveAdviceArea } from "@/lib/geo";
 import { buildAdvicePrompt, buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
@@ -276,7 +277,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "요청을 읽지 못했어요." }, { status: 400 });
   }
 
-  const text = (body.text ?? "").trim().slice(0, 4000);
+  const text = (body.text || body.message || "").trim().slice(0, 4000);
   const imageBase64 = body.imageBase64?.replace(/\s/g, "");
   const mimeType = body.imageMimeType || "image/jpeg";
   const host = request.headers.get("host") ?? "";
@@ -395,7 +396,11 @@ export async function POST(request: Request) {
       }
     }
     const prepared = prepareAdviceQuery(toolText, history);
-    const briefs = await gatherAdviceBriefs(prepared.query, coords, prepared.silence);
+    const saved = body.location && Number.isFinite(body.location.lat) && Number.isFinite(body.location.lng)
+      ? { lat: body.location.lat, lng: body.location.lng, sido: body.location.sido, sigungu: body.location.sigungu }
+      : coords;
+    const area = await resolveAdviceArea(prepared.query, saved);
+    const briefs = await gatherAdviceBriefs(prepared.query, area, prepared.silence);
     const clock = new Intl.DateTimeFormat("ko-KR", {
       timeZone: "Asia/Seoul",
       month: "long",
@@ -421,17 +426,19 @@ export async function POST(request: Request) {
       const { text: raw, model } = await callGemini({
         apiKey,
         models,
-        prompt: buildAdvicePrompt({ text: text || toolText, history, briefs, coords, clock, hasImage, silence: prepared.silence }),
+        prompt: buildAdvicePrompt({ text: text || toolText, history, briefs, coords: area, clock, hasImage, silence: prepared.silence }),
         imageBase64,
         mimeType: hasImage ? mimeType : undefined,
         attempts,
         timeoutMs: 8000,
-        systemInstruction: `${SYSTEM_PROMPT}\n상담창에서는 displayBody를 카드 목록이 아닌 대화체로 쓰고, 조회 값에 없는 숫자는 만들지 마세요. 품종, 용량, 산지, 예산처럼 비어 있는 조건을 되묻지 마세요. 키워드가 있으면 조회된 대표 시세나 목록을 바로 답하고, 세부 안내는 맨 끝 한 줄만 허용합니다. 직전 답에 질문이 있었거나 사용자가 그냥 찾아줘, 아무거나, 전체라고 하면 어떤 질문도 하지 마세요.`,
+        systemInstruction: `${SYSTEM_PROMPT}\n상담창에서는 displayBody를 카드 목록이 아닌 대화체로 쓰고, 조회 값에 없는 숫자는 만들지 마세요. 품종, 용량, 산지, 예산처럼 비어 있는 조건을 되묻지 마세요. 키워드나 지역이 있으면 그 지역 조회 결과의 장소 이름, 주소, 요금을 이번 답에 바로 넣으세요. 찾아드릴게요, 알아보고 있어요, 확인해 볼게요처럼 진행 멘트만으로 답을 끝내지 마세요. 직전 답에 질문이 있었거나 사용자가 그냥 찾아줘, 아무거나, 전체, 지역 정정을 하면 어떤 질문도 하지 마세요.`,
       });
       const parsed = parseSolveResult(raw);
       if (!parsed) return deliver(soft(), "guide", hasImage);
       const spoken = stripDangerousCalls({ ...parsed, source: "gemini", model, items: undefined, actions: [] }, text);
-      return deliver(spoken, model, hasImage);
+      const displayBody = ensureFinalAnswer(spoken.displayBody, briefs, area?.label ?? "");
+      const summarySpeech = ensureFinalAnswer(spoken.summarySpeech, briefs, area?.label ?? "");
+      return deliver({ ...spoken, displayBody, summarySpeech }, model, hasImage);
     } catch {
       return deliver(soft(), "guide", hasImage);
     }

@@ -1,4 +1,4 @@
-import type { ChatTurn, Intent, SolveRequestBody, SolveResult } from "@/lib/types";
+import type { AdviceLocation, ChatTurn, Intent, SolveRequestBody, SolveResult } from "@/lib/types";
 import { getDeviceId } from "@/lib/device";
 import { planHeader } from "@/lib/local-store";
 
@@ -26,17 +26,20 @@ export async function requestSolve(input: {
   history?: ChatTurn[];
   timeoutMs?: number;
   advice?: boolean;
+  location?: AdviceLocation;
 }): Promise<SolveResult> {
   const body: SolveRequestBody = {
     text: input.text,
+    message: input.text,
     imageBase64: input.imageBase64,
     imageMimeType: input.imageMimeType,
-    lat: input.lat,
-    lng: input.lng,
+    lat: input.location?.lat ?? input.lat,
+    lng: input.location?.lng ?? input.lng,
     hintIntent: input.hintIntent,
     deviceId: getDeviceId(),
     history: input.history,
     advice: input.advice,
+    location: input.location,
   };
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const plan = planHeader();

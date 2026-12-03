@@ -3,7 +3,7 @@
 import { Camera } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
-import type { ChatTurn } from "@/lib/types";
+import type { AdviceLocation, ChatTurn } from "@/lib/types";
 
 const SUGGESTIONS = [
   "지금 문 연 근처 약국·응급실 알려줘",
@@ -41,14 +41,42 @@ export function AdviceChat({ visible }: { visible: boolean }) {
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Bubble[]>([]);
   const [shot, setShot] = useState<Shot | null>(null);
+  const [place, setPlace] = useState<AdviceLocation | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const locating = useRef<Promise<AdviceLocation | null> | null>(null);
+
+  function locate(): Promise<AdviceLocation | null> {
+    if (!locating.current) {
+      locating.current = getCurrentPosition()
+        .then(async (coords) => {
+          const response = await fetch(`/api/geo?lat=${coords.lat}&lng=${coords.lng}`);
+          const data = (await response.json()) as Partial<AdviceLocation>;
+          const next = {
+            lat: coords.lat,
+            lng: coords.lng,
+            sido: data.sido,
+            sigungu: data.sigungu,
+            label: data.label,
+          };
+          setPlace(next);
+          return next;
+        })
+        .catch(() => null);
+    }
+    return locating.current;
+  }
 
   useEffect(() => {
     const node = scroller.current;
     if (!node) return;
     node.scrollTop = node.scrollHeight;
   }, [messages, busy, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    void locate();
+  }, [open]);
 
   function onFile(file: File | undefined) {
     if (!file) return;
@@ -76,16 +104,15 @@ export function AdviceChat({ visible }: { visible: boolean }) {
     setShot(null);
     setBusy(true);
     try {
-      const coords = await getCurrentPosition().catch(() => null);
+      const location = place ?? (await locate()) ?? undefined;
       const result = await requestSolve({
         text: spoken,
         imageBase64: image?.base64,
         imageMimeType: image?.mimeType,
-        lat: coords?.lat,
-        lng: coords?.lng,
         history,
         timeoutMs: 25000,
         advice: true,
+        location,
       });
       setMessages((current) => [...current, adviceReply(result)]);
     } catch (error) {
@@ -104,7 +131,10 @@ export function AdviceChat({ visible }: { visible: boolean }) {
       {visible && !open ? (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setOpen(true);
+            void locate();
+          }}
           aria-label="AI 생활 상담"
           className="fixed z-40 flex h-16 w-16 items-center justify-center whitespace-nowrap rounded-full bg-[#1B4332] text-[14px] font-black text-white shadow-[0_12px_28px_-12px_rgba(27,67,50,0.8)]"
           style={{ right: 16, bottom: "calc(62px + env(safe-area-inset-bottom) + 12px)" }}
@@ -120,9 +150,12 @@ export function AdviceChat({ visible }: { visible: boolean }) {
           aria-labelledby="advice-title"
         >
           <header className="flex items-center justify-between px-4 pt-[max(12px,env(safe-area-inset-top))] pb-3">
-            <h2 id="advice-title" className="text-[18px] font-black tracking-[-0.03em] text-[#1F2937]">
-              AI 생활 상담
-            </h2>
+            <div>
+              <h2 id="advice-title" className="text-[18px] font-black tracking-[-0.03em] text-[#1F2937]">
+                AI 생활 상담
+              </h2>
+              {place?.label ? <p className="mt-1 text-[13px] font-bold text-[#1B4332]">📍 {place.label}</p> : null}
+            </div>
             <button type="button" onClick={() => setOpen(false)} className="min-h-11 px-2 text-[15px] font-bold text-[#1B4332]">
               닫기
             </button>

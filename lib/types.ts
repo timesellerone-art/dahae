@@ -82,6 +82,14 @@ export interface ChatTurn {
   text: string;
 }
 
+export interface AdviceLocation {
+  lat: number;
+  lng: number;
+  sido?: string;
+  sigungu?: string;
+  label?: string;
+}
+
 export interface SolveRequestBody {
   text?: string;
   imageBase64?: string;
@@ -94,4 +102,6 @@ export interface SolveRequestBody {
   photoItemName?: string;
   history?: ChatTurn[];
   advice?: boolean;
+  message?: string;
+  location?: AdviceLocation;
 }
