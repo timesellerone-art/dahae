@@ -405,14 +405,17 @@ export function AdviceChat() {
                       event.target.value = "";
                     }}
                   />
-                  <button type="button" aria-label="카메라 사진" onClick={() => fileRef.current?.click()} className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-[#07090E]/55 text-white backdrop-blur-md">
-                    <Camera aria-hidden size={20} strokeWidth={2} />
+                  <button type="button" aria-label="카메라 사진" onClick={() => fileRef.current?.click()} className="relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105">
+                    <span className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px]" />
+                    <Camera aria-hidden className="relative z-10 h-5 w-5 text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]" strokeWidth={2} />
                   </button>
-                  <button type="button" aria-label="음성으로 묻기" onClick={listen} className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-[#07090E]/55 text-white backdrop-blur-md">
-                    <Mic aria-hidden size={20} strokeWidth={2} />
+                  <button type="button" aria-label="음성으로 묻기" onClick={listen} className="relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105">
+                    <span className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px]" />
+                    <Mic aria-hidden className="relative z-10 h-5 w-5 text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]" strokeWidth={2} />
                   </button>
-                  <button type="submit" aria-label="보내기" disabled={busy || (!draft.trim() && !shot)} className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-[#07090E]/55 text-white backdrop-blur-md disabled:opacity-100">
-                    <ArrowUp aria-hidden size={20} strokeWidth={2} />
+                  <button type="submit" aria-label="보내기" disabled={busy || (!draft.trim() && !shot)} className="relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105 disabled:opacity-100">
+                    <span className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px]" />
+                    <ArrowUp aria-hidden className="relative z-10 h-5 w-5 text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]" strokeWidth={2} />
                   </button>
                 </div>
               </form>
