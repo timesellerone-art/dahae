@@ -1,129 +1,93 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 
-function markerState(): { dahaeView: true } {
-  const current = window.history.state;
-  const base = current !== null && typeof current === "object" ? (current as Record<string, unknown>) : {};
-  return { ...base, dahaeView: true };
-}
-
-function exitState() {
-  return { ...markerState(), dahaeExit: true };
-}
-
-function fillExitGuards() {
-  const state = window.history.state as { dahaeHold?: number } | null;
-  let held = typeof state?.dahaeHold === "number" ? state.dahaeHold : 0;
-  while (held < 2) {
-    held += 1;
-    window.history.pushState({ ...exitState(), dahaeHold: held }, "");
-  }
-}
-
-function sharedPrefix(prev: readonly string[], next: readonly string[]) {
-  let index = 0;
-  while (index < prev.length && index < next.length && prev[index] === next[index]) index += 1;
-  return index;
-}
+const registeredLayers = { current: [] as string[] };
+const registeredClose = { current: (_id: string) => {} };
+const registeredConfirm = { current: () => {} };
+let activeOwner: object | null = null;
 
 export function useDahaeStack(layers: readonly string[], close: (id: string) => void, onConfirmExit?: () => void) {
+  const owner = useRef({});
   const layersRef = useRef(layers);
   const closeRef = useRef(close);
   const confirmRef = useRef(onConfirmExit);
-  const owned = useRef<string[]>([]);
-  const mute = useRef(0);
-  const trapped = useRef(false);
-  const armed = useRef(false);
-  const armedAt = useRef(0);
-  const armTimer = useRef(0);
   layersRef.current = layers;
   closeRef.current = close;
   confirmRef.current = onConfirmExit;
   const key = layers.join("\n");
-  const confirmExit = Boolean(onConfirmExit);
 
   useEffect(() => {
-    if (!confirmExit) return;
-    fillExitGuards();
-    trapped.current = true;
-    return () => window.clearTimeout(armTimer.current);
-  }, [confirmExit]);
-
-  useEffect(() => {
-    const onPop = () => {
-      if (mute.current > 0) {
-        mute.current -= 1;
-        return;
-      }
-      const current = owned.current;
-      if (current.length === 0) {
-        if (!confirmRef.current || !trapped.current) return;
-        if (armed.current) {
-          if (Date.now() - armedAt.current < 700) {
-            window.history.pushState({ ...exitState(), dahaeHold: 2 }, "");
-            return;
-          }
-          armed.current = false;
-          window.clearTimeout(armTimer.current);
-          trapped.current = false;
-          window.history.back();
-          return;
-        }
-        armed.current = true;
-        armedAt.current = Date.now();
-        window.clearTimeout(armTimer.current);
-        armTimer.current = window.setTimeout(() => {
-          armed.current = false;
-        }, 2000);
-        confirmRef.current();
-        window.history.pushState({ ...exitState(), dahaeHold: 2 }, "");
-        return;
-      }
-      armed.current = false;
-      window.clearTimeout(armTimer.current);
-      const top = current[current.length - 1];
-      owned.current = current.slice(0, -1);
-      mute.current += 1;
-      closeRef.current(top);
+    const token = owner.current;
+    activeOwner = token;
+    registeredLayers.current = layersRef.current.filter((id) => id !== "tab");
+    registeredClose.current = (id: string) => {
+      if (activeOwner !== token) return;
+      closeRef.current(id);
     };
+    if (confirmRef.current) {
+      registeredConfirm.current = () => {
+        if (activeOwner !== token) return;
+        confirmRef.current?.();
+      };
+    }
+    return () => {
+      if (activeOwner !== token) return;
+      activeOwner = null;
+      registeredLayers.current = [];
+      registeredClose.current = () => {};
+      registeredConfirm.current = () => {};
+    };
+  }, [key]);
+}
+
+export function DahaeHistory() {
+  const router = useRouter();
+  const routerRef = useRef(router);
+  const exitArmedRef = useRef(false);
+  const exitTimerRef = useRef(0);
+  routerRef.current = router;
+
+  useEffect(() => {
+    window.history.replaceState({ dahaeBase: true }, "");
+    window.history.pushState({ dahaeGuard: true }, "");
+
+    const onPop = () => {
+      const layers = registeredLayers.current;
+      const state = window.history.state as { dahaeBase?: boolean; dahaeGuard?: boolean } | null;
+      if (layers.length > 0) {
+        window.clearTimeout(exitTimerRef.current);
+        exitArmedRef.current = false;
+        for (const id of [...layers].reverse()) registeredClose.current(id);
+        if (!state?.dahaeGuard) window.history.pushState({ dahaeGuard: true }, "");
+        return;
+      }
+      if (state?.dahaeGuard || window.location.pathname !== "/") {
+        window.clearTimeout(exitTimerRef.current);
+        exitArmedRef.current = false;
+        if (window.location.pathname !== "/") routerRef.current.replace("/");
+        if (!state?.dahaeGuard) window.history.pushState({ dahaeGuard: true }, "");
+        return;
+      }
+      if (!exitArmedRef.current) {
+        registeredConfirm.current();
+        exitArmedRef.current = true;
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = window.setTimeout(() => {
+          exitArmedRef.current = false;
+          window.history.pushState({ dahaeGuard: true }, "");
+        }, 2500);
+        return;
+      }
+    };
+
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.clearTimeout(exitTimerRef.current);
+    };
   }, []);
 
-  useEffect(() => {
-    const next = layersRef.current.slice();
-    if (next.length > 0) {
-      armed.current = false;
-      window.clearTimeout(armTimer.current);
-    }
-    if (mute.current > 0) {
-      mute.current -= 1;
-      owned.current = next;
-      return;
-    }
-    const prev = owned.current;
-    if (prev.join("\n") === next.join("\n")) return;
-    owned.current = next;
-    const keep = sharedPrefix(prev, next);
-    const remove = prev.length - keep;
-    const add = next.length - keep;
-    if (remove === 0) {
-      for (let index = 0; index < add; index += 1) window.history.pushState(markerState(), "");
-      return;
-    }
-    if (add === 0) {
-      mute.current += 1;
-      window.history.go(-remove);
-      return;
-    }
-    window.history.replaceState(markerState(), "");
-    if (add === remove) return;
-    if (add > remove) {
-      for (let index = 0; index < add - remove; index += 1) window.history.pushState(markerState(), "");
-      return;
-    }
-    mute.current += 1;
-    window.history.go(-(remove - add));
-  }, [key]);
+  return null;
 }

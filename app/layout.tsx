@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { FontSizeProvider } from "@/components/font-size";
 import { PwaRegister } from "@/components/pwa-register";
+import { DahaeHistory } from "@/lib/dahae-history";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -41,11 +42,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Script id="dahae-font" strategy="beforeInteractive">
           {`try{if(localStorage.getItem("dahae-font")==="lg")document.documentElement.dataset.font="lg"}catch(e){}`}
         </Script>
-        <Script id="dahae-exit-guard" strategy="beforeInteractive">
-          {`try{if(location.pathname==="/"){var held=history.state&&typeof history.state.dahaeHold==="number"?history.state.dahaeHold:0;while(held<2){var b=history.state&&typeof history.state==="object"?history.state:{};held++;history.pushState(Object.assign({},b,{dahaeView:true,dahaeExit:true,dahaeHold:held}),"");}}}catch(e){}`}
-        </Script>
         <Script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js" strategy="afterInteractive" />
         <FontSizeProvider>
+          <DahaeHistory />
           <PwaRegister />
           {children}
         </FontSizeProvider>

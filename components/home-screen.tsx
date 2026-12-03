@@ -369,7 +369,7 @@ export function HomeScreen() {
     () => {
       setExitHint("뒤로 가기를 한 번 더 누르면 종료됩니다");
       window.clearTimeout(shareToastTimer.current);
-      shareToastTimer.current = window.setTimeout(() => setExitHint(""), 2000);
+      shareToastTimer.current = window.setTimeout(() => setExitHint(""), 2500);
     },
   );
 
