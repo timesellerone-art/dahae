@@ -107,10 +107,16 @@ export function ResultPanel({
   const offerIsMain = !cameraFirst;
   const copyPayload = result.actions.find((action) => action.type === "COPY_TEXT")?.payload || body;
   const begAction = result.actions.find((action) => action.type === "ITEM_BEG_SHARE");
+  const cards = result.items ?? [];
   const extras =
     cameraFirst || pharmacy || shopping || showOffer || category === "smishing_guard" || mode === "draft_copy"
       ? []
-      : result.actions.filter((action) => !isCommerceAction(action) && action.type !== "COPY_TEXT");
+      : result.actions.filter(
+          (action) =>
+            !isCommerceAction(action) &&
+            action.type !== "COPY_TEXT" &&
+            (cards.length === 0 || (action.type !== "PHONE_CALL" && action.type !== "MAP_DIRECTION")),
+        );
   const nearby =
     !cameraFirst &&
     !pharmacy &&
@@ -173,11 +179,40 @@ export function ResultPanel({
             {offer.label}
           </a>
         ) : null}
-        {!cameraFirst && pharmacy ? (
+        {!cameraFirst && pharmacy && cards.length === 0 ? (
           <a href={PHARMACY_MAP_URL} target="_blank" rel="noopener noreferrer" className={mainClass}>
             💊 가까운 열린 약국 찾기
           </a>
         ) : null}
+        {cards.map((item) => (
+          <article key={`${item.name}-${item.address ?? ""}`} className="rounded-2xl bg-white px-4 py-3 text-[#1F2937] shadow-[0_10px_24px_-18px_rgba(31,41,55,0.45)]">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-[1.05rem] leading-tight font-black">{item.name}</h2>
+              {item.badge ? (
+                <span className="shrink-0 rounded-full bg-[#E7F3EC] px-2.5 py-1 text-[12px] font-black text-[#1B4332]">{item.badge}</span>
+              ) : null}
+            </div>
+            {item.detail ? <p className="mt-1 text-[14px] leading-snug font-bold">{item.detail}</p> : null}
+            {item.address ? <p className="mt-1 line-clamp-2 text-[14px] leading-snug font-medium text-[#4B5563]">{item.address}</p> : null}
+            <div className="mt-2 flex flex-wrap gap-2">
+              {item.phone ? (
+                <a href={`tel:${item.phone.replace(/[^\d+]/g, "")}`} className="inline-flex min-h-11 items-center rounded-full bg-[#1B4332] px-3 text-[13px] font-black text-white">
+                  전화걸기
+                </a>
+              ) : null}
+              {item.mapUrl ? (
+                <a href={item.mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-[#1B4332] px-3 text-[13px] font-black text-[#1B4332]">
+                  길찾기
+                </a>
+              ) : null}
+              {item.detailUrl ? (
+                <a href={item.detailUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-[#D1D5DB] px-3 text-[13px] font-bold text-[#374151]">
+                  상세보기
+                </a>
+              ) : null}
+            </div>
+          </article>
+        ))}
         {showCommerce ? (
           <>
             <button

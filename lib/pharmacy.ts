@@ -1,4 +1,5 @@
-import type { SolveAction, SolveResult } from "@/lib/types";
+import { fetchDataGoKr, PUBLIC_ENDPOINTS } from "@/lib/data-go-kr";
+import type { PublicItem, SolveAction, SolveResult } from "@/lib/types";
 
 export type PlaceKind = "pharmacy" | "hospital" | "emergency";
 
@@ -19,9 +20,9 @@ export type PlaceSearchResult = {
 };
 
 const ENDPOINTS: Record<PlaceKind, string> = {
-  pharmacy: "https://apis.data.go.kr/B552657/ErmctInsttInfoInqireService/getParmacyLcinfoInqire",
+  pharmacy: PUBLIC_ENDPOINTS.pharmacy,
   hospital: "https://apis.data.go.kr/B552657/HsptlAsortInfoInqireService/getHsptlMdcncLcinfoInqire",
-  emergency: "https://apis.data.go.kr/B552657/ErmctInfoInqireService/getEgytLcinfoInqire",
+  emergency: PUBLIC_ENDPOINTS.emergency,
 };
 
 const WEEKDAY_INDEX: Record<string, number> = {
@@ -100,59 +101,21 @@ function distanceLabel(meters: number): string {
   return `${(meters / 1000).toFixed(1)}km`;
 }
 
-function withServiceKey(base: string, params: Record<string, string>, serviceKey: string): string {
-  const query = new URLSearchParams(params);
-  const key = serviceKey.trim();
-  const keyQuery = /%[0-9A-Fa-f]{2}/.test(key)
-    ? `serviceKey=${key}`
-    : `serviceKey=${encodeURIComponent(key)}`;
-  return `${base}?${keyQuery}&${query.toString()}`;
-}
-
-function parseXmlItems(xml: string): Record<string, unknown>[] {
-  const blocks = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
-  return blocks.map((block) => {
-    const entry: Record<string, string> = {};
-    for (const match of block.matchAll(/<([a-zA-Z0-9]+)>([^<]*)<\/\1>/g)) {
-      entry[match[1]] = match[2];
-    }
-    return entry;
-  });
-}
-
-async function fetchItems(url: string): Promise<Record<string, unknown>[]> {
-  const response = await fetch(url, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
-    headers: { Accept: "application/json" },
-  });
-  const raw = await response.text();
-  if (!response.ok) throw new Error(`status ${response.status}`);
-  if (raw.trim().startsWith("<")) {
-    if (/resultCode>\s*(?!00)/.test(raw)) throw new Error("api result");
-    return parseXmlItems(raw);
-  }
-  const json = JSON.parse(raw) as {
-    response?: {
-      header?: { resultCode?: string; resultMsg?: string };
-      body?: { items?: { item?: Record<string, unknown> | Record<string, unknown>[] } };
-    };
-  };
-  const code = json.response?.header?.resultCode;
-  if (code && code !== "00") throw new Error(json.response?.header?.resultMsg || code);
-  const item = json.response?.body?.items?.item;
-  if (!item) return [];
-  return Array.isArray(item) ? item : [item];
-}
-
-function toPlace(item: Record<string, unknown>, originLat: number, originLng: number, now: Date): Place | null {
+function toPlace(
+  item: Record<string, unknown>,
+  originLat: number,
+  originLng: number,
+  now: Date,
+  holiday: boolean,
+): Place | null {
   const name = String(item.dutyName ?? "").trim();
   const lat = Number(item.wgs84Lat);
   const lng = Number(item.wgs84Lon);
   if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const clock = seoulClock(now);
-  const start = toMinutes(item[`dutyTime${clock.index}s`]);
-  const end = toMinutes(item[`dutyTime${clock.index}c`]);
+  const index = holiday ? 8 : clock.index;
+  const start = toMinutes(item[`dutyTime${index}s`]);
+  const end = toMinutes(item[`dutyTime${index}c`]);
   let open = false;
   if (start != null && end != null && end !== start) {
     open = end > start ? clock.minutes >= start && clock.minutes < end : clock.minutes >= start || clock.minutes < end;
@@ -171,31 +134,33 @@ function toPlace(item: Record<string, unknown>, originLat: number, originLng: nu
   };
 }
 
-export async function findPlaces(kind: PlaceKind, lat: number, lng: number): Promise<PlaceSearchResult> {
-  const serviceKey = process.env.DATA_GO_KR_SERVICE_KEY;
-  if (!serviceKey) return { status: "NO_KEY", places: [] };
+export async function findPlaces(
+  kind: PlaceKind,
+  lat: number,
+  lng: number,
+  options?: { holiday?: boolean },
+): Promise<PlaceSearchResult> {
+  const holiday = Boolean(options?.holiday);
   try {
-    const url = withServiceKey(
-      ENDPOINTS[kind],
-      {
-        WGS84_LAT: String(lat),
-        WGS84_LON: String(lng),
-        pageNo: "1",
-        numOfRows: kind === "pharmacy" ? "20" : "10",
-        _type: "json",
-      },
-      serviceKey,
-    );
-    const items = await fetchItems(url);
+    const fetched = await fetchDataGoKr(ENDPOINTS[kind], {
+      WGS84_LAT: lat,
+      WGS84_LON: lng,
+      pageNo: 1,
+      numOfRows: 20,
+      _type: "json",
+    });
+    if (fetched.status === "NO_KEY") return { status: "NO_KEY", places: [] };
+    if (fetched.status === "ERROR") return { status: "ERROR", places: [] };
+    const items = fetched.items;
     const now = new Date();
     const places = items
-      .map((item) => toPlace(item, lat, lng, now))
+      .map((item) => toPlace(item, lat, lng, now, holiday))
       .filter((place): place is Place => place !== null)
       .sort((a, b) => {
         if (a.open !== b.open) return a.open ? -1 : 1;
         return a.distanceMeters - b.distanceMeters;
       })
-      .slice(0, 3);
+      .slice(0, 5);
     return places.length ? { status: "OK", places } : { status: "EMPTY", places: [] };
   } catch (error) {
     console.error("place lookup failed", error instanceof Error ? error.message : error);
@@ -207,6 +172,27 @@ function kindTitle(kind: PlaceKind, openCount: number): string {
   if (kind === "emergency") return "가까운 응급실";
   if (kind === "hospital") return openCount ? "지금 진료 중인 병원" : "가까운 병원";
   return openCount ? "지금 문 연 약국" : "가까운 약국";
+}
+
+function naverDirections(place: Place): string {
+  return `https://map.naver.com/p/directions/-/${place.lng},${place.lat},${encodeURIComponent(place.name)},PLACE_POI/-/walk`;
+}
+
+function placeBadge(place: Place, holiday: boolean): string {
+  if (!place.open) return "영업종료";
+  if (holiday) return "휴일운영";
+  return "영업중";
+}
+
+function toPublicItems(places: Place[], holiday: boolean): PublicItem[] {
+  return places.map((place) => ({
+    name: place.name,
+    badge: placeBadge(place, holiday),
+    detail: `${place.hoursLabel} · ${distanceLabel(place.distanceMeters)}`,
+    address: place.address,
+    phone: place.phone,
+    mapUrl: naverDirections(place),
+  }));
 }
 
 function placeActions(places: Place[]): SolveAction[] {
@@ -246,7 +232,7 @@ export function locationNeededResult(kind: PlaceKind): SolveResult {
   };
 }
 
-export function buildPlaceResult(kind: PlaceKind, search: PlaceSearchResult): SolveResult {
+export function buildPlaceResult(kind: PlaceKind, search: PlaceSearchResult, holiday = false): SolveResult {
   const noun = kind === "pharmacy" ? "약국" : kind === "emergency" ? "응급실" : "병원";
   const intent = kind === "pharmacy" ? "PHARMACY_SEARCH" : "GENERAL_HELP";
   if (search.status === "NO_KEY") {
@@ -285,14 +271,6 @@ export function buildPlaceResult(kind: PlaceKind, search: PlaceSearchResult): So
 
   const openCount = search.places.filter((place) => place.open).length;
   const nearest = search.places[0];
-  const lines = search.places.map((place, index) => {
-    const state = place.open ? "지금 이용 가능" : "지금은 시간이 아님";
-    return [
-      `${index + 1}. ${place.name}`,
-      place.address,
-      [place.phone || "전화 없음", state, place.hoursLabel, distanceLabel(place.distanceMeters)].join(" · "),
-    ].join("\n");
-  });
   const speech = openCount
     ? `지금 이용할 수 있는 곳이 ${openCount}곳 있어요. 가장 가까운 곳은 ${nearest.name}이에요.`
     : `가까운 곳을 찾았지만 지금은 운영 시간이 아니에요. 가장 가까운 곳은 ${nearest.name}이에요.`;
@@ -301,20 +279,22 @@ export function buildPlaceResult(kind: PlaceKind, search: PlaceSearchResult): So
     intent,
     summarySpeech: speech,
     displayTitle: kindTitle(kind, openCount),
-    displayBody: `${lines.join("\n\n")}\n\n공휴일에는 시간이 다를 수 있어요. 가시기 전에 전화로 한 번 더 확인해 주세요.`,
+    displayBody: "가까운 순서로 최대 5곳이에요. 가시기 전에 전화로 한 번 더 확인해 주세요.",
     riskLevel: "SAFE",
     actions: placeActions(search.places),
+    items: toPublicItems(search.places, holiday),
     source: "live",
   };
 }
 
-export function applyLivePlaces(result: SolveResult, kind: PlaceKind, search: PlaceSearchResult): SolveResult {
-  if (search.status !== "OK") return buildPlaceResult(kind, search);
+export function applyLivePlaces(result: SolveResult, kind: PlaceKind, search: PlaceSearchResult, holiday = false): SolveResult {
+  if (search.status !== "OK") return buildPlaceResult(kind, search, holiday);
   const kept = result.actions.filter((action) => action.type !== "PHONE_CALL" && action.type !== "MAP_DIRECTION");
   return {
     ...result,
     intent: kind === "pharmacy" ? "PHARMACY_SEARCH" : result.intent,
     actions: [...placeActions(search.places), ...kept].slice(0, 6),
+    items: toPublicItems(search.places, holiday),
     source: "gemini",
   };
 }

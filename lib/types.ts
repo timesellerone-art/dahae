@@ -52,6 +52,16 @@ export interface SolveAction {
   payload: string;
 }
 
+export interface PublicItem {
+  name: string;
+  badge?: string;
+  detail?: string;
+  address?: string;
+  phone?: string;
+  mapUrl?: string;
+  detailUrl?: string;
+}
+
 export interface SolveResult {
   intent: Intent;
   summarySpeech: string;
@@ -64,6 +74,7 @@ export interface SolveResult {
   category?: SolveCategory;
   actionMode?: ActionMode;
   itemName?: string;
+  items?: PublicItem[];
 }
 
 export interface SolveRequestBody {

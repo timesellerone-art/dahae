@@ -11,6 +11,7 @@ import {
   locationNeededResult,
   type PlaceKind,
 } from "@/lib/pharmacy";
+import { lookupPublicData } from "@/lib/public-data";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
@@ -337,11 +338,17 @@ export async function POST(request: Request) {
   const hintedPlace = body.hintIntent === "PHARMACY_SEARCH" ? "pharmacy" : null;
   const placeKind = hasImage ? null : classifyPlaceQuery(text) || hintedPlace;
   const coords = validCoord(body.lat, body.lng) ? { lat: body.lat as number, lng: body.lng as number } : null;
-  const places = placeKind && coords ? await findPlaces(placeKind, coords.lat, coords.lng) : null;
+  const holiday = /휴일|공휴/.test(text);
+  const places = placeKind && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
 
   if (placeKind && isPurePlaceQuery(text || "지금 문 연 약국 찾아줘", placeKind)) {
-    const live = places ? buildPlaceResult(placeKind, places) : locationNeededResult(placeKind);
+    const live = places ? buildPlaceResult(placeKind, places, holiday) : locationNeededResult(placeKind);
     return deliver(live, "live-place", false);
+  }
+
+  if (!hasImage && !placeKind) {
+    const live = await lookupPublicData(text, coords);
+    if (live) return deliver(live, "live-public", false);
   }
 
   const guide = () =>
@@ -389,7 +396,7 @@ export async function POST(request: Request) {
     if (result.intent === "COPYWRITING" && looksLikeScam(text)) {
       result = buildScamGuide(text, true);
     } else if (placeKind && places) {
-      result = applyLivePlaces(result, placeKind, places);
+      result = applyLivePlaces(result, placeKind, places, holiday);
       result.model = model;
     }
     if (result.actions.length === 0 && result.riskLevel !== "DANGER" && result.displayBody) {
