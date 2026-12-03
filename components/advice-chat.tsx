@@ -16,6 +16,7 @@ import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
+const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
 const COUPANG_DISCLOSURE = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
 
 const SUBSCRIPTIONS: CheckoutPlan[] = [
@@ -97,6 +98,7 @@ export function AdviceChat() {
   }, []);
   const [exitHint, setExitHint] = useState("");
   const [notice, setNotice] = useState("");
+  const [scanning, setScanning] = useState(false);
   const [hearing, setHearing] = useState(false);
   const [heard, setHeard] = useState("");
   const [voiceNote, setVoiceNote] = useState("");
@@ -105,6 +107,7 @@ export function AdviceChat() {
   const albumRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const recRef = useRef<SpeechRec | null>(null);
+  const silenceTimer = useRef(0);
   const locating = useRef<Promise<AdviceLocation | null> | null>(null);
   const placeRef = useRef<AdviceLocation | null>(null);
   const exitTimer = useRef(0);
@@ -165,6 +168,7 @@ export function AdviceChat() {
     return () => {
       window.clearTimeout(boot);
       recRef.current?.abort();
+      window.clearTimeout(silenceTimer.current);
       window.clearTimeout(exitTimer.current);
     };
   }, []);
@@ -173,19 +177,47 @@ export function AdviceChat() {
     if (remain === "광고 보고 무제한") setPlanOpen(true);
   }, [remain]);
 
-  function onFile(file: File | undefined) {
+  async function packPhoto(file: File): Promise<Shot> {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("canvas");
+      context.drawImage(bitmap, 0, 0, width, height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
+      if (!blob) throw new Error("blob");
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = "";
+      for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+      return { base64: btoa(binary), mimeType: "image/jpeg" };
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  async function onFile(file: File | undefined) {
+    setCameraOpen(false);
     if (!file) return;
-    if (!/image\/(jpeg|png|webp)/.test(file.type) || file.size > 4_500_000) {
+    if ((file.type && !file.type.startsWith("image/")) || file.size > 12_000_000) {
       setMessages((current) => [...current, { role: "assistant", text: "jpeg, png, webp 사진 한 장만 부탁드려요. 너무 크면 한 번만 더 찍어 주실래요?" }]);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const raw = typeof reader.result === "string" ? reader.result : "";
-      const base64 = raw.split(",")[1] ?? "";
-      if (base64) setShot({ base64, mimeType: file.type });
-    };
-    reader.readAsDataURL(file);
+    setScanning(true);
+    setVoiceNote("");
+    try {
+      const photo = await packPhoto(file);
+      const typed = draft.trim();
+      await send(typed || PHOTO_PROMPT, photo);
+    } catch {
+      setMessages((current) => [...current, { role: "assistant", text: "사진을 읽지 못했어요. 한 번만 더 찍어 주실래요?" }]);
+    } finally {
+      setScanning(false);
+    }
   }
 
   function resetChat() {
@@ -194,6 +226,8 @@ export function AdviceChat() {
     setHearing(false);
     setHeard("");
     setVoiceNote("");
+    setScanning(false);
+    window.clearTimeout(silenceTimer.current);
     setMessages([]);
     setDraft("");
     setShot(null);
@@ -202,6 +236,7 @@ export function AdviceChat() {
   }
 
   function releaseMic() {
+    window.clearTimeout(silenceTimer.current);
     const rec = recRef.current;
     recRef.current = null;
     if (!rec) return;
@@ -239,9 +274,18 @@ export function AdviceChat() {
     const recognition = new Ctor();
     recognition.lang = "ko-KR";
     recognition.interimResults = true;
-    recognition.continuous = false;
+    recognition.continuous = true;
     let spoken = "";
     let blocked = false;
+    const finish = () => {
+      window.clearTimeout(silenceTimer.current);
+      if (recRef.current !== recognition) return;
+      try {
+        recognition.stop();
+      } catch {
+        recognition.abort();
+      }
+    };
     recRef.current = recognition;
     setVoiceNote("");
     setHeard("");
@@ -249,16 +293,23 @@ export function AdviceChat() {
     recognition.onresult = (event) => {
       let finalText = "";
       let interim = "";
+      let sawFinal = false;
       for (let index = 0; index < event.results.length; index += 1) {
         const piece = event.results[index]?.[0]?.transcript ?? "";
-        if (event.results[index]?.isFinal) finalText += piece;
-        else interim += piece;
+        if (event.results[index]?.isFinal) {
+          finalText += piece;
+          sawFinal = true;
+        } else interim += piece;
       }
-      spoken = (finalText || interim).trim();
+      spoken = `${finalText}${interim}`.trim();
       setHeard(spoken);
+      window.clearTimeout(silenceTimer.current);
+      if (sawFinal) finish();
+      else silenceTimer.current = window.setTimeout(finish, 800);
     };
     recognition.onerror = (event) => {
       blocked = true;
+      window.clearTimeout(silenceTimer.current);
       if (recRef.current === recognition) recRef.current = null;
       setHearing(false);
       setHeard("");
@@ -266,6 +317,7 @@ export function AdviceChat() {
       setVoiceNote(denied ? "음성 권한을 허용해 주세요" : speechErrorMessage(event.error));
     };
     recognition.onend = () => {
+      window.clearTimeout(silenceTimer.current);
       if (recRef.current === recognition) recRef.current = null;
       setHearing(false);
       const text = spoken.trim();
@@ -326,7 +378,7 @@ export function AdviceChat() {
 
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
   const chips = latest && !busy ? (latest.quickReplies ?? []).slice(0, 3) : [];
-  const guide = voiceNote || (hearing ? heard || "듣고 있어요..." : draft ? "" : ORB_HINT);
+  const guide = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : draft ? "" : ORB_HINT);
   const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
   const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
   const freeLeft = remain === "광고 보고 무제한" ? 0 : Number(remain.match(/무광고\s*(\d+)/)?.[1] ?? FREE_DAILY_LIMIT);
@@ -376,8 +428,8 @@ export function AdviceChat() {
                   void send(draft);
                 }}
               >
-                <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${hearing ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
-                <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${hearing ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
+                <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
+                <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
                 <div className="pointer-events-none absolute inset-x-3 top-[16%] z-10 flex flex-col items-center">
                   {guide ? (
                     <p className="mt-2 text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)]">
