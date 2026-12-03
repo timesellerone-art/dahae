@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AppShell } from "@/components/app-shell";
 import { GiftJump } from "@/components/gift-jump";
 import { coupangUrl } from "@/lib/affiliate";
-import { cleanGiftItem, giftMetadata } from "@/lib/gift-route";
+import { cleanGiftItem } from "@/lib/gift-route";
 
 export const instant = false;
 
@@ -14,16 +14,27 @@ function first(value: string | string[] | undefined): string {
 export async function generateMetadata({
   searchParams,
 }: {
-  searchParams: Promise<{ item?: string | string[]; type?: string | string[]; msg?: string | string[] }>;
+  searchParams: Promise<{ item?: string | string[]; pid?: string | string[]; type?: string | string[]; msg?: string | string[] }>;
 }): Promise<Metadata> {
-  const item = cleanGiftItem(first((await searchParams).item));
-  return giftMetadata(item);
+  const query = await searchParams;
+  const item = cleanGiftItem(first(query.item)) || "선물";
+  const pid = first(query.pid).toLowerCase();
+  const title = `${item} 사주세요!`;
+  const description = "눌러서 쿠팡 최저가로 바로 확인하고 선물해 주세요.";
+  const image = /^[a-f0-9]{32}$/.test(pid)
+    ? `https://dahae-omega.vercel.app/api/gift-photo?id=${pid}`
+    : `https://dahae-omega.vercel.app/api/gift-image?item=${encodeURIComponent(item)}`;
+  return {
+    title,
+    description,
+    openGraph: { title, description, images: [image] },
+  };
 }
 
 export default async function GiftPage({
   searchParams,
 }: {
-  searchParams: Promise<{ item?: string | string[]; type?: string | string[]; msg?: string | string[] }>;
+  searchParams: Promise<{ item?: string | string[]; pid?: string | string[]; type?: string | string[]; msg?: string | string[] }>;
 }) {
   const query = await searchParams;
   const item = cleanGiftItem(first(query.item));

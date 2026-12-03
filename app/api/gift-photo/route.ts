@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { saveGiftPhoto } from "@/lib/gift-photos";
+import { readGiftPhoto, saveGiftPhoto } from "@/lib/gift-photos";
 
 export const instant = false;
 
@@ -20,5 +20,17 @@ export async function POST(request: Request) {
   const bytes = Buffer.from(imageBase64, "base64");
   if (bytes.length < 32) return NextResponse.json({ error: "사진을 올리지 못했어요." }, { status: 400 });
   const id = await saveGiftPhoto(bytes, mimeType);
-  return NextResponse.json({ url: `https://dahae-omega.vercel.app/api/gift-photo/${id}` });
+  return NextResponse.json({ id, url: `https://dahae-omega.vercel.app/api/gift-photo/${id}` });
+}
+
+export async function GET(request: Request) {
+  const id = new URL(request.url).searchParams.get("id") ?? "";
+  const photo = await readGiftPhoto(id);
+  if (!photo) return new NextResponse(null, { status: 404 });
+  return new NextResponse(new Uint8Array(photo.bytes), {
+    headers: {
+      "Content-Type": photo.contentType || "image/jpeg",
+      "Cache-Control": "public, max-age=1800",
+    },
+  });
 }

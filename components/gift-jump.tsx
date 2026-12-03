@@ -4,10 +4,7 @@ import { useEffect } from "react";
 
 export function GiftJump({ coupangUrl, item }: { coupangUrl: string; item: string }) {
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      window.location.href = coupangUrl;
-    }, 700);
-    return () => window.clearTimeout(timer);
+    window.location.href = coupangUrl;
   }, [coupangUrl]);
 
   return (
