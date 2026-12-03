@@ -24,7 +24,9 @@ export const PUBLIC_ENDPOINTS = {
   businessStatus: "https://api.odcloud.kr/api/nts-businessman/v1/status",
   businessValidate: "https://api.odcloud.kr/api/nts-businessman/v1/validate",
   nonpayCode: "https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemCodeList",
+  nonpayCode2: "https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemCodeList2",
   nonpayHosp: "https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospList",
+  nonpayHosp2: "https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospList2",
   nonpayHospDtl: "https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList",
   indemnity: "https://apis.data.go.kr/1160100/service/GetMedicalReimbursementInsuranceInfoService/getInsuranceInfo",
   autoContract: "https://apis.data.go.kr/1160100/service/GetFPAtmbInsujoinInfoService/getContractInfo",
@@ -138,8 +140,10 @@ function xmlRecords(xml: string): { code: string; message: string; items: Record
     xml.match(/<[A-Za-z0-9_.]*VO>[\s\S]*?<\/[A-Za-z0-9_.]*VO>/g) ??
     [];
   const items = blocks.map((block) => {
+    const inner = block.replace(/^<[^>]+>/, "").replace(/<\/[^>]+>\s*$/, "");
     const entry: Record<string, string> = {};
-    for (const match of block.matchAll(/<([A-Za-z0-9_.]+)>([\s\S]*?)<\/\1>/g)) {
+    for (const match of inner.matchAll(/<([A-Za-z0-9_.]+)>([\s\S]*?)<\/\1>/g)) {
+      if (match[2].includes("<")) continue;
       entry[match[1]] = decodeXml(match[2]);
     }
     return entry;

@@ -75,6 +75,8 @@ export interface SolveResult {
   actionMode?: ActionMode;
   itemName?: string;
   items?: PublicItem[];
+  quickReplies?: string[];
+  updatedProfile?: Record<string, string>;
 }
 
 export interface ChatTurn {
@@ -104,4 +106,5 @@ export interface SolveRequestBody {
   advice?: boolean;
   message?: string;
   location?: AdviceLocation;
+  userProfile?: Record<string, string>;
 }

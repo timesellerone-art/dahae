@@ -400,6 +400,7 @@ export async function POST(request: Request) {
         model,
         text,
         history,
+        profile: body.userProfile,
         context: { lat: area?.lat, lng: area?.lng, sido: area?.sido, sigungu: area?.sigungu },
         imageBase64: hasImage ? imageBase64 : undefined,
         mimeType: hasImage ? mimeType : undefined,
@@ -407,9 +408,9 @@ export async function POST(request: Request) {
       preferModel(apiKey, answered.model);
       return deliver({
         intent: "GENERAL_HELP",
-        summarySpeech: answered.text.slice(0, 280),
+        summarySpeech: answered.reply.slice(0, 280),
         displayTitle: "AI 생활 상담",
-        displayBody: answered.text,
+        displayBody: answered.reply,
         riskLevel: "SAFE",
         actions: [],
         source: "gemini",
@@ -417,6 +418,8 @@ export async function POST(request: Request) {
         category: "general",
         actionMode: "simple_qa",
         items: undefined,
+        quickReplies: answered.quickReplies,
+        updatedProfile: answered.updatedProfile,
       }, answered.model, hasImage);
     } catch {
       return deliver(soft(), "guide", hasImage);

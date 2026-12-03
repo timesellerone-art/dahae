@@ -173,6 +173,19 @@ export function spokenArea(text: string): { sido: string; sigungu: string } | nu
   return { sido: "", sigungu: last };
 }
 
+const HIRA_SGGU: Record<string, string> = {
+  아산시: "340500",
+  동작구: "110008",
+};
+
+export function hiraSggu(name: string): string {
+  const compact = name.replace(/\s/g, "");
+  for (const [key, code] of Object.entries(HIRA_SGGU)) {
+    if (compact.includes(key)) return code;
+  }
+  return "";
+}
+
 export function hiraCode(sido: string): string {
   if (/서울/.test(sido)) return "110000";
   if (/부산/.test(sido)) return "210000";

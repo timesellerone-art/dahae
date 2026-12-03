@@ -1,6 +1,6 @@
 import { Type, type FunctionDeclaration } from "@google/genai";
 import { dataGoKrServiceKey, encodeServiceKey, fetchDataGoKr, PUBLIC_ENDPOINTS, type PublicFetchResult } from "@/lib/data-go-kr";
-import { evCode, forwardGeocode, hiraCode } from "@/lib/geo";
+import { evCode, forwardGeocode, hiraCode, hiraSggu } from "@/lib/geo";
 import { findPlaces } from "@/lib/pharmacy";
 import { projectFacts } from "@/lib/public-sanitize";
 import { seoulDay } from "@/lib/seoul-time";
@@ -76,16 +76,19 @@ export const ADVICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   tool("verify_business", "사업자등록번호 10자리의 휴업·폐업 상태를 조회한다.", {
     businessNumber: { ...str, description: "숫자 10자리" },
   }, ["businessNumber"]),
-  tool("get_non_payment_medical", "비급여 진료항목의 병원별 금액을 비교한다.", {
-    item: { ...str, description: "진료 항목. 예: MRI" },
+  tool("get_non_payment_medical", "비급여 진료항목의 병원별 최소·최대 금액을 비교한다. 항목과 지역이 있으면 바로 조회한다.", {
+    item: { ...str, description: "진료 항목. 예: 도수치료, 뇌 MRI, 초음파, 임플란트" },
     sido: { ...str, description: "시·도" },
-    sigungu: { ...str, description: "시·군·구" },
+    sigungu: { ...str, description: "시·군·구. 예: 아산시" },
   }, ["item"]),
-  tool("get_silson_insurance", "실손보험 상품의 연령별 보험료 정보를 조회한다.", {
-    age: { ...str, description: "만나이 숫자" },
+  tool("get_silson_insurance", "실손보험의 연령·성별 기준 보험료를 회사별로 여러 건 비교한다.", {
+    age: { ...str, description: "만나이 숫자. 20대면 25, 30대면 35처럼 대표 나이" },
+    sex: { ...str, description: "남 또는 여" },
+    pattern: { ...str, description: "상품 유형. 없으면 4세대와 5세대를 함께 본다" },
   }),
-  tool("get_auto_insurance", "자동차보험 가입·손해·피해자 통계를 조회한다. 개인 증권 조회가 아니다.", {
+  tool("get_auto_insurance", "자동차보험 공개 통계에서 차종·담보별 가입 건수와 건당 경과보험료를 여러 건 비교한다. 개인 증권 조회가 아니다.", {
     kind: { ...str, description: "계약, 손해, 피해자 중 하나" },
+    car: { ...str, description: "승용, 화물, 승합 중 하나" },
   }),
 ];
 
@@ -424,6 +427,146 @@ async function parkingLots(args: Record<string, unknown> | undefined, ctx: ToolC
   };
 }
 
+function quotedAge(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits) return String(Math.min(90, Number(digits)));
+  if (raw.includes("20")) return "25";
+  if (raw.includes("30")) return "35";
+  if (raw.includes("40")) return "45";
+  if (raw.includes("50")) return "55";
+  if (raw.includes("60")) return "65";
+  return "";
+}
+
+async function nonpayMedical(args: Record<string, unknown> | undefined, ctx: ToolContext) {
+  const item = textArg(args, "item");
+  const compact = item.replace(/\s/g, "");
+  const hits: Record<string, unknown>[] = [];
+  for (let page = 1; page <= 6 && hits.length < 6; page += 1) {
+    const fetched = await fetchDataGoKr(PUBLIC_ENDPOINTS.nonpayCode2, { pageNo: page, numOfRows: 100 }, { keyName: "ServiceKey" });
+    if (fetched.status !== "OK" || fetched.items.length === 0) break;
+    for (const row of fetched.items) {
+      const blob = `${row.npayKorNm ?? ""}${row.npayDtlDivCdNm ?? ""}${row.npayMdivCdNm ?? ""}`.replace(/\s/g, "");
+      if (compact && blob.includes(compact)) hits.push(row);
+    }
+  }
+  const codes = [...new Set(hits.map((row) => String(row.npayCd ?? "")).filter(Boolean))].slice(0, 4);
+  if (!codes.length) return { ok: false, error: "비급여 항목 코드를 찾지 못했습니다.", rows: [] };
+  const sido = textArg(args, "sido") || ctx.sido || "";
+  const sigungu = textArg(args, "sigungu") || ctx.sigungu || "";
+  const sidoCd = hiraCode(sido);
+  const sgguCd = hiraSggu(sigungu);
+  let hospitals: PublicFetchResult = { status: "EMPTY", items: [], message: "" };
+  for (const npayCd of codes) {
+    const scoped = await fetchDataGoKr(
+      PUBLIC_ENDPOINTS.nonpayHosp2,
+      { pageNo: 1, numOfRows: 20, npayCd, sidoCd: sidoCd || undefined, sgguCd: sgguCd || undefined },
+      { keyName: "ServiceKey" },
+    );
+    hospitals = scoped.items.length || !sgguCd
+      ? scoped
+      : await fetchDataGoKr(PUBLIC_ENDPOINTS.nonpayHosp2, { pageNo: 1, numOfRows: 20, npayCd, sidoCd: sidoCd || undefined }, { keyName: "ServiceKey" });
+    if (hospitals.items.length) break;
+  }
+  const local = sigungu ? inArea(hospitals.items, sigungu) : hospitals.items;
+  const chosen = sigungu ? local : hospitals.items;
+  if (!chosen.length) {
+    return {
+      ok: false,
+      item,
+      area: `${sido} ${sigungu}`.trim(),
+      sgguCd: sgguCd || undefined,
+      error: "해당 지역 병원별 비급여 금액이 응답에 없습니다.",
+      rows: [],
+    };
+  }
+  return {
+    area: `${sido} ${sigungu}`.trim(),
+    sgguCd: sgguCd || undefined,
+    ...rows({ ...hospitals, items: chosen }, [
+      { key: "name", from: ["yadmNm", "yadm_nm"] },
+      { key: "item", from: ["npayKorNm", "npay_kor_nm"] },
+      { key: "min", from: ["minPrc", "min_prc", "curAmt"] },
+      { key: "max", from: ["maxPrc", "max_prc"] },
+      { key: "area", from: ["sgguCdNm", "sggu_cd_nm", "sidoCdNm"] },
+    ]),
+  };
+}
+
+async function silsonInsurance(args: Record<string, unknown> | undefined) {
+  const spoken = `${textArg(args, "age")} ${textArg(args, "sex")}`;
+  const age = quotedAge(spoken);
+  const female = /여/.test(spoken);
+  const patterns = textArg(args, "pattern") ? [textArg(args, "pattern")] : ["4세대 실손의료보험", "5세대 실손의료보험"];
+  const fetched = await Promise.all(patterns.map((ptrn) => fetchDataGoKr(PUBLIC_ENDPOINTS.indemnity, {
+    pageNo: 1,
+    numOfRows: 40,
+    resultType: "json",
+    age: age || undefined,
+    ptrn,
+  })));
+  const seen = new Set<string>();
+  const items = fetched.flatMap((page) => page.items).filter((row) => {
+    const male = Number(row.mlInsRt);
+    const woman = Number(row.fmlInsRt);
+    if (!(male > 0) && !(woman > 0)) return false;
+    const key = `${row.cmpyNm}|${row.mog}|${row.prdNm}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 6).map((row) => ({
+    ...row,
+    premium: female ? row.fmlInsRt : row.mlInsRt,
+  }));
+  const status = items.length ? "OK" : fetched[0]?.status ?? "EMPTY";
+  return rows(
+    { status, items, message: items.length ? "" : "해당 연령의 보험료 행이 없습니다." },
+    [
+      { key: "name", from: ["prdNm"] },
+      { key: "company", from: ["cmpyNm"] },
+      { key: "coverage", from: ["mog"] },
+      { key: "age", from: ["age"] },
+      { key: "male", from: ["mlInsRt"] },
+      { key: "female", from: ["fmlInsRt"] },
+      { key: "premium", from: ["premium"] },
+    ],
+  );
+}
+
+async function autoInsurance(args: Record<string, unknown> | undefined) {
+  const kind = textArg(args, "kind");
+  const car = textArg(args, "car");
+  const victim = kind.includes("피해");
+  const loss = kind.includes("손해");
+  const endpoint = victim ? PUBLIC_ENDPOINTS.autoVictim : loss ? PUBLIC_ENDPOINTS.autoLoss : PUBLIC_ENDPOINTS.autoContract;
+  const month = yearMonth(-3);
+  const pages = await Promise.all([1, 2].map((pageNo) => fetchDataGoKr(endpoint, victim
+    ? { pageNo, numOfRows: 40, resultType: "json", likeAtmbAcdnCnlsYm: month }
+    : { pageNo, numOfRows: 40, resultType: "json", likeIsuCmpyOfrYm: month })));
+  const pool = pages.flatMap((page) => page.items);
+  const matched = car ? pool.filter((row) => String(row.kncrNm ?? "").includes(car)) : pool;
+  const source = matched.length ? matched : pool;
+  const items = source.slice(0, 8).map((row) => {
+    const count = Number(row.joinCnt ?? row.insuJoinCnt ?? row.psnCnt);
+    const total = Number(row.elpsInpm);
+    return {
+      ...row,
+      name: [row.isuItmsNm, row.kncrNm, row.mogClsfNm, row.dthInjClsfNm].filter(Boolean).join(" "),
+      average: count > 0 && total > 0 ? String(Math.round(total / count)) : "",
+    };
+  });
+  return rows(
+    { status: items.length ? "OK" : pages[0]?.status ?? "EMPTY", items, message: pages[0]?.message ?? "" },
+    [
+      { key: "name", from: ["name"] },
+      { key: "car", from: ["kncrNm"] },
+      { key: "coverage", from: ["mogClsfNm"] },
+      { key: "contracts", from: ["joinCnt", "insuJoinCnt", "psnCnt"] },
+      { key: "average", from: ["average"] },
+    ],
+  );
+}
+
 export async function runAdviceTool(name: string, args: Record<string, unknown> | undefined, ctx: ToolContext): Promise<Record<string, unknown>> {
   if (name === "search_pharmacy") return places("pharmacy", args, ctx);
   if (name === "search_emergency_room") return places("emergency", args, ctx);
@@ -530,32 +673,8 @@ export async function runAdviceTool(name: string, args: Record<string, unknown> 
     const fetched = await fetchDataGoKr(PUBLIC_ENDPOINTS.businessStatus, { returnType: "JSON" }, { method: "POST", body: { b_no: [number] } });
     return rows(fetched, [{ key: "name", from: ["b_no"] }, { key: "status", from: ["b_stt"] }, { key: "tax", from: ["tax_type"] }]);
   }
-  if (name === "get_non_payment_medical") {
-    const item = textArg(args, "item");
-    const codes = await fetchDataGoKr(PUBLIC_ENDPOINTS.nonpayCode, { pageNo: 1, numOfRows: 20 }, { keyName: "ServiceKey" });
-    const matched = codes.items.filter((row) => JSON.stringify(row).includes(item));
-    const itemCd = String((matched[0] ?? codes.items[0])?.npayCd ?? (matched[0] ?? codes.items[0])?.itemCd ?? "");
-    if (!itemCd) return { ok: false, error: "비급여 코드를 찾지 못했습니다.", rows: [] };
-    const sido = textArg(args, "sido") || ctx.sido || "";
-    const hospitals = await fetchDataGoKr(PUBLIC_ENDPOINTS.nonpayHosp, { pageNo: 1, numOfRows: 8, itemCd, sidoCd: hiraCode(sido) || undefined, searchWrd: item }, { keyName: "ServiceKey" });
-    const sigungu = textArg(args, "sigungu") || ctx.sigungu || "";
-    const items = sigungu ? inArea(hospitals.items, sigungu) : hospitals.items;
-    return rows({ ...hospitals, items: items.length ? items : hospitals.items }, [{ key: "name", from: ["yadmNm", "npayKorNm"] }, { key: "item", from: ["npayKorNm"] }, { key: "price", from: ["curAmt"] }, { key: "area", from: ["sgguCdNm", "sidoCdNm"] }]);
-  }
-  if (name === "get_silson_insurance") {
-    const fetched = await fetchDataGoKr(PUBLIC_ENDPOINTS.indemnity, { pageNo: 1, numOfRows: 5, resultType: "json", age: textArg(args, "age") || undefined });
-    return rows(fetched, [{ key: "name", from: ["prdNm", "ptrn"] }, { key: "company", from: ["cmpyNm"] }, { key: "age", from: ["age"] }, { key: "male", from: ["mlInsRt"] }, { key: "female", from: ["fmlInsRt"] }]);
-  }
-  if (name === "get_auto_insurance") {
-    const kind = textArg(args, "kind");
-    const victim = kind.includes("피해");
-    const loss = kind.includes("손해");
-    const endpoint = victim ? PUBLIC_ENDPOINTS.autoVictim : loss ? PUBLIC_ENDPOINTS.autoLoss : PUBLIC_ENDPOINTS.autoContract;
-    const month = yearMonth(-3);
-    const fetched = await fetchDataGoKr(endpoint, victim
-      ? { pageNo: 1, numOfRows: 5, resultType: "json", likeAtmbAcdnCnlsYm: month }
-      : { pageNo: 1, numOfRows: 5, resultType: "json", likeIsuCmpyOfrYm: month });
-    return rows(fetched, [{ key: "name", from: ["isuItmsNm", "dthInjClsfNm", "mogClsfNm"] }, { key: "count", from: ["insuJoinCnt", "psnCnt"] }, { key: "car", from: ["kncrNm"] }]);
-  }
+  if (name === "get_non_payment_medical") return nonpayMedical(args, ctx);
+  if (name === "get_silson_insurance") return silsonInsurance(args);
+  if (name === "get_auto_insurance") return autoInsurance(args);
   return { ok: false, error: "알 수 없는 도구입니다." };
 }

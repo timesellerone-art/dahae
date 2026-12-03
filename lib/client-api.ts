@@ -27,6 +27,7 @@ export async function requestSolve(input: {
   timeoutMs?: number;
   advice?: boolean;
   location?: AdviceLocation;
+  userProfile?: Record<string, string>;
 }): Promise<SolveResult> {
   const body: SolveRequestBody = {
     text: input.text,
@@ -40,6 +41,7 @@ export async function requestSolve(input: {
     history: input.history,
     advice: input.advice,
     location: input.location,
+    userProfile: input.userProfile,
   };
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const plan = planHeader();

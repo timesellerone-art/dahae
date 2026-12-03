@@ -6,30 +6,53 @@ import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import type { AdviceLocation, ChatTurn } from "@/lib/types";
 
 const SUGGESTIONS = [
-  "지금 문 연 근처 약국·응급실 알려줘",
-  "오늘 장바구니 농수산물·생필품 시세 비교해줘",
-  "주변 공영주차장이랑 전기차 충전소 찾아줘",
-  "내 맞춤 정부 지원금이나 비급여 병원비·보험료 비교해줘",
+  "📍 지금 문 연 근처 약국 알려줘",
+  "🚗 내 주변 공영주차장·충전소 찾아줘",
+  "💰 나에게 맞는 정부 지원금 찾아줘",
+  "🛡️ 실손·자동차보험료 비교해줘",
 ];
 
 type Bubble = {
   role: "user" | "assistant";
   text: string;
   partners?: boolean;
+  quickReplies?: string[];
 };
+
+function RichText({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return (
+    <p className="whitespace-pre-wrap">
+      {parts.map((part, index) =>
+        part.startsWith("**") && part.endsWith("**") ? (
+          <strong key={`${part}-${index}`} className="font-black">{part.slice(2, -2)}</strong>
+        ) : (
+          <span key={`${part}-${index}`}>{part}</span>
+        ),
+      )}
+    </p>
+  );
+}
 
 const PARTNERS_COPY = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
 const PARTNERS_LINE = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g;
 const COUPANG_URL = /https?:\/\/(?:[\w.-]+\.)?(?:coupang\.com|link\.coupang\.com)\b/i;
 
-function adviceReply(result: { displayBody: string; summarySpeech: string; actions: { type: string; payload: string }[] }): Bubble {
+function adviceReply(result: {
+  displayBody: string;
+  summarySpeech: string;
+  actions: { type: string; payload: string }[];
+  quickReplies?: string[];
+}): Bubble {
   const raw = result.displayBody || result.summarySpeech;
   const card = result.actions.some((action) => action.type === "COUPANG_SEARCH" && COUPANG_URL.test(action.payload));
   const text = raw.replace(PARTNERS_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
+  const quickReplies = (result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 5);
   return {
     role: "assistant",
     text: text || "어떤 점을 더 알려주시면 이어서 찾아볼게요.",
     partners: card || COUPANG_URL.test(text),
+    quickReplies,
   };
 }
 
@@ -42,6 +65,7 @@ export function AdviceChat({ visible }: { visible: boolean }) {
   const [messages, setMessages] = useState<Bubble[]>([]);
   const [shot, setShot] = useState<Shot | null>(null);
   const [place, setPlace] = useState<AdviceLocation | null>(null);
+  const [profile, setProfile] = useState<Record<string, string>>({});
   const scroller = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const locating = useRef<Promise<AdviceLocation | null> | null>(null);
@@ -113,7 +137,9 @@ export function AdviceChat({ visible }: { visible: boolean }) {
         timeoutMs: 45000,
         advice: true,
         location,
+        userProfile: profile,
       });
+      if (result.updatedProfile) setProfile((current) => ({ ...current, ...result.updatedProfile }));
       setMessages((current) => [...current, adviceReply(result)]);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
@@ -176,20 +202,39 @@ export function AdviceChat({ visible }: { visible: boolean }) {
                 ))}
               </div>
             ) : (
-              messages.map((message, index) => (
-                <div key={`${message.role}-${index}`} className={message.role === "user" ? "flex justify-end" : "flex justify-start"}>
-                  <div
-                    className={
-                      message.role === "user"
-                        ? "max-w-[85%] rounded-2xl bg-[#1B4332] px-4 py-3 text-[15px] leading-snug font-bold text-white"
-                        : "flex max-w-[92%] flex-col gap-2 rounded-2xl bg-white px-4 py-3 text-[15px] leading-snug font-medium text-[#1F2937]"
-                    }
-                  >
-                    <p className="whitespace-pre-wrap">{message.text}</p>
-                    {message.partners ? <p className="text-[12px] leading-snug font-medium text-[#6B7280]">{PARTNERS_COPY}</p> : null}
+              messages.map((message, index) => {
+                const chips = message.role === "assistant" && index === messages.length - 1 && !busy ? message.quickReplies ?? [] : [];
+                return (
+                  <div key={`${message.role}-${index}`} className={message.role === "user" ? "flex justify-end" : "flex justify-start"}>
+                    <div className={message.role === "user" ? "flex max-w-[85%] flex-col items-end gap-2" : "flex max-w-[92%] flex-col items-start gap-2"}>
+                      <div
+                        className={
+                          message.role === "user"
+                            ? "rounded-2xl bg-[#1B4332] px-4 py-3 text-[15px] leading-snug font-bold text-white"
+                            : "rounded-2xl bg-white px-4 py-3 text-[15px] leading-snug font-medium text-[#1F2937]"
+                        }
+                      >
+                        {message.role === "assistant" ? <RichText text={message.text} /> : <p className="whitespace-pre-wrap">{message.text}</p>}
+                        {message.partners ? <p className="mt-2 text-[12px] leading-snug font-medium text-[#6B7280]">{PARTNERS_COPY}</p> : null}
+                      </div>
+                      {chips.length ? (
+                        <div className="flex flex-wrap gap-2">
+                          {chips.map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => void send(chip)}
+                              className="rounded-full border border-[#1B4332] bg-white px-3 py-2 text-left text-[14px] leading-snug font-bold text-[#1B4332]"
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
             {busy ? <p className="px-1 text-[14px] font-bold text-[#1B4332]">찾아보고 있어요</p> : null}
           </div>
