@@ -14,6 +14,7 @@ import { ResultPanel } from "@/components/result-panel";
 import { RollingHint } from "@/components/rolling-hint";
 import { useServerPlan } from "@/components/use-server-plan";
 import { clearBegPhoto, rememberBegPhoto } from "@/lib/beg-photo";
+import { useDahaeStack } from "@/lib/dahae-history";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { WELCOME_LINE, WELCOME_SPEECH } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
@@ -344,6 +345,24 @@ export function HomeScreen() {
       if (channel === "copy") showShareToast();
     });
   }
+
+  const backLayers: string[] = [];
+  if (result && status !== "listening") backLayers.push("result");
+  if (status === "listening") backLayers.push("listen");
+  if (textOpen && status === "idle" && !result) backLayers.push("text");
+  if (begOpen) backLayers.push("beg");
+  if (cameraMode) backLayers.push("camera");
+  useDahaeStack(backLayers, (id) => {
+    if (id === "camera") closeCamera();
+    else if (id === "beg") setBegOpen(false);
+    else if (id === "text") {
+      setTextOpen(false);
+      setHelper("");
+      decorateRef.current = undefined;
+      hintRef.current = undefined;
+    } else if (id === "listen") stopListening();
+    else if (id === "result") setResult(null);
+  });
 
   const showGreeting = status === "idle" && !result;
 

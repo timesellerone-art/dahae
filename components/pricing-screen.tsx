@@ -1,11 +1,13 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { TabBar } from "@/components/tab-bar";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 import { useServerPlan } from "@/components/use-server-plan";
+import { useDahaeStack } from "@/lib/dahae-history";
 import {
   PLUS_DAILY_LIMIT,
   PLUS_MONTHLY_LIMIT,
@@ -46,7 +48,17 @@ function Perk({ children, light = false }: { children: React.ReactNode; light?: 
 }
 
 export function PricingScreen() {
+  const router = useRouter();
+  const [ownTab, setOwnTab] = useState(false);
   useServerPlan();
+  useEffect(() => {
+    const fromApp = sessionStorage.getItem("dahae-from-home") === "1";
+    sessionStorage.removeItem("dahae-from-home");
+    if (!fromApp && window.history.length <= 1) setOwnTab(true);
+  }, []);
+  useDahaeStack(ownTab ? ["tab"] : [], () => {
+    router.replace("/");
+  });
   const planRaw = useSyncExternalStore(subscribePlan, planSnapshot, emptyPlanSnapshot);
   const plan = JSON.parse(planRaw) as { plan: string; until: string; active: boolean };
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});

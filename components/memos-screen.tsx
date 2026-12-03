@@ -2,9 +2,11 @@
 
 import { Mic, StickyNote } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { ListenStage } from "@/components/listen-stage";
 import { TabBar } from "@/components/tab-bar";
+import { useDahaeStack } from "@/lib/dahae-history";
 import { getDeviceId } from "@/lib/device";
 import { playListenEnd, playListenStart } from "@/lib/cues";
 import {
@@ -34,6 +36,7 @@ function parseMemos(raw: string): Row[] {
 }
 
 export function MemosScreen() {
+  const router = useRouter();
   const rawMemos = useSyncExternalStore(subscribeMemos, memoSnapshot, emptyMemoSnapshot);
   const local = useMemo(() => parseMemos(rawMemos), [rawMemos]);
   const [remote, setRemote] = useState<Row[]>([]);
@@ -44,6 +47,30 @@ export function MemosScreen() {
   const [draft, setDraft] = useState("");
   const recRef = useRef<SpeechRec | null>(null);
   const saved = useRef(false);
+  const [ownTab, setOwnTab] = useState(false);
+
+  useEffect(() => {
+    const fromApp = sessionStorage.getItem("dahae-from-home") === "1";
+    sessionStorage.removeItem("dahae-from-home");
+    if (!fromApp && window.history.length <= 1) setOwnTab(true);
+  }, []);
+
+  const backLayers: string[] = [];
+  if (ownTab) backLayers.push("tab");
+  if (listening) backLayers.push("listen");
+  if (composer && !listening) backLayers.push("write");
+  useDahaeStack(backLayers, (id) => {
+    if (id === "listen") {
+      if (recRef.current) recRef.current.stop();
+      else setListening(false);
+      return;
+    }
+    if (id === "write") {
+      setComposer(false);
+      return;
+    }
+    router.replace("/");
+  });
 
   useEffect(() => {
     let active = true;

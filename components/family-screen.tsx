@@ -2,8 +2,10 @@
 
 import { MessageCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { TabBar } from "@/components/tab-bar";
+import { useDahaeStack } from "@/lib/dahae-history";
 import { getDeviceId } from "@/lib/device";
 import { shareKakaoText } from "@/lib/kakao";
 import { copyText } from "@/lib/local-store";
@@ -20,11 +22,22 @@ const GREEN_BUTTON =
   "flex h-[56px] w-full items-center justify-center gap-2 rounded-[22px] bg-[radial-gradient(circle_at_30%_20%,#3B7A5E_0%,#1B4332_58%,#0D241A_100%)] text-[16px] font-black text-white shadow-[inset_0_2px_6px_rgba(255,255,255,0.45),inset_0_-8px_16px_rgba(0,0,0,0.35),0_16px_28px_-10px_rgba(27,67,50,0.45)] transition-all duration-150 active:scale-[0.96]";
 
 export function FamilyScreen() {
+  const router = useRouter();
   const [link, setLink] = useState<LinkRow | null>(null);
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef(0);
+  const [ownTab, setOwnTab] = useState(false);
+
+  useEffect(() => {
+    const fromApp = sessionStorage.getItem("dahae-from-home") === "1";
+    sessionStorage.removeItem("dahae-from-home");
+    if (!fromApp && window.history.length <= 1) setOwnTab(true);
+  }, []);
+  useDahaeStack(ownTab ? ["tab"] : [], () => {
+    router.replace("/");
+  });
 
   useEffect(() => {
     let active = true;
