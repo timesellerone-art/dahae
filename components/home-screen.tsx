@@ -452,7 +452,34 @@ export function HomeScreen() {
               {helper}
             </p>
           ) : null}
-          {textOpen ? null : (
+          {textOpen ? (
+          <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => startListening()}
+                className={`${PRESS} flex h-full min-h-0 flex-col items-center justify-center gap-1.5 overflow-hidden rounded-[22px] px-2 py-2 text-white bg-[radial-gradient(circle_at_30%_25%,#3B7A5E_0%,#1B4332_55%,#0D241A_100%)]`}
+              >
+                <span className={`${BEAD} h-9 w-9`}>
+                  <Mic size={18} className="text-white" strokeWidth={2.3} aria-hidden />
+                </span>
+                <span className="text-center text-[14px] leading-tight font-black tracking-[-0.04em]">말로 묻기</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openCamera("ask")}
+                className={`${PRESS} ${GLOSS} flex h-full min-h-0 flex-col items-center justify-center gap-1.5 overflow-hidden rounded-[22px] bg-[radial-gradient(circle_at_25%_20%,#475569_0%,#1E293B_60%,#0F172A_100%)] px-2 py-2 text-white`}
+              >
+                <span className={`${BEAD} h-9 w-9`}>
+                  <Camera size={17} className="text-white" strokeWidth={2.3} aria-hidden />
+                </span>
+                <span className="text-center text-[14px] leading-tight font-black tracking-[-0.04em]">
+                  사진 찍어
+                  <br />
+                  묻기
+                </span>
+              </button>
+            </div>
+          ) : (
           <div className="grid h-full min-h-[210px] flex-1 grid-cols-2 gap-3.5">
               <button
                 type="button"
@@ -487,7 +514,7 @@ export function HomeScreen() {
               </button>
             </div>
           )}
-          <div className={`flex shrink-0 flex-col gap-2.5 ${textOpen ? "mt-auto" : ""}`}>
+          <div className="flex shrink-0 flex-col gap-2.5">
             <button
               type="button"
               onClick={() => setBegOpen(true)}
