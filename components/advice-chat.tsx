@@ -318,7 +318,7 @@ export function AdviceChat() {
         >
           <header className="flex h-[48px] shrink-0 items-center justify-between px-4">
             <div className="flex min-w-0 items-baseline gap-2">
-              <h2 id="advice-title" className="shrink-0 text-[16px] font-semibold tracking-[-0.03em] text-[#F3F4F6]">
+              <h2 id="advice-title" className="shrink-0 text-[16px] font-semibold tracking-tight text-white">
                 다해줘
               </h2>
               {editingPlace ? (
@@ -335,7 +335,7 @@ export function AdviceChat() {
                   }}
                   aria-label="지역 변경"
                   placeholder="지역"
-                  className="w-28 bg-transparent text-[12px] text-[#9CA3AF] outline-none placeholder:text-[#9CA3AF]"
+                  className="w-28 bg-transparent text-[13px] font-medium text-[#2DD4BF] outline-none placeholder:text-[#2DD4BF]/70"
                 />
               ) : (
                 <button
@@ -344,18 +344,27 @@ export function AdviceChat() {
                     setRegionDraft(place?.label ?? "");
                     setEditingPlace(true);
                   }}
-                  className="truncate text-[12px] font-medium text-[#9CA3AF]"
+                  className="truncate text-[13px] font-medium text-[#2DD4BF]"
                 >
                   {place?.label || "지역 설정"}
                 </button>
               )}
             </div>
             <div className="flex shrink-0 items-center">
-              <button type="button" onClick={() => setPlanOpen(true)} className="text-[12px] font-medium text-[#9CA3AF]">
+              <button
+                type="button"
+                onClick={() => setPlanOpen(true)}
+                className="rounded-full border border-white/15 bg-white/[0.07] px-2.5 py-1 text-xs font-medium text-white/90"
+              >
                 {remain}
               </button>
-              <button type="button" aria-label="대화 초기화" onClick={resetChat} className="ml-3 text-[#F3F4F6]">
-                <Plus aria-hidden size={18} strokeWidth={1.5} />
+              <button
+                type="button"
+                aria-label="대화 초기화"
+                onClick={resetChat}
+                className="ml-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white"
+              >
+                <Plus aria-hidden size={16} strokeWidth={2} />
               </button>
             </div>
           </header>
@@ -372,7 +381,7 @@ export function AdviceChat() {
                 <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${busy ? "dahae-orb-fast" : ""}`} />
                 <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${busy ? "dahae-orb-fast" : ""}`} />
                 {draft ? null : (
-                  <p className="pointer-events-none absolute inset-x-8 top-[22%] z-10 whitespace-pre-line break-keep text-center text-[15px] leading-snug text-white/55">
+                  <p className="pointer-events-none absolute inset-x-2 top-[20%] z-10 text-center text-[16px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)]">
                     {ORB_HINT}
                   </p>
                 )}
@@ -380,12 +389,12 @@ export function AdviceChat() {
                   ref={draftRef}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
-                  rows={3}
+                  rows={2}
                   aria-label="무엇이든 물어보거나 보여주세요"
                   placeholder=""
-                  className="absolute inset-x-8 top-[22%] z-10 h-[88px] resize-none bg-transparent text-center text-[15px] leading-snug whitespace-pre-line break-keep text-white/70 outline-none"
+                  className="absolute inset-x-2 top-[20%] z-10 h-[72px] resize-none bg-transparent text-center text-[16px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)] outline-none"
                 />
-                <div className="absolute inset-x-0 bottom-8 z-10 flex items-center justify-center gap-8">
+                <div className="absolute inset-x-0 bottom-7 z-10 flex items-center justify-center gap-5">
                   <input
                     ref={fileRef}
                     type="file"
@@ -396,14 +405,14 @@ export function AdviceChat() {
                       event.target.value = "";
                     }}
                   />
-                  <button type="button" aria-label="카메라 사진" onClick={() => fileRef.current?.click()} className="text-[#F3F4F6]">
-                    <Camera aria-hidden size={22} strokeWidth={1.5} />
+                  <button type="button" aria-label="카메라 사진" onClick={() => fileRef.current?.click()} className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-[#07090E]/55 text-white backdrop-blur-md">
+                    <Camera aria-hidden size={20} strokeWidth={2} />
                   </button>
-                  <button type="button" aria-label="음성으로 묻기" onClick={listen} className="text-[#F3F4F6]">
-                    <Mic aria-hidden size={22} strokeWidth={1.5} />
+                  <button type="button" aria-label="음성으로 묻기" onClick={listen} className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-[#07090E]/55 text-white backdrop-blur-md">
+                    <Mic aria-hidden size={20} strokeWidth={2} />
                   </button>
-                  <button type="submit" aria-label="보내기" disabled={busy || (!draft.trim() && !shot)} className="text-[#F3F4F6] disabled:opacity-35">
-                    <ArrowUp aria-hidden size={22} strokeWidth={1.5} />
+                  <button type="submit" aria-label="보내기" disabled={busy || (!draft.trim() && !shot)} className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-[#07090E]/55 text-white backdrop-blur-md disabled:opacity-100">
+                    <ArrowUp aria-hidden size={20} strokeWidth={2} />
                   </button>
                 </div>
               </form>
