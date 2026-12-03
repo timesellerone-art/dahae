@@ -3,10 +3,13 @@
 import { ArrowUp, Camera, Mic, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
+import { useDahaeStack } from "@/lib/dahae-history";
+import { readPendingShare, sharedText } from "@/lib/share-client";
+import { getDeviceId } from "@/lib/device";
 import { PLUS_MONTHLY_LIMIT, PLUS_ORDER_NAME, PLUS_PRICE, TOGETHER_MONTHLY_LIMIT, TOGETHER_ORDER_NAME, TOGETHER_PRICE, UNLIMITED_ORDER_NAME, UNLIMITED_PRICE } from "@/lib/constants";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { placeLabel, spokenArea } from "@/lib/geo";
-import { shareKakaoFeed } from "@/lib/kakao";
+import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyRemainSnapshot, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
 import { canListen, createRecognition, speechErrorMessage, type SpeechRec } from "@/lib/speech";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
@@ -77,9 +80,8 @@ function shopFor(spoken: string, image: Shot | null, reply: Bubble): Shop | unde
   };
 }
 
-export function AdviceChat({ visible }: { visible: boolean }) {
+export function AdviceChat() {
   const remain = useSyncExternalStore(subscribeRemain, remainSnapshot, emptyRemainSnapshot);
-  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Bubble[]>([]);
@@ -92,6 +94,8 @@ export function AdviceChat({ visible }: { visible: boolean }) {
   const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
     payRef.current = pay;
   }, []);
+  const [exitHint, setExitHint] = useState("");
+  const [notice, setNotice] = useState("");
   const [editingPlace, setEditingPlace] = useState(false);
   const [regionDraft, setRegionDraft] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -100,7 +104,14 @@ export function AdviceChat({ visible }: { visible: boolean }) {
   const locating = useRef<Promise<AdviceLocation | null> | null>(null);
   const manual = useRef(false);
   const placeRef = useRef<AdviceLocation | null>(null);
+  const exitTimer = useRef(0);
+  const sendRef = useRef<(raw: string, imageOverride?: Shot | null) => Promise<void>>(async () => {});
   placeRef.current = place;
+  useDahaeStack([], () => {}, () => {
+    setExitHint("뒤로 가기를 한 번 더 누르면 종료됩니다");
+    window.clearTimeout(exitTimer.current);
+    exitTimer.current = window.setTimeout(() => setExitHint(""), 2500);
+  });
 
   function locate(): Promise<AdviceLocation | null> {
     if (manual.current && placeRef.current) return Promise.resolve(placeRef.current);
@@ -125,21 +136,39 @@ export function AdviceChat({ visible }: { visible: boolean }) {
   }
 
   useEffect(() => {
-    if (!open) return;
+    void locate();
     void refreshAccount();
-    window.history.pushState({ ...(window.history.state ?? {}), dahaeAdvice: true, dahaeGuard: true }, "");
-    const onPop = () => setOpen(false);
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, [open]);
-
-  useEffect(() => {
-    return () => recRef.current?.abort();
+    void loadKakao().catch(() => {});
+    const boot = window.setTimeout(() => {
+      void (async () => {
+        const shared = await readPendingShare();
+        if (!shared) return;
+        const text = sharedText(shared);
+        if (!text && !shared.imageBase64) return;
+        const image = shared.imageBase64
+          ? { base64: shared.imageBase64, mimeType: shared.imageMimeType || "image/jpeg" }
+          : null;
+        await sendRef.current(text || "공유된 사진을 쉽게 풀어 줘", image);
+      })();
+      void (async () => {
+        const response = await fetch(`/api/alerts?deviceId=${encodeURIComponent(getDeviceId())}`);
+        if (!response.ok) return;
+        const data = (await response.json()) as { alerts?: { title?: string; body?: string }[] };
+        const first = data.alerts?.[0];
+        if (!first) return;
+        setNotice([first.title, first.body].filter(Boolean).join(" "));
+      })();
+    }, 0);
+    return () => {
+      window.clearTimeout(boot);
+      recRef.current?.abort();
+      window.clearTimeout(exitTimer.current);
+    };
   }, []);
 
   useEffect(() => {
-    if (open && remain === "광고 보고 무제한") setPlanOpen(true);
-  }, [open, remain]);
+    if (remain === "광고 보고 무제한") setPlanOpen(true);
+  }, [remain]);
 
   function onFile(file: File | undefined) {
     if (!file) return;
@@ -236,9 +265,9 @@ export function AdviceChat({ visible }: { visible: boolean }) {
     }
   }
 
-  async function send(raw: string) {
+  async function send(raw: string, imageOverride?: Shot | null) {
     const spoken = raw.trim();
-    const image = shot;
+    const image = imageOverride === undefined ? shot : imageOverride;
     if ((!spoken && !image) || busy) return;
     recRef.current?.stop();
     const history: ChatTurn[] = messages.slice(-6).map((message) => ({ role: message.role, text: message.text }));
@@ -275,31 +304,16 @@ export function AdviceChat({ visible }: { visible: boolean }) {
     }
   }
 
+  sendRef.current = send;
+
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
   const chips = latest && !busy ? (latest.quickReplies ?? []).slice(0, 3) : [];
 
   return (
     <>
-      {visible && !open ? (
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(true);
-            void locate();
-          }}
-          aria-label="AI 생활 상담"
-          className="fixed z-40 flex h-16 w-16 items-center justify-center whitespace-nowrap rounded-full bg-[#1B4332] text-[14px] font-black text-white shadow-[0_12px_28px_-12px_rgba(27,67,50,0.8)]"
-          style={{ right: 16, bottom: "calc(62px + env(safe-area-inset-bottom) + 12px)" }}
-        >
-          💬 AI
-        </button>
-      ) : null}
-      {open ? (
-        <section
+        <main
           className="fixed inset-0 z-[80] flex flex-col bg-[#07090E] pt-[env(safe-area-inset-top)] text-[#F3F4F6]"
-          style={{ colorScheme: "dark" }}
-          role="dialog"
-          aria-modal="true"
+          style={{ colorScheme: "dark", height: "var(--dahae-h, 100lvh)" }}
           aria-labelledby="advice-title"
         >
           <header className="flex h-[48px] shrink-0 items-center justify-between px-4">
@@ -345,6 +359,7 @@ export function AdviceChat({ visible }: { visible: boolean }) {
               </button>
             </div>
           </header>
+          {notice ? <p className="px-4 pb-1 text-[12px] leading-snug text-[#9CA3AF]">{notice}</p> : null}
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="flex min-h-full flex-col items-center justify-center px-6 py-8">
               <form
@@ -495,8 +510,8 @@ export function AdviceChat({ visible }: { visible: boolean }) {
               </div>
             </div>
           ) : null}
-        </section>
-      ) : null}
+          {exitHint ? <p className="pb-[max(12px,env(safe-area-inset-bottom))] text-center text-[12px] text-[#9CA3AF]">{exitHint}</p> : null}
+        </main>
     </>
   );
 }
