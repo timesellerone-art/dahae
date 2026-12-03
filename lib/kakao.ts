@@ -1,7 +1,9 @@
+import { coupangPartnersUrl } from "@/lib/coupang";
 import { copyText } from "@/lib/local-store";
 
 export type KakaoShare = {
   sendDefault: (options: Record<string, unknown>) => void;
+  sendScrap?: (options: { requestUrl: string }) => void;
 };
 
 type KakaoNamespace = {
@@ -110,11 +112,46 @@ async function sendKakaoText(text: string, linkUrl: string, title: string): Prom
   return "copy";
 }
 
-export async function shareKakaoFeed(input: { itemName: string; title?: string; type: string; message: string }): Promise<"kakao" | "share" | "copy"> {
-  const named = shortProductName(input.itemName, input.title);
-  const cleanItem = input.type === "food" && !named.includes("기프티콘") ? `${named} 기프티콘` : named;
-  const targetUrl = "https://dahae-omega.vercel.app/gift/" + encodeURIComponent(cleanItem);
-  const ogImageUrl = "https://dahae-omega.vercel.app/api/og/gift?item=" + encodeURIComponent(cleanItem);
+async function resolveCoupangShareUrl(item: string): Promise<string> {
+  try {
+    const response = await fetch(`/api/coupang-product?item=${encodeURIComponent(item)}`, { cache: "no-store" });
+    const data = (await response.json()) as { url?: string };
+    if (response.ok && data.url) return data.url;
+  } catch {
+    // 상품 상세를 못 가져오면 검색 제휴 링크로 이어간다.
+  }
+  return coupangPartnersUrl(item);
+}
+
+async function shareProductUrl(productUrl: string, item: string): Promise<"kakao" | "share" | "copy"> {
+  const title = `${item} 사주세요!`;
+  const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
+  if (kakaoKey && typeof window !== "undefined") {
+    try {
+      if (!window.Kakao) await loadKakao(kakaoKey);
+      if (window.Kakao && !window.Kakao.isInitialized()) window.Kakao.init(kakaoKey);
+      if (!window.Kakao?.Share?.sendScrap) throw new Error("카카오 공유를 열 수 없어요.");
+      window.Kakao.Share.sendScrap({ requestUrl: productUrl });
+      return "kakao";
+    } catch {
+      // SDK가 없거나 키가 없거나 팝업이 막히면 링크가 포함된 공유로 이어간다.
+    }
+  }
+  if (typeof navigator !== "undefined" && navigator.share) {
+    try {
+      await navigator.share({ title, text: title, url: productUrl });
+      return "share";
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return "share";
+    }
+  }
+  await copyText(`${title}\n${productUrl}`);
+  return "copy";
+}
+
+async function sharePassCard(item: string): Promise<"kakao" | "share" | "copy"> {
+  const targetUrl = "https://dahae-omega.vercel.app/gift/" + encodeURIComponent(item);
+  const ogImageUrl = "https://dahae-omega.vercel.app/api/og/gift?item=" + encodeURIComponent(item);
   const link = { mobileWebUrl: targetUrl, webUrl: targetUrl };
   const description = "눌러서 쿠팡 최저가로 바로 확인하고 선물해 주세요.";
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
@@ -126,7 +163,7 @@ export async function shareKakaoFeed(input: { itemName: string; title?: string; 
       window.Kakao.Share.sendDefault({
         objectType: "feed",
         content: {
-          title: `${cleanItem} 사주세요!`,
+          title: `${item} 사주세요!`,
           description,
           imageUrl: ogImageUrl,
           link,
@@ -138,10 +175,9 @@ export async function shareKakaoFeed(input: { itemName: string; title?: string; 
       // SDK가 없거나 키가 없거나 팝업이 막히면 링크가 포함된 공유로 이어간다.
     }
   }
-  const shareData = { title: `${cleanItem} 사주세요!`, text: description, url: targetUrl };
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
-      await navigator.share(shareData);
+      await navigator.share({ title: `${item} 사주세요!`, text: description, url: targetUrl });
       return "share";
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return "share";
@@ -149,6 +185,13 @@ export async function shareKakaoFeed(input: { itemName: string; title?: string; 
   }
   await copyText(`${description}\n${targetUrl}`);
   return "copy";
+}
+
+export async function shareKakaoFeed(input: { itemName: string; title?: string; type: string; message: string }): Promise<"kakao" | "share" | "copy"> {
+  const named = shortProductName(input.itemName, input.title);
+  if (input.type === "pass") return sharePassCard(named);
+  const productUrl = await resolveCoupangShareUrl(named);
+  return shareProductUrl(productUrl, named);
 }
 
 export async function shareKakaoText(text: string, linkUrl?: string): Promise<"kakao" | "share" | "copy"> {

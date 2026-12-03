@@ -84,10 +84,42 @@ export function applyExactProductKeyword(result: SolveResult, hasImage: boolean)
   return { ...result, displayTitle, displayBody, actions };
 }
 
-export function coupangPartnersUrl(keyword: string): string {
+export function coupangPartnerParams(pageKey?: string): URLSearchParams {
   const tag = process.env.COUPANG_PARTNER_TAG || process.env.NEXT_PUBLIC_COUPANG_PARTNER_TAG || "";
-  const pageKey = specificProductName(keyword) || cleanProductName(keyword) || keyword.trim().slice(0, 80) || "추천 상품";
-  const params = new URLSearchParams({ subid: "dahaeapp", pageKey });
+  const params = new URLSearchParams({ subid: "dahaeapp" });
+  if (pageKey) params.set("pageKey", pageKey);
   if (tag) params.set("lptag", tag);
-  return `https://link.coupang.com/re/AFFSRP?${params.toString()}`;
+  return params;
+}
+
+export function coupangPartnersUrl(keyword: string): string {
+  const pageKey = specificProductName(keyword) || cleanProductName(keyword) || keyword.trim().slice(0, 80) || "추천 상품";
+  return `https://link.coupang.com/re/AFFSRP?${coupangPartnerParams(pageKey).toString()}`;
+}
+
+const PRODUCT_HREF = /(?:https?:\/\/(?:www\.)?coupang\.com)?\/vp\/products\/(\d+)(\?[^"'\\\s<>]*)?/g;
+
+export function firstCoupangProductUrl(html: string): string | null {
+  const text = html.replace(/\\u0026/g, "&").replace(/\\u002F/g, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&");
+  const hits: { url: string; rank: string | null }[] = [];
+  for (const match of text.matchAll(PRODUCT_HREF)) {
+    const params = new URLSearchParams((match[2] ?? "").replace(/^\?/, ""));
+    const keep = new URLSearchParams();
+    const itemId = params.get("itemId");
+    const vendorItemId = params.get("vendorItemId");
+    if (itemId) keep.set("itemId", itemId);
+    if (vendorItemId) keep.set("vendorItemId", vendorItemId);
+    const query = keep.size ? `?${keep.toString()}` : "";
+    hits.push({ url: `https://www.coupang.com/vp/products/${match[1]}${query}`, rank: params.get("rank") });
+  }
+  const picked = hits.find((hit) => hit.rank === "1") ?? hits[0];
+  return picked?.url ?? null;
+}
+
+export function coupangProductAffiliateUrl(productUrl: string): string {
+  const url = new URL(productUrl);
+  coupangPartnerParams().forEach((value, key) => {
+    url.searchParams.set(key, value);
+  });
+  return url.toString();
 }
