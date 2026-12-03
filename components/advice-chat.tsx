@@ -384,7 +384,8 @@ export function AdviceChat() {
 
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
   const chips = latest && !busy ? (latest.quickReplies ?? []).slice(0, 3) : [];
-  const guide = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : draft ? "" : ORB_HINT);
+  const statusText = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : busy ? "답변을 준비하고 있어요..." : "");
+  const guide = statusText || (draft ? "" : ORB_HINT);
   const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
   const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
   const freeLeft = remain === "광고 보고 무제한" ? 0 : Number(remain.match(/무광고\s*(\d+)/)?.[1] ?? FREE_DAILY_LIMIT);
@@ -457,9 +458,15 @@ export function AdviceChat() {
               >
                 <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
                 <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
-                <div className="pointer-events-none absolute inset-x-3 top-[16%] z-10 flex flex-col items-center">
+                <div className="pointer-events-none absolute inset-x-0 top-0 bottom-16 z-10 flex items-center justify-center pb-12">
                   {guide ? (
-                    <p className="mt-2 text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)]">
+                    <p
+                      className={
+                        statusText
+                          ? "px-6 text-center text-xl leading-snug font-semibold tracking-tight break-keep whitespace-pre-line text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.85)] sm:text-2xl"
+                          : "px-6 text-center text-lg leading-relaxed font-medium tracking-tight break-keep whitespace-pre-line text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.85)] sm:text-xl"
+                      }
+                    >
                       {guide}
                     </p>
                   ) : null}
