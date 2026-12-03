@@ -12,7 +12,7 @@ export function cleanGiftItem(raw: string): string {
 
 export function isPreviewCrawler(userAgent: string): boolean {
   const ua = userAgent.toLowerCase();
-  return ua.includes("kakaotalk-scrap") || ua.includes("facebookexternalhit") || ua.includes("twitterbot") || ua.includes("scrap") || ua.includes("bot");
+  return ua.includes("kakaotalk-scrap") || ua.includes("facebookexternalhit") || ua.includes("twitterbot");
 }
 
 export function giftMetadata(cleanItem: string) {

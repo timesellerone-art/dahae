@@ -31,7 +31,9 @@ export default async function GiftPage({
   const type = first(query.type).slice(0, 40);
   if (item && type !== "voucher") {
     const userAgent = (await headers()).get("user-agent") ?? "";
-    if (!isPreviewCrawler(userAgent)) return <GiftJump url={coupangUrl(item)} />;
+    if (!isPreviewCrawler(userAgent)) {
+      return <GiftJump url={coupangUrl(item)} inKakao={/KAKAOTALK/i.test(userAgent)} />;
+    }
     return (
       <main className="px-4 py-8">
         <h1 className="text-[1.8rem] font-black">{item} 사주세요!</h1>

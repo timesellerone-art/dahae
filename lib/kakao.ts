@@ -151,9 +151,11 @@ async function shareGiftFeed(cleanItem: string, imageUrl: string): Promise<"kaka
           title: `${cleanItem} 사주세요!`,
           description,
           imageUrl,
+          imageWidth: 800,
+          imageHeight: 420,
           link,
         },
-        buttons: [{ title: "쿠팡에서 바로 사주기", link: { mobileWebUrl: giftUrl, webUrl: giftUrl } }],
+        buttons: [{ title: "쿠팡에서 바로 사주기", link }],
       });
       return "kakao";
     } catch {
