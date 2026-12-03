@@ -1,3 +1,4 @@
+import { lightweightGiftJpeg } from "@/lib/image";
 import { copyText } from "@/lib/local-store";
 
 export type KakaoShare = {
@@ -111,11 +112,20 @@ async function sendKakaoText(text: string, linkUrl: string, title: string): Prom
 }
 
 async function uploadGiftPhoto(photo: { base64: string; mimeType: string }): Promise<string | null> {
+  let imageBase64 = photo.base64;
+  let mimeType = photo.mimeType || "image/jpeg";
+  try {
+    const light = await lightweightGiftJpeg(photo.base64, mimeType);
+    imageBase64 = light.base64;
+    mimeType = light.mimeType;
+  } catch {
+    // 줄이지 못하면 원본을 그대로 올린다.
+  }
   try {
     const response = await fetch("/api/gift-photo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageBase64: photo.base64, mimeType: photo.mimeType }),
+      body: JSON.stringify({ imageBase64, mimeType }),
     });
     const data = (await response.json()) as { url?: string };
     if (response.ok && data.url) return data.url;
@@ -184,11 +194,3 @@ export async function shareKakaoText(text: string, linkUrl?: string): Promise<"k
   return sendKakaoText(body.slice(0, 200), url, "다해줘");
 }
 
-export async function shareGiftCard(): Promise<"share" | "copy"> {
-  const channel = await shareKakaoFeed({
-    itemName: "다해줘 이용권",
-    type: "pass",
-    message: "가족·친구에게 다해줘 이용권을 부탁해요.",
-  });
-  return channel === "copy" ? "copy" : "share";
-}

@@ -17,7 +17,7 @@ import { clearBegPhoto, rememberBegPhoto } from "@/lib/beg-photo";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { WELCOME_LINE, WELCOME_SPEECH } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
-import { loadKakao, shareGiftCard, shareKakaoFeed } from "@/lib/kakao";
+import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 import { isAdFreeExempt } from "@/lib/ad-free";
 import { adFreeLeft, noteAdFreeSpend, refreshAccount, restoreAdFreeSpend } from "@/lib/remain";
@@ -336,7 +336,11 @@ export function HomeScreen() {
   function begPass() {
     setBegOpen(false);
     setQuotaOpen(false);
-    void shareGiftCard().then((channel) => {
+    void shareKakaoFeed({
+      itemName: "다해줘 이용권",
+      type: "pass",
+      message: "가족·친구에게 다해줘 이용권을 부탁해요.",
+    }).then((channel) => {
       if (channel === "copy") showShareToast();
     });
   }

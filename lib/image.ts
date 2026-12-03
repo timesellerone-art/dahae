@@ -27,6 +27,22 @@ async function canvasJpeg(draw: (context: CanvasRenderingContext2D, width: numbe
   return { base64: await blobToBase64(blob), mimeType: "image/jpeg" as const };
 }
 
+export async function lightweightGiftJpeg(base64: string, mimeType: string): Promise<{ base64: string; mimeType: "image/jpeg" }> {
+  const img = new Image();
+  const source = `data:${mimeType || "image/jpeg"};base64,${base64}`;
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error("image"));
+    img.src = source;
+  });
+  const scale = Math.min(1, 800 / Math.max(1, img.naturalWidth));
+  const width = Math.max(1, Math.round(img.naturalWidth * scale));
+  const height = Math.max(1, Math.round(img.naturalHeight * scale));
+  return canvasJpeg((context) => {
+    context.drawImage(img, 0, 0, width, height);
+  }, width, height, 0.72);
+}
+
 function jpegBytes(base64: string): number {
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
   return Math.floor((base64.length * 3) / 4) - padding;

@@ -1,5 +1,3 @@
-import { coupangPartnersUrl } from "@/lib/coupang";
-
 export const GIFT_ORIGIN = "https://dahae-omega.vercel.app";
 
 export function cleanGiftItem(raw: string): string {
@@ -17,10 +15,6 @@ export function isPreviewCrawler(userAgent: string): boolean {
   return ua.includes("kakaotalk-scrap") || ua.includes("facebookexternalhit") || ua.includes("twitterbot") || ua.includes("scrap") || ua.includes("bot");
 }
 
-export function giftCoupangUrl(cleanItem: string): string {
-  return coupangPartnersUrl(cleanItem || "선물");
-}
-
 export function giftMetadata(cleanItem: string) {
   const name = cleanItem || "선물";
   const title = `${name} 사주세요!`;
@@ -28,7 +22,7 @@ export function giftMetadata(cleanItem: string) {
     title,
     openGraph: {
       title,
-      images: [`${GIFT_ORIGIN}/api/og/gift?item=${encodeURIComponent(name)}`],
+      images: [`${GIFT_ORIGIN}/api/gift-image?item=${encodeURIComponent(name)}`],
     },
   };
 }

@@ -97,29 +97,3 @@ export function coupangPartnersUrl(keyword: string): string {
   return `https://link.coupang.com/re/AFFSRP?${coupangPartnerParams(pageKey).toString()}`;
 }
 
-const PRODUCT_HREF = /(?:https?:\/\/(?:www\.)?coupang\.com)?\/vp\/products\/(\d+)(\?[^"'\\\s<>]*)?/g;
-
-export function firstCoupangProductUrl(html: string): string | null {
-  const text = html.replace(/\\u0026/g, "&").replace(/\\u002F/g, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&");
-  const hits: { url: string; rank: string | null }[] = [];
-  for (const match of text.matchAll(PRODUCT_HREF)) {
-    const params = new URLSearchParams((match[2] ?? "").replace(/^\?/, ""));
-    const keep = new URLSearchParams();
-    const itemId = params.get("itemId");
-    const vendorItemId = params.get("vendorItemId");
-    if (itemId) keep.set("itemId", itemId);
-    if (vendorItemId) keep.set("vendorItemId", vendorItemId);
-    const query = keep.size ? `?${keep.toString()}` : "";
-    hits.push({ url: `https://www.coupang.com/vp/products/${match[1]}${query}`, rank: params.get("rank") });
-  }
-  const picked = hits.find((hit) => hit.rank === "1") ?? hits[0];
-  return picked?.url ?? null;
-}
-
-export function coupangProductAffiliateUrl(productUrl: string): string {
-  const url = new URL(productUrl);
-  coupangPartnerParams().forEach((value, key) => {
-    url.searchParams.set(key, value);
-  });
-  return url.toString();
-}
