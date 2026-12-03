@@ -10,7 +10,7 @@
   --warning: #92400e;
   --background: var(--paper);
   --foreground: var(--charcoal);
-  --font-sans: "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
 
 @theme inline {

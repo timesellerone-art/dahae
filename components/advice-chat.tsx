@@ -372,11 +372,11 @@ export function AdviceChat() {
           aria-labelledby="advice-title"
         >
           <header className="flex h-[48px] shrink-0 items-center justify-between px-4">
-            <div className="flex shrink-0 items-center gap-2">
-              <span
-                aria-hidden
-                className="h-5 w-5 shrink-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,rgba(255,255,255,0)_28%),radial-gradient(circle_at_50%_54%,#99f6e4_0%,#2dd4bf_36%,#10b981_72%,transparent_82%)] shadow-[0_0_10px_2px_rgba(45,212,191,0.55)]"
-              />
+            <div className="flex shrink-0 items-center">
+              <span className="inline-block bg-gradient-to-r from-white via-white/90 to-[#7CE0C3] bg-clip-text text-[15px] font-medium tracking-[0.28em] text-transparent">
+                ORBA
+              </span>
+              <span aria-hidden className="mx-2.5 h-2.5 w-[1px] bg-white/15" />
               {editingPlace ? (
                 <input
                   autoFocus
@@ -391,7 +391,7 @@ export function AdviceChat() {
                   }}
                   aria-label="지역 변경"
                   placeholder="지역"
-                  className={`w-28 text-[13px] font-medium text-[#2DD4BF] placeholder:text-[#2DD4BF]/70 ${flat}`}
+                  className={`w-24 text-[11px] font-light tracking-wide text-white/45 placeholder:text-white/30 ${flat}`}
                 />
               ) : (
                 <button
@@ -400,7 +400,7 @@ export function AdviceChat() {
                     setRegionDraft(place?.label ?? "");
                     setEditingPlace(true);
                   }}
-                  className={`whitespace-nowrap text-[13px] font-medium text-[#2DD4BF] ${flat}`}
+                  className={`whitespace-nowrap text-[11px] font-light tracking-wide text-white/45 transition-colors hover:text-white/75 ${flat}`}
                 >
                   {place?.label || "지역 설정"}
                 </button>
@@ -410,7 +410,7 @@ export function AdviceChat() {
               <button
                 type="button"
                 onClick={() => setPlanOpen(true)}
-                className={`rounded-full border border-white/15 bg-white/[0.07] px-2.5 py-1 text-xs font-medium text-white/90 outline-none focus:outline-none focus-visible:outline-none ring-0 focus:ring-0 shadow-none`}
+                className={`text-[11px] font-normal tracking-wide text-[#8CE6CB]/80 transition-colors hover:text-[#8CE6CB] ${flat}`}
               >
                 {remain}
               </button>
@@ -418,9 +418,9 @@ export function AdviceChat() {
                 type="button"
                 aria-label="대화 초기화"
                 onClick={resetChat}
-                className="ml-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white outline-none shadow-none ring-0 focus:outline-none focus-visible:outline-none focus:ring-0"
+                className={`ml-3 text-white/45 transition-colors hover:text-white ${flat}`}
               >
-                <Plus aria-hidden size={16} strokeWidth={2} />
+                <Plus aria-hidden className="h-4 w-4" strokeWidth={1.5} />
               </button>
             </div>
           </header>
