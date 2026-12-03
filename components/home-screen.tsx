@@ -394,7 +394,7 @@ export function HomeScreen() {
       }
     >
       {cameraMode ? <InAppCameraModal onClose={closeCamera} onCapture={onCaptured} /> : null}
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-0 min-h-0 flex-1 basis-0 flex-col">
       {notices[0] ? (
         <div role="alert" className="mx-5 mt-2 rounded-2xl bg-[#fff1f2] px-4 py-3 font-bold text-[var(--danger)]">
           <p>{notices[0].title}</p>
@@ -431,7 +431,7 @@ export function HomeScreen() {
           <ListenStage text={liveText} placeholder={listenCue} onStop={stopListening} />
         </div>
       ) : (
-        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-[20px] pt-1 pb-1">
+        <main className="grid min-h-0 flex-1 basis-0 grid-rows-[minmax(210px,1fr)_auto] gap-3 overflow-y-auto px-[20px] pt-1 pb-1">
           {error ? (
             <div role="alert" className="mb-2 rounded-2xl bg-[#fff1f2] px-4 py-3 font-bold text-[var(--danger)]">
               <p>{error}</p>
@@ -447,7 +447,7 @@ export function HomeScreen() {
               {helper}
             </p>
           ) : null}
-          <div className="grid min-h-[210px] flex-1 grid-cols-2 gap-3.5">
+          <div className="grid h-full min-h-[210px] grid-cols-2 gap-3.5">
               <button
                 type="button"
                 onClick={() => startListening()}
