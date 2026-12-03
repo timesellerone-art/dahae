@@ -23,6 +23,13 @@ export const PUBLIC_ENDPOINTS = {
   pharmacy: "https://apis.data.go.kr/B552657/ErmctInsttInfoInqireService/getParmacyLcinfoInqire",
   businessStatus: "https://api.odcloud.kr/api/nts-businessman/v1/status",
   businessValidate: "https://api.odcloud.kr/api/nts-businessman/v1/validate",
+  nonpayCode: "https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemCodeList",
+  nonpayHosp: "https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospList",
+  nonpayHospDtl: "https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList",
+  indemnity: "https://apis.data.go.kr/1160100/service/GetMedicalReimbursementInsuranceInfoService/getInsuranceInfo",
+  autoContract: "https://apis.data.go.kr/1160100/service/GetFPAtmbInsujoinInfoService/getContractInfo",
+  autoLoss: "https://apis.data.go.kr/1160100/service/GetFPAtmbInsujoinInfoService/getLosCircumstance",
+  autoVictim: "https://apis.data.go.kr/1160100/service/GetFPAtmbInsujoinInfoService/getVictimInfo",
 } as const;
 
 const OK_CODES = new Set(["0", "00", "000", "0000", "OK", "INFO-00", "NORMAL SERVICE", "NORMAL_SERVICE"]);

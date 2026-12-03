@@ -77,6 +77,11 @@ export interface SolveResult {
   items?: PublicItem[];
 }
 
+export interface ChatTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
 export interface SolveRequestBody {
   text?: string;
   imageBase64?: string;
@@ -87,4 +92,5 @@ export interface SolveRequestBody {
   deviceId?: string;
   photoTitle?: string;
   photoItemName?: string;
+  history?: ChatTurn[];
 }

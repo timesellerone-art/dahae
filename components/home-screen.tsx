@@ -2,6 +2,7 @@
 
 import { Camera, ChevronRight, Gift, Mic, Search, Ticket, Utensils, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AdviceChat } from "@/components/advice-chat";
 import { AppShell } from "@/components/app-shell";
 import { TabBar } from "@/components/tab-bar";
 import { AdBanner as AdBannerSlot } from "@/components/ad-banner";
@@ -595,6 +596,7 @@ export function HomeScreen() {
           <AdBannerSlot />
         </div>
       )}
+      <AdviceChat visible={status === "idle" && !result && !cameraMode && !textOpen} />
       <TabBar />
       {begOpen ? (
         <div

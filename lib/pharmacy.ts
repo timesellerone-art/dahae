@@ -35,14 +35,21 @@ const WEEKDAY_INDEX: Record<string, number> = {
   Sun: 7,
 };
 
-export function classifyPlaceQuery(text: string): PlaceKind | null {
+export function classifyPlaceQueries(text: string): PlaceKind[] {
   const normalized = text.replace(/\s+/g, " ").trim();
-  if (!normalized) return null;
-  if (/응급실|응급\s*의료/.test(normalized)) return "emergency";
+  if (!normalized) return [];
+  const kinds: PlaceKind[] = [];
+  if (/응급실|응급\s*의료/.test(normalized)) kinds.push("emergency");
   const placeCue = /찾아|찾을|찾자|근처|주변|어디|가까운|지금|야간|심야|휴일|공휴|영업|문\s*연|문\s*열/;
-  if (/약국/.test(normalized) && placeCue.test(normalized)) return "pharmacy";
-  if (/(병원|의원|진료)/.test(normalized) && placeCue.test(normalized)) return "hospital";
-  return null;
+  if (/약국/.test(normalized) && placeCue.test(normalized)) kinds.push("pharmacy");
+  if (/(병원|의원|진료)/.test(normalized) && !/병원비|진료비|비급여/.test(normalized) && placeCue.test(normalized)) {
+    kinds.push("hospital");
+  }
+  return kinds;
+}
+
+export function classifyPlaceQuery(text: string): PlaceKind | null {
+  return classifyPlaceQueries(text)[0] ?? null;
 }
 
 export function isPurePlaceQuery(text: string, kind: PlaceKind | null): boolean {
@@ -283,6 +290,26 @@ export function buildPlaceResult(kind: PlaceKind, search: PlaceSearchResult, hol
     riskLevel: "SAFE",
     actions: placeActions(search.places),
     items: toPublicItems(search.places, holiday),
+    source: "live",
+  };
+}
+
+export function mergePlaceResults(kinds: PlaceKind[], searches: PlaceSearchResult[], holiday = false): SolveResult {
+  const built = kinds.map((kind, index) => buildPlaceResult(kind, searches[index] ?? { status: "EMPTY", places: [] }, holiday));
+  const items = built.flatMap((result) => result.items ?? []).slice(0, 8);
+  if (!items.length) return built[0];
+  return {
+    intent: "PHARMACY_SEARCH",
+    summarySpeech: built
+      .map((result) => result.summarySpeech)
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(" "),
+    displayTitle: "가까운 의료기관",
+    displayBody: "가까운 순서로 최대 8곳이에요. 가시기 전에 전화로 한 번 더 확인해 주세요.",
+    riskLevel: "SAFE",
+    actions: [],
+    items,
     source: "live",
   };
 }

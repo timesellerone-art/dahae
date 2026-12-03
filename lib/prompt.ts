@@ -86,11 +86,17 @@ export function buildUserPrompt(
   noun: string | null,
   hint?: string | null,
   hasImage = false,
+  history?: { role: "user" | "assistant"; text: string }[],
 ): string {
+  const prior = (history ?? [])
+    .slice(-6)
+    .map((turn) => `${turn.role === "assistant" ? "이전 답" : "이전 질문"}: ${turn.text}`)
+    .join("\n");
   const lines = [
     hint === "SCAM_CHECK"
       ? "이 글은 문자 앱에서 복사하거나 공유한 의심 문자다. 사기·스미싱인지 판독하고 intent는 SCAM_CHECK로 둬라."
       : "",
+    prior ? `이전 대화:\n${prior}` : "",
     text
       ? `사용자 말:\n${text}`
       : "사용자가 사진을 보냈어요. 사진 속 내용을 쉬운 말로 풀어 주세요.",

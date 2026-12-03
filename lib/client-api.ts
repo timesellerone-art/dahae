@@ -1,4 +1,4 @@
-import type { Intent, SolveRequestBody, SolveResult } from "@/lib/types";
+import type { ChatTurn, Intent, SolveRequestBody, SolveResult } from "@/lib/types";
 import { getDeviceId } from "@/lib/device";
 import { planHeader } from "@/lib/local-store";
 
@@ -23,6 +23,8 @@ export async function requestSolve(input: {
   lat?: number;
   lng?: number;
   hintIntent?: Intent;
+  history?: ChatTurn[];
+  timeoutMs?: number;
 }): Promise<SolveResult> {
   const body: SolveRequestBody = {
     text: input.text,
@@ -32,12 +34,13 @@ export async function requestSolve(input: {
     lng: input.lng,
     hintIntent: input.hintIntent,
     deviceId: getDeviceId(),
+    history: input.history,
   };
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const plan = planHeader();
   if (plan) headers["x-dahae-plan"] = plan;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
+  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 7000);
   let response: Response;
   try {
     response = await fetch("/api/solve", {

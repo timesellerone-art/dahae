@@ -17,7 +17,10 @@ export type PublicKind =
   | "benefit"
   | "pill"
   | "drug"
-  | "business";
+  | "business"
+  | "nonpay"
+  | "indemnity"
+  | "auto";
 
 type Coords = { lat: number; lng: number } | null;
 
@@ -107,25 +110,39 @@ const LAWD: Record<string, string> = {
   세종특별자치시: "36110",
 };
 
-export function classifyPublicQuery(text: string): PublicKind | null {
+const PUBLIC_KIND_RULES: Array<[PublicKind, RegExp]> = [
+  ["business", /사업자\s*등록|사업자\s*번호|통신판매|휴업자|폐업자/],
+  ["pill", /알약|낱알|이\s*약\s*(뭐|이름)|약\s*모양|각인/],
+  ["drug", /약/],
+  ["nutrition", /영양성분|칼로리|열량|영양\s*정보/],
+  ["air", /미세먼지|초미세|대기오염|대기질/],
+  ["weather", /날씨|기상|예보|비\s*와|눈\s*와/],
+  ["bus", /버스/],
+  ["parking", /주차장|주차할/],
+  ["ev", /충전소|전기차/],
+  ["kiosk", /무인\s*민원|민원\s*발급기/],
+  ["benefit", /보조금|지원금|복지\s*혜택|정부\s*지원|정부\s*혜택/],
+  ["nonpay", /비급여|병원비/],
+  ["indemnity", /실손|보험료/],
+  ["auto", /자동차\s*보험|자동차보험/],
+  ["apt", /실거래|아파트\s*매매|아파트\s*시세/],
+  ["necessity", /생필품|참가격/],
+  ["farmPrice", /도매|소매가|농산물|농수산/],
+  ["tourism", /축제|관광|여행지|가볼\s*만/],
+];
+
+export function publicKinds(text: string): PublicKind[] {
   const q = text.replace(/\s+/g, " ").trim();
-  if (!q) return null;
-  if (/사업자\s*등록|사업자\s*번호|통신판매|휴업자|폐업자/.test(q)) return "business";
-  if (/알약|낱알|이\s*약\s*(뭐|이름)|약\s*모양|각인/.test(q)) return "pill";
-  if (/약/.test(q) && /효능|복용|부작용|주의사항|e약/.test(q)) return "drug";
-  if (/영양성분|칼로리|열량|영양\s*정보/.test(q)) return "nutrition";
-  if (/미세먼지|초미세|대기오염|대기질/.test(q)) return "air";
-  if (/날씨|기상|예보|비\s*와|눈\s*와/.test(q)) return "weather";
-  if (/버스/.test(q) && /도착|언제|몇\s*분/.test(q)) return "bus";
-  if (/주차장|주차할/.test(q)) return "parking";
-  if (/충전소|전기차/.test(q)) return "ev";
-  if (/무인\s*민원|민원\s*발급기/.test(q)) return "kiosk";
-  if (/보조금|지원금|복지\s*혜택|정부\s*지원|정부\s*혜택/.test(q)) return "benefit";
-  if (/실거래|아파트\s*매매|아파트\s*시세/.test(q)) return "apt";
-  if (/생필품|참가격/.test(q)) return "necessity";
-  if (/도매|소매가|농산물\s*가격|농수산.*가격/.test(q)) return "farmPrice";
-  if (/축제|관광|여행지|가볼\s*만/.test(q)) return "tourism";
-  return null;
+  if (!q) return [];
+  return PUBLIC_KIND_RULES.filter(([kind, pattern]) => {
+    if (kind === "drug") return pattern.test(q) && /효능|복용|부작용|주의사항|e약/.test(q);
+    if (kind === "bus") return pattern.test(q) && /도착|언제|몇\s*분/.test(q);
+    return pattern.test(q);
+  }).map(([kind]) => kind);
+}
+
+export function classifyPublicQuery(text: string): PublicKind | null {
+  return publicKinds(text)[0] ?? null;
 }
 
 function direct(text: string): boolean {
@@ -887,25 +904,196 @@ async function business(text: string): Promise<SolveResult | null> {
   });
 }
 
+const HIRA_SIDO: Record<string, string> = {
+  서울: "110000",
+  부산: "210000",
+  대구: "220000",
+  인천: "230000",
+  광주: "240000",
+  대전: "250000",
+  울산: "260000",
+  세종: "290000",
+  경기: "310000",
+  강원: "320000",
+  충북: "330000",
+  충남: "340000",
+  전북: "350000",
+  전남: "360000",
+  경북: "370000",
+  경남: "380000",
+  제주: "390000",
+};
+
+function yearMonth(offset: number): string {
+  const [year, month] = seoulDay().split("-").map(Number);
+  const utc = new Date(Date.UTC(year, month - 1 + offset, 1));
+  return `${utc.getUTCFullYear()}${String(utc.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+async function nonpay(text: string): Promise<SolveResult | null> {
+  const name = keyword(text, /비급여|병원비|진료비|비교|알려줘|맞춤|정부|지원금|보험료|내/g);
+  const sido = cityCode(text, HIRA_SIDO, "110000");
+  const codes = await fetchDataGoKr(
+    PUBLIC_ENDPOINTS.nonpayCode,
+    { pageNo: 1, numOfRows: 20 },
+    { keyName: "ServiceKey" },
+  );
+  if (codes.status === "NO_KEY") throw new MissingPublicKey();
+  const matched = name ? codes.items.filter((item) => JSON.stringify(item).includes(name)) : codes.items;
+  const chosen = (matched.length ? matched : codes.items).slice(0, 5);
+  const itemCd = field(chosen[0] ?? {}, ["npayCd", "itemCd"]);
+  const hospitals = itemCd
+    ? await fetchDataGoKr(
+        PUBLIC_ENDPOINTS.nonpayHosp,
+        { pageNo: 1, numOfRows: 5, itemCd, sidoCd: sido, searchWrd: name || undefined },
+        { keyName: "ServiceKey" },
+      )
+    : codes;
+  const source = hospitals.status === "OK" && hospitals.items.length ? hospitals : codes;
+  const fallback = fromStatus(source, "비급여 진료비", "비급여");
+  if (fallback) return fallback;
+  const items = source.items.slice(0, 5).map((item) => {
+    const title = field(item, ["yadmNm", "npayKorNm", "npayCdNm"]) || "비급여 항목";
+    const amount = field(item, ["curAmt", "maxPrc", "minPrc"]);
+    return {
+      name: title,
+      badge: field(item, ["clCdNm", "npayMdivCdNm"]),
+      detail: [field(item, ["npayKorNm"]), amount ? won(amount) : "", field(item, ["yadmNpayCdNm"])].filter(Boolean).join(" · "),
+      address: [field(item, ["sidoCdNm"]), field(item, ["sgguCdNm"])].filter(Boolean).join(" "),
+      detailUrl: field(item, ["urlAddr"]) || undefined,
+    };
+  });
+  return answered({
+    title: "비급여 진료비",
+    speech: `${items[0]?.name ?? "비급여"} 자료를 찾았어요. 병원마다 금액이 달라요.`,
+    body: "건강보험심사평가원 비급여진료비 자료예요. 병원급 이상만 포함되고, 방문 전 병원에 한 번 더 확인해 주세요.",
+    items,
+  });
+}
+
+async function indemnity(text: string): Promise<SolveResult | null> {
+  const age = text.match(/(\d{1,2})\s*세/)?.[1];
+  const fetched = await fetchDataGoKr(PUBLIC_ENDPOINTS.indemnity, {
+    pageNo: 1,
+    numOfRows: 5,
+    resultType: "json",
+    age,
+  });
+  const fallback = fromStatus(fetched, "실손보험", "실손보험");
+  if (fallback) return fallback;
+  const items = fetched.items.slice(0, 5).map((item) => ({
+    name: field(item, ["prdNm", "ptrn"]) || "실손보험",
+    badge: field(item, ["cmpyNm"]),
+    detail: [
+      field(item, ["mog"]),
+      field(item, ["age"]) ? `${field(item, ["age"])}세` : "",
+      field(item, ["mlInsRt"]) ? `남 ${won(field(item, ["mlInsRt"]))}` : "",
+      field(item, ["fmlInsRt"]) ? `여 ${won(field(item, ["fmlInsRt"]))}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  return answered({
+    title: "실손보험 비교",
+    speech: `${items[0]?.name ?? "실손보험"} 기준 보험료를 찾았어요.`,
+    body: "금융위원회 실손보험 정보예요. 성별·연령·담보가 같은 기준 보험료라, 실제 가입 보험료와 다를 수 있어요.",
+    items,
+    intent: "PRICE_CHECK",
+  });
+}
+
+async function autoInsurance(text: string): Promise<SolveResult | null> {
+  const month = yearMonth(-3);
+  const endpoint = /피해자/.test(text)
+    ? PUBLIC_ENDPOINTS.autoVictim
+    : /손해|사고/.test(text)
+      ? PUBLIC_ENDPOINTS.autoLoss
+      : PUBLIC_ENDPOINTS.autoContract;
+  const params =
+    endpoint === PUBLIC_ENDPOINTS.autoVictim
+      ? { pageNo: 1, numOfRows: 5, resultType: "json", likeAtmbAcdnCnlsYm: month }
+      : { pageNo: 1, numOfRows: 5, resultType: "json", likeIsuCmpyOfrYm: month };
+  const fetched = await fetchDataGoKr(endpoint, params);
+  const fallback = fromStatus(fetched, "자동차보험 통계", "자동차보험");
+  if (fallback) return fallback;
+  const items = fetched.items.slice(0, 5).map((item) => ({
+    name: field(item, ["isuItmsNm", "dthInjClsfNm", "mogClsfNm"]) || "자동차보험",
+    badge: field(item, ["sexNm", "kncrNm", "impYn"]),
+    detail: [
+      field(item, ["aggr"]),
+      field(item, ["insuJoinCnt", "elapsInsuFee", "lossAmt", "psnCnt", "injCnt"]),
+      field(item, ["atmbPlorNm"]),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    address: month,
+  }));
+  return answered({
+    title: /피해자/.test(text) ? "자동차보험 피해자" : /손해|사고/.test(text) ? "자동차보험 손해" : "자동차보험 계약",
+    speech: `${month.slice(0, 4)}년 ${Number(month.slice(4))}월 자동차보험 통계를 찾았어요.`,
+    body: "금융위원회 자동차보험 계약·손해·피해자 통계예요. 개인 가입 내역은 포함되지 않아요.",
+    items,
+  });
+}
+
+async function runKind(kind: PublicKind, text: string, coords: Coords): Promise<SolveResult | null> {
+  if (kind === "tourism") return tourism(text, coords);
+  if (kind === "apt") return apt(text);
+  if (kind === "kiosk") return kiosk(text);
+  if (kind === "farmPrice") return farmPrice(text);
+  if (kind === "necessity") return necessity(text);
+  if (kind === "nutrition") return nutrition(text);
+  if (kind === "ev") return ev(text, coords);
+  if (kind === "parking") return parking(text, coords);
+  if (kind === "bus") return bus(text);
+  if (kind === "air") return air(text);
+  if (kind === "weather") return weather(text, coords);
+  if (kind === "benefit") return benefit(text);
+  if (kind === "pill") return pill(text);
+  if (kind === "drug") return drug(text);
+  if (kind === "nonpay") return nonpay(text);
+  if (kind === "indemnity") return indemnity(text);
+  if (kind === "auto") return autoInsurance(text);
+  return business(text);
+}
+
+function mergePublic(results: SolveResult[]): SolveResult {
+  const items = results.flatMap((result) => result.items ?? []).slice(0, 8);
+  return {
+    intent: "GENERAL_HELP",
+    summarySpeech: results
+      .map((result) => result.summarySpeech)
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(" "),
+    displayTitle: "생활 정보",
+    displayBody: "물어보신 항목을 공공데이터에서 각각 찾아 한곳에 모았어요.",
+    riskLevel: "SAFE",
+    actions: [],
+    items,
+    source: "live",
+  };
+}
+
 export async function lookupPublicData(text: string, coords: Coords): Promise<SolveResult | null> {
-  const kind = classifyPublicQuery(text);
-  if (!kind || !direct(text)) return null;
+  const kinds = publicKinds(text).slice(0, 3);
+  if (!kinds.length || !direct(text)) return null;
   try {
-    if (kind === "tourism") return await tourism(text, coords);
-    if (kind === "apt") return await apt(text);
-    if (kind === "kiosk") return await kiosk(text);
-    if (kind === "farmPrice") return await farmPrice(text);
-    if (kind === "necessity") return await necessity(text);
-    if (kind === "nutrition") return await nutrition(text);
-    if (kind === "ev") return await ev(text, coords);
-    if (kind === "parking") return await parking(text, coords);
-    if (kind === "bus") return await bus(text);
-    if (kind === "air") return await air(text);
-    if (kind === "weather") return await weather(text, coords);
-    if (kind === "benefit") return await benefit(text);
-    if (kind === "pill") return await pill(text);
-    if (kind === "drug") return await drug(text);
-    return await business(text);
+    if (kinds.length === 1) return await runKind(kinds[0], text, coords);
+    const settled = await Promise.all(
+      kinds.map(async (kind) => {
+        try {
+          return await runKind(kind, text, coords);
+        } catch (error) {
+          if (error instanceof MissingPublicKey) return null;
+          return null;
+        }
+      }),
+    );
+    const ready = settled.filter((result): result is SolveResult => result !== null);
+    if (!ready.length) return null;
+    if (ready.length === 1) return ready[0];
+    return mergePublic(ready);
   } catch (error) {
     if (error instanceof MissingPublicKey) return null;
     console.error("public data lookup failed", error instanceof Error ? error.message : error);

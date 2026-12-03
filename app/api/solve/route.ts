@@ -5,10 +5,11 @@ import { isAllowedImageMime } from "@/lib/image";
 import {
   applyLivePlaces,
   buildPlaceResult,
-  classifyPlaceQuery,
+  classifyPlaceQueries,
   findPlaces,
   isPurePlaceQuery,
   locationNeededResult,
+  mergePlaceResults,
   type PlaceKind,
 } from "@/lib/pharmacy";
 import { lookupPublicData } from "@/lib/public-data";
@@ -336,10 +337,25 @@ export async function POST(request: Request) {
 
   const hasImage = Boolean(imageBase64);
   const hintedPlace = body.hintIntent === "PHARMACY_SEARCH" ? "pharmacy" : null;
-  const placeKind = hasImage ? null : classifyPlaceQuery(text) || hintedPlace;
+  const placeKinds = hasImage ? [] : classifyPlaceQueries(text);
+  if (hintedPlace && !placeKinds.includes(hintedPlace)) placeKinds.unshift(hintedPlace);
+  const placeKind = placeKinds[0] ?? null;
   const coords = validCoord(body.lat, body.lng) ? { lat: body.lat as number, lng: body.lng as number } : null;
   const holiday = /휴일|공휴/.test(text);
-  const places = placeKind && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
+  const history = Array.isArray(body.history)
+    ? body.history.slice(-6).flatMap((turn) => {
+        if (!turn || (turn.role !== "user" && turn.role !== "assistant")) return [];
+        const line = String(turn.text ?? "").trim().slice(0, 500);
+        return line ? [{ role: turn.role, text: line }] : [];
+      })
+    : [];
+  const places = placeKind && placeKinds.length === 1 && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
+
+  if (placeKinds.length > 1 && isPurePlaceQuery(text || "지금 문 연 약국 찾아줘", placeKind)) {
+    if (!coords) return deliver(locationNeededResult(placeKind ?? "pharmacy"), "live-place", false);
+    const searches = await Promise.all(placeKinds.map((kind) => findPlaces(kind, coords.lat, coords.lng, { holiday })));
+    return deliver(mergePlaceResults(placeKinds, searches, holiday), "live-place", false);
+  }
 
   if (placeKind && isPurePlaceQuery(text || "지금 문 연 약국 찾아줘", placeKind)) {
     const live = places ? buildPlaceResult(placeKind, places, holiday) : locationNeededResult(placeKind);
@@ -381,6 +397,7 @@ export async function POST(request: Request) {
         placeKind ? nounOf(placeKind) : null,
         body.hintIntent,
         hasImage,
+        history,
       ),
       imageBase64,
       mimeType: hasImage ? mimeType : undefined,
