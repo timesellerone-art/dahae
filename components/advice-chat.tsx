@@ -177,7 +177,7 @@ export function AdviceChat({ visible }: { visible: boolean }) {
               }}
             />
             <button type="button" onClick={() => fileRef.current?.click()} className="h-12 shrink-0 rounded-2xl bg-[#F3F4F2] px-3 text-[14px] font-bold text-[#1F2937]">
-              사진
+              카메라 사진
             </button>
             <textarea
               value={draft}
