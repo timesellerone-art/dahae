@@ -14,7 +14,7 @@ export function AppShell({
   const remain = useSyncExternalStore(subscribeRemain, remainSnapshot, emptyRemainSnapshot);
 
   return (
-    <div className="h-lvh max-h-lvh overflow-hidden bg-[#E6E8E3]">
+    <div className="overflow-hidden bg-[#E6E8E3]" style={{ height: "var(--dahae-h, 100lvh)", maxHeight: "var(--dahae-h, 100lvh)" }}>
       <div className="mx-auto flex h-full max-h-full min-h-0 w-full max-w-lg flex-col overflow-hidden bg-[#F7F8F6] pb-24 text-[#1F2937]">
         <header className="sticky top-0 z-30 bg-[#F7F8F6]/92 px-5 pt-[max(0.7rem,env(safe-area-inset-top))] pb-2 backdrop-blur-xl">
           <div className="flex items-center justify-between gap-3">
@@ -38,7 +38,9 @@ export function AppShell({
           </div>
           {accessory ? <div className="pt-2">{accessory}</div> : null}
         </header>
-        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+        <div className="relative min-h-0 flex-1">
+          <div className="absolute inset-0 flex min-h-0 flex-col">{children}</div>
+        </div>
       </div>
     </div>
   );

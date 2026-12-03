@@ -394,7 +394,7 @@ export function HomeScreen() {
       }
     >
       {cameraMode ? <InAppCameraModal onClose={closeCamera} onCapture={onCaptured} /> : null}
-      <div className="flex h-full min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
       {notices[0] ? (
         <div role="alert" className="mx-5 mt-2 rounded-2xl bg-[#fff1f2] px-4 py-3 font-bold text-[var(--danger)]">
           <p>{notices[0].title}</p>

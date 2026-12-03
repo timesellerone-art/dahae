@@ -38,6 +38,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className="h-full" data-font="md" suppressHydrationWarning>
       <body className="min-h-full antialiased">
+        <Script id="dahae-height" strategy="beforeInteractive">
+          {`try{var dahaeSetH=function(){var v=window.visualViewport&&window.visualViewport.height||0;var h=Math.round(Math.max(window.innerHeight||0,v||0,document.documentElement.clientHeight||0));if(h)document.documentElement.style.setProperty("--dahae-h",h+"px")};dahaeSetH();addEventListener("resize",dahaeSetH);addEventListener("orientationchange",dahaeSetH);if(window.visualViewport){visualViewport.addEventListener("resize",dahaeSetH);visualViewport.addEventListener("scroll",dahaeSetH)}var dahaeN=0;var dahaeT=setInterval(function(){dahaeSetH();if(++dahaeN>25)clearInterval(dahaeT)},80)}catch(e){}`}
+        </Script>
         <Script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js" strategy="afterInteractive" />
         <DahaeHistory />
         <PwaRegister />
