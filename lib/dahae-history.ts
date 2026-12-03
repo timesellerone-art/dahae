@@ -14,14 +14,32 @@ function sharedPrefix(prev: readonly string[], next: readonly string[]) {
   return index;
 }
 
-export function useDahaeStack(layers: readonly string[], close: (id: string) => void) {
+export function useDahaeStack(layers: readonly string[], close: (id: string) => void, onConfirmExit?: () => void) {
   const layersRef = useRef(layers);
   const closeRef = useRef(close);
+  const confirmRef = useRef(onConfirmExit);
   const owned = useRef<string[]>([]);
   const mute = useRef(0);
+  const trapped = useRef(false);
+  const armed = useRef(false);
+  const armTimer = useRef(0);
   layersRef.current = layers;
   closeRef.current = close;
+  confirmRef.current = onConfirmExit;
   const key = layers.join("\n");
+  const confirmExit = Boolean(onConfirmExit);
+
+  useEffect(() => {
+    if (!confirmExit) return;
+    const state = window.history.state as { dahaeExit?: boolean } | null;
+    if (state?.dahaeExit) {
+      trapped.current = true;
+      return;
+    }
+    window.history.pushState({ ...markerState(), dahaeExit: true }, "");
+    trapped.current = true;
+    return () => window.clearTimeout(armTimer.current);
+  }, [confirmExit]);
 
   useEffect(() => {
     const onPop = () => {
@@ -30,7 +48,26 @@ export function useDahaeStack(layers: readonly string[], close: (id: string) => 
         return;
       }
       const current = owned.current;
-      if (current.length === 0) return;
+      if (current.length === 0) {
+        if (!confirmRef.current || !trapped.current) return;
+        if (armed.current) {
+          armed.current = false;
+          window.clearTimeout(armTimer.current);
+          trapped.current = false;
+          window.history.back();
+          return;
+        }
+        armed.current = true;
+        window.clearTimeout(armTimer.current);
+        armTimer.current = window.setTimeout(() => {
+          armed.current = false;
+        }, 2000);
+        confirmRef.current();
+        window.history.pushState({ ...markerState(), dahaeExit: true }, "");
+        return;
+      }
+      armed.current = false;
+      window.clearTimeout(armTimer.current);
       const top = current[current.length - 1];
       owned.current = current.slice(0, -1);
       mute.current += 1;
@@ -42,6 +79,10 @@ export function useDahaeStack(layers: readonly string[], close: (id: string) => 
 
   useEffect(() => {
     const next = layersRef.current.slice();
+    if (next.length > 0) {
+      armed.current = false;
+      window.clearTimeout(armTimer.current);
+    }
     if (mute.current > 0) {
       mute.current -= 1;
       owned.current = next;

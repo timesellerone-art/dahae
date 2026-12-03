@@ -352,17 +352,25 @@ export function HomeScreen() {
   if (textOpen && status === "idle" && !result) backLayers.push("text");
   if (begOpen) backLayers.push("beg");
   if (cameraMode) backLayers.push("camera");
-  useDahaeStack(backLayers, (id) => {
-    if (id === "camera") closeCamera();
-    else if (id === "beg") setBegOpen(false);
-    else if (id === "text") {
-      setTextOpen(false);
-      setHelper("");
-      decorateRef.current = undefined;
-      hintRef.current = undefined;
-    } else if (id === "listen") stopListening();
-    else if (id === "result") setResult(null);
-  });
+  useDahaeStack(
+    backLayers,
+    (id) => {
+      if (id === "camera") closeCamera();
+      else if (id === "beg") setBegOpen(false);
+      else if (id === "text") {
+        setTextOpen(false);
+        setHelper("");
+        decorateRef.current = undefined;
+        hintRef.current = undefined;
+      } else if (id === "listen") stopListening();
+      else if (id === "result") setResult(null);
+    },
+    () => {
+      setShareToast("뒤로 가기를 한 번 더 누르면 종료됩니다");
+      window.clearTimeout(shareToastTimer.current);
+      shareToastTimer.current = window.setTimeout(() => setShareToast(""), 2000);
+    },
+  );
 
   const showGreeting = status === "idle" && !result;
 
