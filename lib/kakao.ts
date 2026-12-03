@@ -188,7 +188,12 @@ export async function shareKakaoFeed(input: {
   const shareTitle = `${cleanItem} 사주세요!`;
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
-      await navigator.share({ title: shareTitle, text: shareTitle, url: shareUrl });
+      const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      await navigator.share(
+        ios
+          ? { title: shareTitle, text: shareTitle, url: shareUrl }
+          : { title: shareTitle, text: `${shareTitle}\n${shareUrl}` },
+      );
       showShareToast("기기 공유 창을 열었어요.");
       return "share";
     } catch (error) {

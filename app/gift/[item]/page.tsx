@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { GiftJump } from "@/components/gift-jump";
 import { coupangUrl } from "@/lib/affiliate";
-import { cleanGiftItem, giftMetadata } from "@/lib/gift-route";
+import { cleanGiftItem, coupangOpenHref, giftMetadata } from "@/lib/gift-route";
 
 export const instant = false;
 
@@ -19,5 +20,6 @@ export default async function GiftItemPage({ params }: { params: Promise<{ item:
     );
   }
 
-  return <GiftJump coupangUrl={coupangUrl(item)} item={item} />;
+  const userAgent = (await headers()).get("user-agent") ?? "";
+  return <GiftJump href={coupangOpenHref(coupangUrl(item), userAgent)} item={item} />;
 }

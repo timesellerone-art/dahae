@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { AppShell } from "@/components/app-shell";
 import { GiftJump } from "@/components/gift-jump";
 import { coupangUrl } from "@/lib/affiliate";
-import { cleanGiftItem } from "@/lib/gift-route";
+import { cleanGiftItem, coupangOpenHref } from "@/lib/gift-route";
 
 export const instant = false;
 
@@ -40,7 +41,8 @@ export default async function GiftPage({
   const item = cleanGiftItem(first(query.item));
   const type = first(query.type).slice(0, 40);
   if (item && type !== "voucher") {
-    return <GiftJump coupangUrl={coupangUrl(item)} item={item} />;
+    const userAgent = (await headers()).get("user-agent") ?? "";
+    return <GiftJump href={coupangOpenHref(coupangUrl(item), userAgent)} item={item} />;
   }
 
   return (
