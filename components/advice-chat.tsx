@@ -1,5 +1,6 @@
 "use client";
 
+import { Camera } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import type { ChatTurn } from "@/lib/types";
@@ -177,8 +178,13 @@ export function AdviceChat({ visible }: { visible: boolean }) {
                 event.target.value = "";
               }}
             />
-            <button type="button" onClick={() => fileRef.current?.click()} className="h-12 shrink-0 rounded-2xl bg-[#F3F4F2] px-3 text-[14px] font-bold text-[#1F2937]">
-              카메라 사진
+            <button
+              type="button"
+              aria-label="카메라 사진"
+              onClick={() => fileRef.current?.click()}
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#E5E7EB] bg-white text-[#1F2937] shadow-[0_8px_18px_-10px_rgba(31,41,55,0.55)]"
+            >
+              <Camera aria-hidden size={26} strokeWidth={2.2} />
             </button>
             <textarea
               value={draft}
