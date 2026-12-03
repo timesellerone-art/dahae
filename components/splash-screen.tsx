@@ -4,8 +4,10 @@ import Image from "next/image";
 import { motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 
-const HOLD_MS = 2300;
-const FADE_MS = 500;
+const HOLD_MS = 3500;
+const FADE_MS = 650;
+const EASE = [0.16, 1, 0.3, 1] as const;
+const SYMBOL_MASK = "radial-gradient(circle at 50% 50%, black 46%, transparent 70%)";
 
 export function SplashScreen({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<"hold" | "leave" | "done">("hold");
@@ -23,79 +25,61 @@ export function SplashScreen({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <div className={phase === "hold" ? "opacity-0" : "opacity-100 transition-opacity duration-500 ease-out"}>{children}</div>
+      <div className={phase === "hold" ? "opacity-0" : "opacity-100 transition-opacity duration-[650ms] ease-out"}>{children}</div>
       {phase === "done" ? null : (
         <motion.div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-[#020504]"
-          animate={{ opacity: phase === "leave" ? 0 : 1 }}
-          transition={{ duration: phase === "leave" ? 0.5 : 0, ease: "easeOut" }}
+          className="fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-[#020504]"
+          initial={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+          animate={phase === "leave" ? { opacity: 0, scale: 1.04, filter: "blur(8px)" } : { opacity: 1, scale: 1, filter: "blur(0px)" }}
+          transition={{ duration: phase === "leave" ? 0.65 : 0, ease: EASE }}
           style={{ pointerEvents: phase === "leave" ? "none" : "auto" }}
           aria-hidden={phase === "leave"}
         >
           <div className="relative flex flex-col items-center">
-            <div className="relative flex h-[240px] w-[240px] items-center justify-center">
+            <div className="relative flex h-[300px] w-[300px] items-center justify-center sm:h-[360px] sm:w-[360px]">
               <motion.div
                 aria-hidden
-                className="pointer-events-none absolute h-[320px] w-[320px] rounded-full"
+                className="pointer-events-none absolute h-[520px] w-[520px] rounded-full"
                 style={{
                   background:
-                    "radial-gradient(circle, rgba(110,231,183,0.42) 0%, rgba(16,140,100,0.16) 42%, transparent 70%)",
+                    "radial-gradient(circle, rgba(18,92,74,0.55) 0%, rgba(6,36,30,0.28) 46%, transparent 72%)",
                 }}
-                initial={{ scale: 0.45, opacity: 0 }}
-                animate={{ scale: [0.45, 1.35, 1.08], opacity: [0, 0.9, 0.42] }}
-                transition={{ duration: 1.45, ease: "easeOut" }}
+                initial={{ opacity: 0, scale: 0.72 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 2.2, ease: EASE }}
               />
               <motion.div
-                aria-hidden
-                className="pointer-events-none absolute h-[240px] w-[240px] rounded-full border border-[#7CE0C3]/35"
-                initial={{ scale: 0.7, opacity: 0 }}
-                animate={{ scale: [0.72, 1.85], opacity: [0.5, 0] }}
-                transition={{ duration: 1.25, ease: "easeOut", delay: 0.12 }}
-              />
-              <motion.div
-                initial={{ scale: 0.3, filter: "blur(12px)" }}
-                animate={{ scale: [0.3, 1.1, 1], filter: ["blur(12px)", "blur(0px)", "blur(0px)"] }}
-                transition={{ duration: 0.25, times: [0, 0.58, 1], ease: [0.16, 0.84, 0.3, 1] }}
-                className="relative"
+                className="relative h-[300px] w-[300px] mix-blend-lighten sm:h-[360px] sm:w-[360px]"
+                style={{ maskImage: SYMBOL_MASK, WebkitMaskImage: SYMBOL_MASK }}
+                initial={{ scale: 0.82, filter: "blur(18px)", opacity: 0 }}
+                animate={{ scale: 1, filter: "blur(0px)", opacity: 1 }}
+                transition={{ delay: 0.35, duration: 1.75, ease: EASE }}
               >
                 <Image
-                  src="/images/orba-symbol.png"
+                  src="/images/orba-symbol.jpg"
                   alt="ORBA"
-                  width={240}
-                  height={240}
+                  width={360}
+                  height={360}
                   priority
-                  className="h-[240px] w-[240px]"
-                  style={{
-                    maskImage: "radial-gradient(circle, #000 62%, transparent 76%)",
-                    WebkitMaskImage: "radial-gradient(circle, #000 62%, transparent 76%)",
-                  }}
+                  className="h-full w-full object-cover"
                 />
               </motion.div>
-              <motion.span
-                aria-hidden
-                className="pointer-events-none absolute bottom-3 text-[13px] text-white drop-shadow-[0_0_8px_rgba(124,224,195,0.9)]"
-                initial={{ opacity: 0, scale: 0.2 }}
-                animate={{ opacity: [0, 1, 0], scale: [0.2, 1.35, 0.85] }}
-                transition={{ delay: 1.1, duration: 0.42, times: [0, 0.28, 1], ease: "easeOut" }}
-              >
-                ✦
-              </motion.span>
             </div>
-            <motion.p
-              initial={{ opacity: 0, y: 12, letterSpacing: "0.45em" }}
-              animate={{ opacity: 1, y: 0, letterSpacing: "0.22em" }}
-              transition={{ delay: 0.8, duration: 0.65, ease: "easeOut" }}
-              className="mt-7 text-center text-[13px] font-medium text-white"
-            >
-              세상의 모든 지식
-            </motion.p>
             <motion.div
               aria-hidden
-              className="mt-3 h-[1px] w-[80px] origin-center bg-gradient-to-r from-transparent via-[#7CE0C3]/50 to-transparent"
+              className="mt-8 h-[1px] w-[140px] origin-center bg-gradient-to-r from-transparent via-[#7CE0C3]/55 to-transparent"
               initial={{ scaleX: 0, opacity: 0 }}
               animate={{ scaleX: 1, opacity: 1 }}
-              transition={{ delay: 0.9, duration: 0.55, ease: "easeOut" }}
+              transition={{ delay: 1.8, duration: 0.7, ease: EASE }}
             />
+            <motion.p
+              initial={{ opacity: 0, y: 10, letterSpacing: "0.38em" }}
+              animate={{ opacity: 1, y: 0, letterSpacing: "0.24em" }}
+              transition={{ delay: 2.05, duration: 0.95, ease: EASE }}
+              className="mt-4 px-6 text-center text-[12px] font-medium whitespace-nowrap text-white sm:text-[13px]"
+            >
+              시선 끝에 닿는 가장 빠른 해답
+            </motion.p>
           </div>
         </motion.div>
       )}
