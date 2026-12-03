@@ -10,15 +10,15 @@ import { speak } from "@/lib/speech";
 function mapUrl(payload: string): string {
   try {
     const data = JSON.parse(payload) as { name?: string; lat?: number; lng?: number };
+    const name = data.name || "목적지";
     if (typeof data.lat === "number" && typeof data.lng === "number") {
-      const name = encodeURIComponent(data.name || "목적지");
-      return `https://map.kakao.com/link/to/${name},${data.lat},${data.lng}`;
+      return `https://map.naver.com/p/directions/-/${data.lng},${data.lat},${encodeURIComponent(name)},PLACE_POI/-/walk`;
     }
-    if (data.name) return `https://map.kakao.com/link/search/${encodeURIComponent(data.name)}`;
+    if (data.name) return `https://map.naver.com/p/search/${encodeURIComponent(data.name)}`;
   } catch {
     // 검색어 문자열로 처리한다.
   }
-  return `https://map.kakao.com/link/search/${encodeURIComponent(payload.slice(0, 80))}`;
+  return `https://map.naver.com/p/search/${encodeURIComponent(payload.slice(0, 80))}`;
 }
 
 function openExternal(url: string) {
