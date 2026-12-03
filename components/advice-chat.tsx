@@ -14,7 +14,23 @@ const SUGGESTIONS = [
 type Bubble = {
   role: "user" | "assistant";
   text: string;
+  partners?: boolean;
 };
+
+const PARTNERS_COPY = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
+const PARTNERS_LINE = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g;
+const COUPANG_URL = /https?:\/\/(?:[\w.-]+\.)?(?:coupang\.com|link\.coupang\.com)\b/i;
+
+function adviceReply(result: { displayBody: string; summarySpeech: string; actions: { type: string; payload: string }[] }): Bubble {
+  const raw = result.displayBody || result.summarySpeech;
+  const card = result.actions.some((action) => action.type === "COUPANG_SEARCH" && COUPANG_URL.test(action.payload));
+  const text = raw.replace(PARTNERS_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
+  return {
+    role: "assistant",
+    text: text || "어떤 점을 더 알려주시면 이어서 찾아볼게요.",
+    partners: card || COUPANG_URL.test(text),
+  };
+}
 
 type Shot = { base64: string; mimeType: string };
 
@@ -70,8 +86,7 @@ export function AdviceChat({ visible }: { visible: boolean }) {
         timeoutMs: 25000,
         advice: true,
       });
-      const reply = result.displayBody || result.summarySpeech;
-      setMessages((current) => [...current, { role: "assistant", text: reply || "어떤 점을 더 알려주시면 이어서 찾아볼게요." }]);
+      setMessages((current) => [...current, adviceReply(result)]);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
       setMessages((current) => [
@@ -136,6 +151,7 @@ export function AdviceChat({ visible }: { visible: boolean }) {
                     }
                   >
                     <p className="whitespace-pre-wrap">{message.text}</p>
+                    {message.partners ? <p className="text-[12px] leading-snug font-medium text-[#6B7280]">{PARTNERS_COPY}</p> : null}
                   </div>
                 </div>
               ))

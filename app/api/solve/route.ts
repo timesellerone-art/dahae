@@ -312,7 +312,7 @@ export async function POST(request: Request) {
       title: seen?.title ?? result.displayTitle,
       itemName: seen?.itemName ?? result.itemName ?? "",
     });
-    const ready = withCommerceActions({ ...result, category }, text);
+    const ready = body.advice ? { ...result, category } : withCommerceActions({ ...result, category }, text);
     const mode = resolveActionMode({
       userQuery: text,
       title: ready.displayTitle,
@@ -322,6 +322,17 @@ export async function POST(request: Request) {
       modelMode: result.actionMode,
     });
     const locked = applySituation(ready, category, mode, text);
+    if (body.advice) {
+      const disclosure = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g;
+      locked.displayBody = locked.displayBody.replace(disclosure, "").replace(/\n{3,}/g, "\n\n").trim();
+      locked.summarySpeech = locked.summarySpeech.replace(disclosure, "").replace(/\n{3,}/g, "\n\n").trim();
+      const linked = /https?:\/\/(?:[\w.-]+\.)?(?:coupang\.com|link\.coupang\.com)\b/i.test(
+        `${locked.displayBody}\n${locked.actions.map((action) => action.payload).join("\n")}`,
+      );
+      if (!linked) {
+        locked.actions = locked.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
+      }
+    }
     if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
     await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model, adFreeExempt });
