@@ -1,5 +1,10 @@
 import { HomeScreen } from "@/components/home-screen";
+import { SplashScreen } from "@/components/splash-screen";
 
 export default function Home() {
-  return <HomeScreen />;
+  return (
+    <SplashScreen>
+      <HomeScreen />
+    </SplashScreen>
+  );
 }
