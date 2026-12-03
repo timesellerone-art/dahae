@@ -8,6 +8,18 @@ function markerState(): { dahaeView: true } {
   return { ...base, dahaeView: true };
 }
 
+function exitState() {
+  return { ...markerState(), dahaeExit: true };
+}
+
+function fillExitGuards() {
+  let added = 0;
+  while (window.history.length < 3 && added < 2) {
+    window.history.pushState(exitState(), "");
+    added += 1;
+  }
+}
+
 function sharedPrefix(prev: readonly string[], next: readonly string[]) {
   let index = 0;
   while (index < prev.length && index < next.length && prev[index] === next[index]) index += 1;
@@ -31,12 +43,7 @@ export function useDahaeStack(layers: readonly string[], close: (id: string) => 
 
   useEffect(() => {
     if (!confirmExit) return;
-    const state = window.history.state as { dahaeExit?: boolean } | null;
-    if (state?.dahaeExit) {
-      trapped.current = true;
-      return;
-    }
-    window.history.pushState({ ...markerState(), dahaeExit: true }, "");
+    fillExitGuards();
     trapped.current = true;
     return () => window.clearTimeout(armTimer.current);
   }, [confirmExit]);
@@ -63,7 +70,7 @@ export function useDahaeStack(layers: readonly string[], close: (id: string) => 
           armed.current = false;
         }, 2000);
         confirmRef.current();
-        window.history.pushState({ ...markerState(), dahaeExit: true }, "");
+        window.history.pushState(exitState(), "");
         return;
       }
       armed.current = false;

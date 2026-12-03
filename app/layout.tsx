@@ -41,6 +41,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Script id="dahae-font" strategy="beforeInteractive">
           {`try{if(localStorage.getItem("dahae-font")==="lg")document.documentElement.dataset.font="lg"}catch(e){}`}
         </Script>
+        <Script id="dahae-exit-guard" strategy="beforeInteractive">
+          {`try{if(location.pathname==="/"){var n=0;while(history.length<3&&n<2){var b=history.state&&typeof history.state==="object"?history.state:{};history.pushState(Object.assign({},b,{dahaeView:true,dahaeExit:true}),"");n++;}}}catch(e){}`}
+        </Script>
         <Script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js" strategy="afterInteractive" />
         <FontSizeProvider>
           <PwaRegister />
