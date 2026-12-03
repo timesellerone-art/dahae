@@ -135,10 +135,47 @@ async function uploadGiftPhoto(photo: { base64: string; mimeType: string }): Pro
   return null;
 }
 
+let shareDetail = "";
+
+function errorText(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return String(error);
+}
+
+function showShareToast(message: string) {
+  shareDetail = message;
+  if (typeof document === "undefined") return;
+  const node = document.createElement("p");
+  node.setAttribute("role", "status");
+  node.textContent = message;
+  node.style.position = "fixed";
+  node.style.left = "50%";
+  node.style.bottom = "5.6rem";
+  node.style.transform = "translateX(-50%)";
+  node.style.zIndex = "90";
+  node.style.width = "min(22rem, calc(100% - 2.5rem))";
+  node.style.background = "#1F2937";
+  node.style.color = "#fff";
+  node.style.borderRadius = "1rem";
+  node.style.padding = "0.75rem 1rem";
+  node.style.textAlign = "center";
+  node.style.fontWeight = "700";
+  node.style.fontSize = "14px";
+  node.style.lineHeight = "1.45";
+  node.style.whiteSpace = "pre-wrap";
+  document.body.appendChild(node);
+  window.setTimeout(() => node.remove(), 6500);
+}
+
+export function kakaoShareDetail(): string {
+  return shareDetail;
+}
+
 async function shareGiftFeed(cleanItem: string, imageUrl: string): Promise<"kakao" | "share" | "copy"> {
   const giftUrl = `https://dahae-omega.vercel.app/gift?item=${encodeURIComponent(cleanItem)}`;
   const description = "눌러서 쿠팡 최저가로 바로 확인하고 선물해 주세요.";
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
+  let failure = "";
   if (kakaoKey && typeof window !== "undefined") {
     try {
       if (!window.Kakao) await loadKakao(kakaoKey);
@@ -165,20 +202,27 @@ async function shareGiftFeed(cleanItem: string, imageUrl: string): Promise<"kaka
           },
         ],
       });
+      showShareToast("Kakao.Share.sendDefault 성공");
       return "kakao";
     } catch (error) {
       console.error(error);
+      failure = errorText(error);
     }
   }
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
       await navigator.share({ url: giftUrl });
+      showShareToast(failure ? `navigator.share로 넘김: ${failure}` : "navigator.share로 넘김");
       return "share";
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return "share";
+      if (error instanceof DOMException && error.name === "AbortError") {
+        showShareToast(failure ? `navigator.share로 넘김: ${failure}` : "navigator.share로 넘김");
+        return "share";
+      }
     }
   }
   await copyText(`${description}\n${giftUrl}`);
+  showShareToast(failure || "공유 창이 없어 링크를 복사했어요.");
   return "copy";
 }
 

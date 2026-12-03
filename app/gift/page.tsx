@@ -29,7 +29,7 @@ export default async function GiftPage({
   const item = cleanGiftItem(first(query.item));
   const type = first(query.type).slice(0, 40);
   if (item && type !== "voucher") {
-    return <GiftJump url={coupangUrl(item)} item={item} />;
+    return <GiftJump coupangUrl={coupangUrl(item)} item={item} />;
   }
 
   return (

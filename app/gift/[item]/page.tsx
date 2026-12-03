@@ -19,5 +19,5 @@ export default async function GiftItemPage({ params }: { params: Promise<{ item:
     );
   }
 
-  return <GiftJump url={coupangUrl(item)} item={item} />;
+  return <GiftJump coupangUrl={coupangUrl(item)} item={item} />;
 }

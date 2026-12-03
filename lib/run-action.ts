@@ -2,7 +2,7 @@ import { begShareText } from "@/lib/commerce";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import type { SolveAction } from "@/lib/types";
 import { currentBegPhoto } from "@/lib/beg-photo";
-import { shareKakaoFeed, shareKakaoText } from "@/lib/kakao";
+import { kakaoShareDetail, shareKakaoFeed, shareKakaoText } from "@/lib/kakao";
 import { copyText, saveLocalMemo } from "@/lib/local-store";
 import { getDeviceId } from "@/lib/device";
 import { speak } from "@/lib/speech";
@@ -76,10 +76,10 @@ export async function runAction(action: SolveAction): Promise<string> {
       const message = begShareText(name, "");
       const photo = currentBegPhoto();
       const channel = await shareKakaoFeed({ itemName: name, type, message, photo: photo ?? undefined });
-      if (channel === "copy") {
-        return "공유 창이 없어 조르기 링크를 복사했어요.";
-      }
-      return channel === "kakao" ? "카카오 공유 창을 열었어요." : "공유 창을 열었어요.";
+      const detail = kakaoShareDetail();
+      if (detail) return detail;
+      if (channel === "copy") return "공유 창이 없어 조르기 링크를 복사했어요.";
+      return channel === "kakao" ? "Kakao.Share.sendDefault 성공" : "navigator.share로 넘김";
     }
     case "KAKAO_SHARE":
     case "NOTIFY_PARTNER": {
