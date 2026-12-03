@@ -345,12 +345,9 @@ export function InAppCameraModal({
         <X size={18} strokeWidth={2.4} aria-hidden />
         닫기
       </button>
-      <div className="pointer-events-none absolute inset-x-0 top-[14%] flex flex-col items-center gap-4 px-8">
-        <div className="aspect-[3/4] w-[min(78%,18.5rem)] rounded-[32px] shadow-[inset_0_0_0_1.5px_rgba(255,255,255,0.62)]" />
-        <p className="max-w-[15rem] text-center text-[0.92rem] leading-snug font-semibold text-balance text-white drop-shadow-[0_1px_8px_rgba(0,0,0,0.45)]">
-          {phase === "starting" ? "카메라를 켜는 중" : "물건이나 글자가 잘 보이게 비춰주세요"}
-        </p>
-      </div>
+      <p className="pointer-events-none absolute inset-x-8 top-[62%] z-10 text-center text-[0.92rem] leading-snug font-semibold text-balance text-white/65 drop-shadow-[0_1px_8px_rgba(0,0,0,0.45)]">
+        {phase === "starting" ? "카메라를 켜는 중" : "물건이나 글자가 잘 보이게 비춰주세요"}
+      </p>
       <div className="absolute inset-x-0 bottom-0 z-10 grid grid-cols-3 items-end px-5 pt-4 pb-[max(1.1rem,env(safe-area-inset-bottom))]">
         <button type="button" onClick={() => albumRef.current?.click()} className="flex flex-col items-center gap-1.5 justify-self-start pb-2">
           <span className="grid h-12 w-12 place-items-center rounded-full bg-white/16 backdrop-blur-md">
