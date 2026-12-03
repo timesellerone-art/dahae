@@ -116,10 +116,11 @@ export function buildUserPrompt(
 export function buildAdvicePrompt(input: {
   text: string;
   history?: { role: "user" | "assistant"; text: string }[];
-  briefs: { tool: string; rows: Record<string, string>[]; gap?: string }[];
+  briefs: { tool: string; rows: Record<string, string>[]; gap?: string; note?: string }[];
   coords: { lat: number; lng: number } | null;
   clock: string;
   hasImage: boolean;
+  silence?: boolean;
 }): string {
   const prior = (input.history ?? [])
     .slice(-6)
@@ -129,7 +130,8 @@ export function buildAdvicePrompt(input: {
     ? input.briefs
         .map((brief) => {
           const body = brief.rows.length ? JSON.stringify(brief.rows) : "결과 없음";
-          return `[${brief.tool}] ${brief.gap ? `부족한 점: ${brief.gap}\n` : ""}${body}`;
+          const aside = [brief.note, brief.gap].filter(Boolean).join(" ");
+          return `[${brief.tool}] ${aside ? `참고: ${aside}\n` : ""}${body}`;
         })
         .join("\n")
     : "이번 질문과 맞는 공공데이터 조회는 없습니다.";
@@ -140,7 +142,10 @@ export function buildAdvicePrompt(input: {
     input.text ? `사용자 말:\n${input.text}` : "사용자가 사진을 보냈습니다.",
     input.hasImage ? "사진이 함께 있습니다. 사진에서 읽히는 이름과 숫자만 답에 쓰세요." : "",
     `정제된 공공데이터:\n${notes}`,
-    "displayBody에 말하듯 답하세요. 조회 JSON을 카드처럼 늘어놓지 마세요. 있는 수치만 말하고, 없거나 지역·나이·품목·정류장이 빠졌으면 실패라고 하지 말고 필요한 한 가지만 물어보세요. 공공데이터와 무관한 말이면 대화를 이어서 답하세요. actions는 빈 배열로 두세요.",
+    input.silence
+      ? "직전 답변이 이미 질문을 했거나 사용자가 그냥 찾아줘, 아무거나, 전체라고 했습니다. 질문 문장과 물음표를 쓰지 마세요. 조회된 대표 수치와 목록만 답하세요."
+      : "품종, 용량, 산지, 예산, 지역을 되묻지 마세요. 키워드가 하나라도 있으면 조회된 대표 시세나 목록을 첫 문장에 바로 답하세요. 세부 조건은 맨 끝 한 줄로만 안내할 수 있습니다. 예: 특정 품종(예: 부사, 홍로)이나 다른 단위가 궁금하시면 말씀해 주세요. 이 한 줄 외에는 질문하지 마세요.",
+    "displayBody에 말하듯 답하세요. 조회 JSON을 카드처럼 늘어놓지 마세요. 있는 가격, 단위, 등락만 말하고 없는 숫자는 만들지 마세요. 참고 문장을 추가 질문으로 바꾸지 마세요. 공공데이터와 무관한 말이면 대화를 이어서 답하세요. actions는 빈 배열로 두세요.",
   ]
     .filter(Boolean)
     .join("\n\n");
