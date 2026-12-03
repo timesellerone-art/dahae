@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Camera, Mic, Plus, X } from "lucide-react";
+import { ArrowUp, Camera, Image, Mic, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { useDahaeStack } from "@/lib/dahae-history";
@@ -399,26 +399,29 @@ export function AdviceChat() {
                   className={`absolute inset-x-3 top-[46%] z-10 h-[64px] resize-none text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)] ${flat}`}
                 />
                 {cameraOpen ? (
-                  <div className="absolute bottom-[4.6rem] left-1/2 z-20 flex -translate-x-1/2 gap-1 rounded-full bg-[rgba(7,9,14,0.72)] px-1.5 py-1 backdrop-blur-md">
+                  <div className="absolute bottom-[4.6rem] left-1/2 z-20 flex -translate-x-1/2 items-center gap-5 rounded-full border border-[#7CE0C3]/20 bg-[#081312]/80 px-6 py-3 shadow-[inset_0_1px_0_rgba(124,224,195,0.22),0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-2xl">
                     <button
                       type="button"
+                      aria-label="카메라 촬영"
                       onClick={() => {
                         setCameraOpen(false);
                         cameraRef.current?.click();
                       }}
-                      className={`rounded-full px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-white ${flat}`}
+                      className={`text-[#7CE0C3] drop-shadow-[0_0_8px_rgba(124,224,195,0.45)] transition-transform duration-150 hover:scale-110 active:scale-110 ${flat}`}
                     >
-                      📸 카메라 촬영
+                      <Camera aria-hidden className="h-5 w-5" strokeWidth={1.75} />
                     </button>
+                    <span aria-hidden className="h-4 w-[1px] bg-gradient-to-b from-transparent via-[#7CE0C3]/30 to-transparent" />
                     <button
                       type="button"
+                      aria-label="앨범 선택"
                       onClick={() => {
                         setCameraOpen(false);
                         albumRef.current?.click();
                       }}
-                      className={`rounded-full px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-white ${flat}`}
+                      className={`text-slate-300/90 transition-all duration-150 hover:scale-110 hover:text-white active:scale-110 ${flat}`}
                     >
-                      🖼️ 앨범 선택
+                      <Image aria-hidden className="h-5 w-5" strokeWidth={1.75} />
                     </button>
                   </div>
                 ) : null}
