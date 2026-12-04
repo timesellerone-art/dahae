@@ -129,6 +129,8 @@ export function AdviceChat() {
   const [planOpen, setPlanOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(PLAN_CARDS[1]);
   const [begNote, setBegNote] = useState("");
+  const [shareNote, setShareNote] = useState("");
+  const [shareBusy, setShareBusy] = useState(false);
   const [lockNote, setLockNote] = useState("");
   const [adOpen, setAdOpen] = useState(false);
   const [adultOk, setAdultOk] = useState(false);
@@ -567,6 +569,56 @@ export function AdviceChat() {
   sendRef.current = send;
 
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
+
+  async function shareStudy() {
+    if (!latest || latest.lane !== "study" || latest.onetaLock || shareBusy) return;
+    const index = messages.lastIndexOf(latest);
+    let question = "";
+    for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+      const message = messages[cursor];
+      if (message?.role === "user") {
+        question = message.text;
+        break;
+      }
+    }
+    const id = crypto.randomUUID();
+    const url = `${window.location.origin}/share/${id}`;
+    const preview = question.replace(/\(사진을 첨부했어요\)/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+    setShareNote("");
+    setShareBusy(true);
+    const pending = fetch("/api/study-share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, question, answer: latest.text }),
+    });
+    let opened = false;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: "ORBA 1타 AI 정밀 풀이", text: preview || "1타 강사 정밀 풀이", url });
+        opened = true;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          setShareBusy(false);
+          void pending.catch(() => undefined);
+          return;
+        }
+      }
+    }
+    const response = await pending.catch(() => null);
+    const data = (await response?.json().catch(() => null)) as { id?: string; error?: string } | null;
+    setShareBusy(false);
+    if (!response?.ok || !data?.id) {
+      setShareNote(data?.error || "공유 링크를 만들지 못했어요.");
+      return;
+    }
+    if (opened) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareNote("공유 링크가 복사되었습니다");
+    } catch {
+      setShareNote(url);
+    }
+  }
   const chips = latest && !busy ? (latest.quickReplies ?? []).slice(0, 3) : [];
   const statusText = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : busy ? "답변을 준비하고 있어요..." : "");
   const guide = statusText || (draft ? "" : ORB_HINT);
@@ -827,7 +879,16 @@ export function AdviceChat() {
                   ) : null}
                   {latest.lane === "study" ? (
                     <div className="mt-5">
-                      <p className="text-[14px] leading-snug text-[#F3F4F6]">1타 강사 정밀 풀이는 1타 스터디 패스에서 이어져요.</p>
+                      <button
+                        type="button"
+                        onClick={() => void shareStudy()}
+                        disabled={shareBusy}
+                        className="w-full rounded-full bg-[rgba(226,232,240,0.08)] py-3 text-[15px] font-medium text-[#E2E8F0] disabled:opacity-60"
+                      >
+                        📤 풀이 공유하기
+                      </button>
+                      {shareNote ? <p className="mt-2 text-center text-[13px] break-all text-[#7CE0C3]">{shareNote}</p> : null}
+                      <p className="mt-4 text-[14px] leading-snug text-[#F3F4F6]">1타 강사 정밀 풀이는 1타 스터디 패스에서 이어져요.</p>
                       <button type="button" onClick={() => void begPass("oneta_pass")} className="mt-2 text-[15px] font-medium text-[#2DD4BF]">
                         1타 스터디 패스 조르기
                       </button>
