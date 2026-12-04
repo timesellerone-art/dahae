@@ -94,8 +94,8 @@ export async function refreshAccount() {
     } else {
       hydrateRemain();
       const stored = readStored();
-      const remaining = stored == null ? data.remaining : Math.min(data.remaining, stored);
-      applyFreeRemaining(remaining);
+      const held = stored == null ? adFreeRemaining : Math.min(adFreeRemaining, stored);
+      applyFreeRemaining(Math.min(data.remaining, held));
     }
   }
   if (paid && data.until) {

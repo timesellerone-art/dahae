@@ -12,7 +12,7 @@ import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 import { adFreeLeft, applyFreeRemaining, emptyRemainSnapshot, hydrateRemain, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
 import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
-import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
+import type { AdviceActionCard, AdviceLocation } from "@/lib/types";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
@@ -67,6 +67,13 @@ function plainAnswer(text: string) {
   return text.replace(/\*\*/g, "").replace(DISCLOSURE_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+function dropFalseLink(text: string): string {
+  return text
+    .replace(/[^\n.!?。]*((아래|하단|밑).{0,20}(링크|카드|버튼|제휴)|제휴\s*링크|쿠팡\s*제휴)[^\n.!?。]*[.!?。]?/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function adviceReply(result: {
   displayBody: string;
   summarySpeech: string;
@@ -107,7 +114,7 @@ export function AdviceChat() {
   const [messages, setMessages] = useState<Bubble[]>([]);
   const [shot, setShot] = useState<Shot | null>(null);
   const [place, setPlace] = useState<AdviceLocation | null>(null);
-  const [profile, setProfile] = useState<Record<string, string>>({});
+  const [dots, setDots] = useState(FREE_DAILY_LIMIT);
   const [planOpen, setPlanOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(SUBSCRIPTIONS[0]);
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
@@ -162,6 +169,7 @@ export function AdviceChat() {
 
   useEffect(() => {
     hydrateRemain();
+    setDots(adFreeLeft());
     void locate();
     void refreshAccount();
     void loadKakao().catch(() => {});
@@ -194,10 +202,16 @@ export function AdviceChat() {
     };
   }, []);
 
-  function freeUser() {
+  useEffect(() => {
+    const stop = subscribeRemain(() => setDots(adFreeLeft()));
+    return () => {
+      stop();
+    };
+  }, []);
+
+  function paidPlan() {
     const current = JSON.parse(planRaw) as { plan?: string; active?: boolean };
-    const paidNow = Boolean(current.active && current.plan && current.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
-    return !paidNow;
+    return Boolean(current.active && current.plan && current.plan !== "free");
   }
 
   async function packPhoto(file: File): Promise<Shot> {
@@ -256,7 +270,6 @@ export function AdviceChat() {
     setMessages([]);
     setDraft("");
     setShot(null);
-    setProfile({});
     setBusy(false);
   }
 
@@ -362,7 +375,7 @@ export function AdviceChat() {
     const spoken = raw.trim();
     const image = imageOverride === undefined ? shot : imageOverride;
     if ((!spoken && !image) || busy) return;
-    if (freeUser() && adFreeLeft() <= 0) {
+    if (!paidPlan() && adFreeLeft() <= 0) {
       if (spoken) setDraft(spoken);
       setPlanOpen(true);
       return;
@@ -372,7 +385,6 @@ export function AdviceChat() {
     releaseMic();
     setHearing(false);
     setHeard("");
-    const history: ChatTurn[] = messages.slice(-6).map((message) => ({ role: message.role, text: message.text }));
     const shown = spoken || "이 사진 좀 봐줘";
     setMessages((current) => [...current, { role: "user", text: image ? `${shown}\n(사진을 첨부했어요)` : shown }]);
     setDraft("");
@@ -384,21 +396,21 @@ export function AdviceChat() {
         text: spoken,
         imageBase64: image?.base64,
         imageMimeType: image?.mimeType,
-        history,
+        history: [],
         timeoutMs: 45000,
         advice: true,
         location,
-        userProfile: profile,
       });
-      if (result.updatedProfile) setProfile((current) => ({ ...current, ...result.updatedProfile }));
-      if (freeUser()) {
-        const before = adFreeLeft();
-        const spent = Math.max(0, before - 1);
-        const next = typeof result.remaining === "number" ? Math.min(spent, result.remaining) : spent;
+      if (!paidPlan()) {
+        const next = Math.max(0, adFreeLeft() - 1);
         applyFreeRemaining(next);
+        setDots(next);
       }
       const reply = adviceReply(result);
       reply.shop = shopFor(spoken, image, reply);
+      if (!reply.shop && !reply.actionCard) {
+        reply.text = dropFalseLink(reply.text) || "이번 질문만 기준으로 답했어요.";
+      }
       setMessages((current) => [...current, reply]);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
@@ -420,7 +432,7 @@ export function AdviceChat() {
   const guide = statusText || (draft ? "" : ORB_HINT);
   const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
   const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
-  const freeLeft = remain === "광고 보고 무제한" ? 0 : Number(remain.match(/무광고\s*(\d+)/)?.[1] ?? FREE_DAILY_LIMIT);
+  const freeLeft = Math.max(0, Math.min(FREE_DAILY_LIMIT, dots));
   const flat = "border-none bg-transparent shadow-none ring-0 outline-none focus:border-none focus:bg-transparent focus:shadow-none focus:ring-0 focus:outline-none focus-visible:outline-none";
 
   function handleToggleSpeak() {
