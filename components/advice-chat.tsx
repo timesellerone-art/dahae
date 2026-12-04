@@ -12,7 +12,7 @@ import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 import { adFreeLeft, applyFreeRemaining, emptyRemainSnapshot, hydrateRemain, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
 import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
-import type { AdviceActionCard, AdviceLocation } from "@/lib/types";
+import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
@@ -386,6 +386,7 @@ export function AdviceChat() {
     setHearing(false);
     setHeard("");
     const shown = spoken || "이 사진 좀 봐줘";
+    const history: ChatTurn[] = messages.slice(-12).map((message) => ({ role: message.role, text: message.text }));
     setMessages((current) => [...current, { role: "user", text: image ? `${shown}\n(사진을 첨부했어요)` : shown }]);
     setDraft("");
     setShot(null);
@@ -396,7 +397,7 @@ export function AdviceChat() {
         text: spoken,
         imageBase64: image?.base64,
         imageMimeType: image?.mimeType,
-        history: [],
+        history,
         timeoutMs: 45000,
         advice: true,
         location,

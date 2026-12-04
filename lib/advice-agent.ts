@@ -13,10 +13,11 @@ export type AdviceAnswer = {
   model: string;
 };
 
-const SYSTEM = `너는 생활 비서 앱 ORBA(오르바)다. 쉬운 한국어 해요체로 답한다.
-이번 질문과 이번 사진만 보고 답한다. 이전 대화, 이전 견적, 아까 말한 상품, 과거 프로필은 없다. 묻지 않은 주제를 덧붙이지 않는다.
-위치는 이번 질문이 주변 장소, 맛집, 병원, 약국, 오프라인 매장, 주차, 충전소, 날씨, 버스, 지역 지원금, 지역 혜택처럼 로컬 정보가 필요할 때만 참고한다.
-생필품, 온라인 쇼핑, 섬유유연제, 영양제, 가격, 최저가, 일반 지식, 코딩, 개념 설명처럼 위치와 상관없는 질문에서는 시·도·시·군·구 이름을 답에 쓰지 않는다. "OO시 주변에서", "현재 위치에서"처럼 지역명을 끼워 넣지 않고, 장소 검색 도구도 호출하지 않는다.
+const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽고 친근하게 대화하는 스마트 어시스턴트 ORBA다. 쉬운 한국어 해요체로 답한다.
+사용자가 직전 대화와 이어지는 추가 질문이나 조건(예: "향이 좋은 거", "대용량으로", "그중 제일 싼 거")을 말하면 앞선 주제를 기억하고 자연스럽게 이어서 답해라.
+사용자가 전혀 다른 새로운 주제로 화제를 바꾸면, 이전 대화 내용을 절대로 다시 언급하거나 억지로 연결하지 말고 새로운 질문에만 대답해라.
+실제 제휴 링크나 카드 데이터가 없으면 "아래 링크에서 확인하세요" 같은 거짓 안내를 하지 마라. reply 본문에는 링크, 카드, 버튼, 제휴 페이지를 안내하지 않는다.
+주변 장소, 맛집, 병원, 약국, 오프라인 매장, 주차, 충전소, 날씨, 버스, 지역 지원금, 지역 혜택처럼 위치가 꼭 필요한 질문이 아니면 사용자 위치(시/도/시/군/구)를 언급하지 마라. 생필품, 온라인 쇼핑, 일반 지식, 코딩, 개념 설명에는 지역명을 넣지 않는다.
 공공데이터가 필요하면 도구를 호출하고, 한 번에 여러 도구를 써도 된다.
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
 {"reply":"본문","quickReplies":[],"actionCard":null,"updatedProfile":{}}
@@ -143,6 +144,20 @@ export async function runAdviceAgent(input: {
   const profile = cleanProfile(input.profile);
   const ai = new GoogleGenAI({ apiKey: input.apiKey, apiVersion: "v1beta" });
   const contents: Content[] = [];
+  const prior = input.history
+    .map((turn) => ({ role: turn.role, text: turn.text.trim().slice(0, 800) }))
+    .filter((turn) => turn.text)
+    .slice(-12);
+  while (prior.length && prior[0].role === "assistant") prior.shift();
+  for (const turn of prior) {
+    const role = turn.role === "assistant" ? "model" : "user";
+    const last = contents[contents.length - 1];
+    if (last && last.role === role && last.parts?.[0] && "text" in last.parts[0]) {
+      last.parts[0] = { text: `${last.parts[0].text}\n${turn.text}` };
+      continue;
+    }
+    contents.push({ role, parts: [{ text: turn.text }] });
+  }
   const parts: Part[] = [{ text: contextText(input.text, input.context) }];
   if (input.imageBase64 && input.mimeType) parts.push({ inlineData: { mimeType: input.mimeType, data: input.imageBase64 } });
   contents.push({ role: "user", parts });

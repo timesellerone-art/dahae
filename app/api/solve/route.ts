@@ -367,9 +367,9 @@ export async function POST(request: Request) {
   const coords = validCoord(body.lat, body.lng) ? { lat: body.lat as number, lng: body.lng as number } : null;
   const holiday = /휴일|공휴/.test(text);
   const history = Array.isArray(body.history)
-    ? body.history.slice(-6).flatMap((turn) => {
+    ? body.history.slice(-12).flatMap((turn) => {
         if (!turn || (turn.role !== "user" && turn.role !== "assistant")) return [];
-        const line = String(turn.text ?? "").trim().slice(0, 500);
+        const line = String(turn.text ?? "").trim().slice(0, 800);
         return line ? [{ role: turn.role, text: line }] : [];
       })
     : [];
@@ -378,16 +378,9 @@ export async function POST(request: Request) {
 
   if (advice) {
     const apiKey = process.env.GEMINI_API_KEY;
-    const soft = (): SolveResult => ({
-      intent: "GENERAL_HELP",
-      summarySpeech: "지금은 문장으로 정리하기가 어려워요. 지역이나 찾고 싶은 이름을 한 번만 더 알려주시겠어요?",
-      displayTitle: "다시 물어볼게요",
-      displayBody: "지금은 문장으로 정리하기가 어려워요. 지역이나 찾고 싶은 이름을 한 번만 더 알려주시겠어요?",
-      riskLevel: "SAFE",
-      actions: [],
-      source: "guide",
-    });
-    if (!apiKey) return deliver(soft(), "guide", hasImage);
+    if (!apiKey) {
+      return NextResponse.json({ error: "잠시 후 다시 말씀해 주세요." }, { status: 503 });
+    }
     const saved = body.location && Number.isFinite(body.location.lat) && Number.isFinite(body.location.lng)
       ? { lat: body.location.lat, lng: body.location.lng, sido: body.location.sido, sigungu: body.location.sigungu }
       : coords;
@@ -395,12 +388,14 @@ export async function POST(request: Request) {
     try {
       const models = await flashModels(apiKey);
       const model = models[0];
-      if (!model) return deliver(soft(), "guide", hasImage);
+      if (!model) {
+        return NextResponse.json({ error: "잠시 후 다시 말씀해 주세요." }, { status: 503 });
+      }
       const answered = await runAdviceAgent({
         apiKey,
         model,
         text,
-        history: [],
+        history,
         profile: {},
         context: { lat: area?.lat, lng: area?.lng, sido: area?.sido, sigungu: area?.sigungu },
         imageBase64: hasImage ? imageBase64 : undefined,
@@ -424,7 +419,7 @@ export async function POST(request: Request) {
         actionCard: answered.actionCard ?? undefined,
       }, answered.model, hasImage);
     } catch {
-      return deliver(soft(), "guide", hasImage);
+      return NextResponse.json({ error: "방금 말은 이어서 이해하지 못했어요. 한 번만 더 말해 주실래요?" }, { status: 502 });
     }
   }
 
