@@ -26,9 +26,9 @@ export function normalizePaidPlan(value: unknown): PaidPlan | null {
 }
 
 export function metalName(plan: PaidPlan): string {
-  if (plan === "plus") return "브론즈";
-  if (plan === "unlimited") return "골드";
-  return "실버";
+  if (plan === "plus") return "플러스";
+  if (plan === "unlimited") return "투게더 무제한";
+  return "투게더";
 }
 
 export function planPrice(plan: PaidPlan): number {
@@ -38,5 +38,5 @@ export function planPrice(plan: PaidPlan): number {
 }
 
 export function metalLabel(plan: PaidPlan): string {
-  return `${metalName(plan)}(${planPrice(plan).toLocaleString("ko-KR")}원)`;
+  return `${metalName(plan)} ${planPrice(plan).toLocaleString("ko-KR")}원`;
 }

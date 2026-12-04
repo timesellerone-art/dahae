@@ -6,9 +6,9 @@ import { PLUS_ORDER_NAME, PLUS_PRICE, TOGETHER_ORDER_NAME, TOGETHER_PRICE, UNLIM
 import { metalLabel } from "@/lib/gift-labels";
 
 const PLANS: CheckoutPlan[] = [
-  { id: "plus", amount: PLUS_PRICE, orderName: PLUS_ORDER_NAME, label: "브론즈" },
-  { id: "together", amount: TOGETHER_PRICE, orderName: TOGETHER_ORDER_NAME, label: "실버" },
-  { id: "unlimited", amount: UNLIMITED_PRICE, orderName: UNLIMITED_ORDER_NAME, label: "골드" },
+  { id: "plus", amount: PLUS_PRICE, orderName: PLUS_ORDER_NAME, label: "플러스" },
+  { id: "together", amount: TOGETHER_PRICE, orderName: TOGETHER_ORDER_NAME, label: "투게더" },
+  { id: "unlimited", amount: UNLIMITED_PRICE, orderName: UNLIMITED_ORDER_NAME, label: "투게더 무제한" },
 ];
 
 const FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = {

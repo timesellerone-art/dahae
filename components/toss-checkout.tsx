@@ -11,6 +11,29 @@ export type CheckoutPlan = {
   label: string;
 };
 
+const PG_PENDING = "결제 시스템 연동 준비 중(PG 심사 중)입니다. 곧 이용하실 수 있습니다.";
+
+function PgPendingNotice({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 px-6" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pg-pending-title"
+        className="w-full max-w-sm rounded-3xl bg-[#12161F] px-5 py-6 text-center text-[#F3F4F6]"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <p id="pg-pending-title" className="text-[16px] leading-relaxed font-semibold">
+          {PG_PENDING}
+        </p>
+        <button type="button" onClick={onClose} className="mt-5 w-full rounded-full bg-[#2DD4BF] py-3 text-[16px] font-semibold text-[#07090E]">
+          확인
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function TossCheckout({
   plans,
   successUrl,
@@ -33,6 +56,7 @@ export function TossCheckout({
   const amountRef = useRef(amount ?? plans[0]?.amount ?? 0);
   amountRef.current = amount ?? plans[0]?.amount ?? 0;
   const [message, setMessage] = useState("");
+  const [pgNotice, setPgNotice] = useState(false);
   const clientKey = tossClientKey();
   const firstAmount = amountRef.current;
 
@@ -62,7 +86,10 @@ export function TossCheckout({
 
   const pay = useCallback(
     async (plan: CheckoutPlan) => {
-      if (!clientKey) return;
+      if (!clientKey) {
+        setPgNotice(true);
+        return;
+      }
       const widgets = widgetsRef.current;
       if (!widgets) {
         setMessage("결제 화면을 아직 준비하지 못했어요.");
@@ -88,8 +115,7 @@ export function TossCheckout({
   }, [onPayRef, pay]);
 
   if (!clientKey) {
-    if (buttonless) return null;
-    return <p className="rounded-2xl bg-white p-4 font-bold">결제 연결 전이에요. 키를 넣으면 이 화면에서 바로 결제할 수 있어요.</p>;
+    return pgNotice ? <PgPendingNotice onClose={() => setPgNotice(false)} /> : null;
   }
 
   if (buttonless) {
