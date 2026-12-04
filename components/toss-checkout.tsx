@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PaidPlan } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
 import { createOrderId, loadTossPayments, tossClientKey, type TossWidgets } from "@/lib/toss";
 
 export type CheckoutPlan = {
-  id: "plus" | "together" | "unlimited";
+  id: PaidPlan;
   amount: number;
   orderName: string;
   label: string;

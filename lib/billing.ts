@@ -1,4 +1,4 @@
-import { REWARD_BONUS, type PaidPlan } from "@/lib/constants";
+import { canonicalPaidPlan, isPairPlan, REWARD_BONUS, type PaidPlan } from "@/lib/constants";
 import { findLink } from "@/lib/links";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 import { seoulDay } from "@/lib/seoul-time";
@@ -34,7 +34,7 @@ export async function readSubscription(deviceId: string): Promise<StoredSub | nu
       .limit(1)
       .maybeSingle();
     if (!error && data?.current_period_end && new Date(data.current_period_end).getTime() > Date.now()) {
-      const planName: PaidPlan = data.plan === "unlimited" ? "unlimited" : data.plan === "together" ? "together" : "plus";
+      const planName = canonicalPaidPlan(data.plan) ?? "plus";
       const stored: StoredSub = {
         plan: planName,
         until: data.current_period_end,
@@ -84,16 +84,18 @@ export async function resolvePlan(deviceId: string, claimedPlan: string | null):
         : link.owner_device_id
       : "";
   const partner = partnerId ? await readSubscription(partnerId) : null;
-  if (own?.plan === "unlimited" || partner?.plan === "unlimited") return "unlimited";
+  if (own?.plan === "oneta_pass") return "oneta_pass";
+  if (own?.plan === "together_unlimited" || partner?.plan === "together_unlimited") return "together_unlimited";
   if (own?.plan === "together" || partner?.plan === "together") return "together";
   if (own) return own.plan;
-  if (!getAdminSupabase() && (claimedPlan === "plus" || claimedPlan === "together" || claimedPlan === "unlimited")) return claimedPlan;
+  const claimed = canonicalPaidPlan(claimedPlan);
+  if (!getAdminSupabase() && claimed) return claimed;
   return "free";
 }
 
 export async function partnerIds(deviceId: string, plan: PlanName): Promise<string[]> {
   if (!deviceId) return [];
-  if (plan !== "together" && plan !== "unlimited") return [deviceId];
+  if (!isPairPlan(plan)) return [deviceId];
   const link = await findLink(deviceId);
   if (link?.status === "active" && link.member_device_id) {
     return [link.owner_device_id, link.member_device_id];

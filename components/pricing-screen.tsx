@@ -17,6 +17,11 @@ import {
   TOGETHER_MONTHLY_LIMIT,
   TOGETHER_ORDER_NAME,
   TOGETHER_PRICE,
+  TOGETHER_UNLIMITED_ORDER_NAME,
+  TOGETHER_UNLIMITED_PRICE,
+  ONETA_ORDER_NAME,
+  ONETA_PRICE,
+  ONETA_DAILY_PRECISE,
 } from "@/lib/constants";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 
@@ -30,6 +35,18 @@ const togetherPlan: CheckoutPlan = {
   amount: TOGETHER_PRICE,
   orderName: TOGETHER_ORDER_NAME,
   label: "함께 쓰기 시작하기",
+};
+const unlimitedPlan: CheckoutPlan = {
+  id: "together_unlimited",
+  amount: TOGETHER_UNLIMITED_PRICE,
+  orderName: TOGETHER_UNLIMITED_ORDER_NAME,
+  label: "투게더 무제한",
+};
+const onetaPlan: CheckoutPlan = {
+  id: "oneta_pass",
+  amount: ONETA_PRICE,
+  orderName: ONETA_ORDER_NAME,
+  label: "1타 스터디 패스",
 };
 
 function Perk({ children, light = false }: { children: React.ReactNode; light?: boolean }) {
@@ -133,11 +150,37 @@ export function PricingScreen() {
             함께 쓰기 시작하기
           </button>
         </article>
+        <article className="rounded-[28px] bg-white p-5" style={{ boxShadow: SOFT }}>
+          <h2 className="text-[24px] font-black tracking-[-0.04em] text-[#1F2937]">투게더 무제한</h2>
+          <p className="mt-2 text-[28px] leading-none font-black tracking-[-0.04em] text-[#1B4332]">
+            월 {TOGETHER_UNLIMITED_PRICE.toLocaleString("ko-KR")}원
+          </p>
+          <ul className="mt-4 flex flex-col gap-2.5">
+            <Perk>2인 · 횟수 제한 없는 완전 무제한</Perk>
+            <Perk>모든 광고 완전 제거</Perk>
+          </ul>
+          <button type="button" onClick={() => void payRef.current(unlimitedPlan)} className={`${GREEN_BUTTON} mt-4`}>
+            투게더 무제한 시작하기
+          </button>
+        </article>
+        <article className="rounded-[28px] bg-[#10211C] p-5 text-white">
+          <h2 className="text-[24px] font-black tracking-[-0.04em]">1타 스터디 패스</h2>
+          <p className="mt-2 text-[28px] leading-none font-black tracking-[-0.04em] text-[#7CE0C3]">
+            월 {ONETA_PRICE.toLocaleString("ko-KR")}원
+          </p>
+          <ul className="mt-4 flex flex-col gap-2.5">
+            <Perk light>전 과목 1타 강사 정밀 풀이 1일 {ONETA_DAILY_PRECISE}회</Perk>
+            <Perk light>평가원 기출 DB · 오답노트 · 광고 제거</Perk>
+          </ul>
+          <button type="button" onClick={() => void payRef.current(onetaPlan)} className={`${GREEN_BUTTON} mt-4`}>
+            1타 스터디 패스 시작하기
+          </button>
+        </article>
         <TossCheckout
           orderPrefix=""
           successUrl="/pricing/success"
           failUrl="/pricing/fail"
-          plans={[plusPlan, togetherPlan]}
+          plans={[plusPlan, togetherPlan, unlimitedPlan, onetaPlan]}
           buttonless
           onPayRef={bindPay}
         />

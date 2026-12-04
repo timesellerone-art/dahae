@@ -1,4 +1,5 @@
 import { partnerIds, resolvePlan, type PlanName } from "@/lib/billing";
+import { preciseRemaining } from "@/lib/precise-quota";
 import {
   FREE_DAILY_LIMIT,
   PLUS_DAILY_LIMIT,
@@ -36,7 +37,7 @@ async function usageCount(
 }
 
 function limits(plan: PlanName): { daily: number; monthly: number | null } {
-  if (plan === "unlimited") return { daily: Number.POSITIVE_INFINITY, monthly: null };
+  if (plan === "together_unlimited" || plan === "oneta_pass") return { daily: Number.POSITIVE_INFINITY, monthly: null };
   if (plan === "together") return { daily: TOGETHER_DAILY_LIMIT, monthly: TOGETHER_MONTHLY_LIMIT };
   if (plan === "plus") return { daily: PLUS_DAILY_LIMIT, monthly: PLUS_MONTHLY_LIMIT };
   return { daily: FREE_DAILY_LIMIT, monthly: null };
@@ -45,6 +46,11 @@ function limits(plan: PlanName): { daily: number; monthly: number | null } {
 export async function describeQuota(deviceId: string, claimedPlan: string | null) {
   const plan = await resolvePlan(deviceId, claimedPlan);
   const ids = await partnerIds(deviceId, plan);
+  if (plan === "together_unlimited") return { plan, remaining: null, limit: null };
+  if (plan === "oneta_pass") {
+    const left = await preciseRemaining(deviceId, plan);
+    return { plan, remaining: left, limit: 60 };
+  }
   if (plan === "free") {
     const dailyCount = ids.length
       ? await usageCount(ids, `${seoulDay()}T00:00:00+09:00`, (id) => `${id}:d:${seoulDay()}`)
@@ -63,7 +69,7 @@ export async function assertQuota(
   claimedPlan: string | null,
 ): Promise<{ ok: true } | { ok: false; message: string; canReward: boolean; offerGift: boolean }> {
   const plan = await resolvePlan(deviceId, claimedPlan);
-  if (plan === "unlimited") return { ok: true };
+  if (plan === "together_unlimited" || plan === "oneta_pass") return { ok: true };
   const ids = await partnerIds(deviceId, plan);
   const day = seoulDay();
   const month = seoulMonth();

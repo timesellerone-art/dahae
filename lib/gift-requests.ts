@@ -1,6 +1,6 @@
 import type { PaidPlan } from "@/lib/constants";
 import { cleanDeviceId } from "@/lib/device";
-import { isGiftRequestId, isPaidPlan } from "@/lib/gift-labels";
+import { isGiftRequestId, normalizePaidPlan } from "@/lib/gift-labels";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 
 export type GiftRequest = {
@@ -54,13 +54,14 @@ function asRequest(row: {
   status?: string;
   created_at?: string;
 }): GiftRequest | null {
-  if (!row.id || !isGiftRequestId(row.id) || !row.requester_user_id || !isPaidPlan(row.requested_plan)) return null;
+  const requested = normalizePaidPlan(row.requested_plan);
+  if (!row.id || !isGiftRequestId(row.id) || !row.requester_user_id || !requested) return null;
   if (row.status !== "pending" && row.status !== "completed") return null;
   return {
     id: row.id,
     requester_user_id: row.requester_user_id,
-    requested_plan: row.requested_plan,
-    paid_plan: isPaidPlan(row.paid_plan) ? row.paid_plan : null,
+    requested_plan: requested,
+    paid_plan: normalizePaidPlan(row.paid_plan),
     status: row.status,
     created_at: row.created_at || new Date().toISOString(),
   };

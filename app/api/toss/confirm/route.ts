@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { activateSubscription } from "@/lib/billing";
-import { PLUS_DAYS, PLUS_PRICE, TOGETHER_PRICE, UNLIMITED_PRICE, type PaidPlan } from "@/lib/constants";
+import { isPairPlan, ONETA_PRICE, PLUS_DAYS, PLUS_PRICE, TOGETHER_PRICE, TOGETHER_UNLIMITED_PRICE, type PaidPlan } from "@/lib/constants";
 import { cleanDeviceId } from "@/lib/device";
 import { isGiftRequestId } from "@/lib/gift-labels";
 import { completeGiftRequest, readGiftRequest } from "@/lib/gift-requests";
@@ -9,7 +9,8 @@ import { ensureLinkForPayment } from "@/lib/links";
 function planOf(amount: number): PaidPlan | null {
   if (amount === PLUS_PRICE) return "plus";
   if (amount === TOGETHER_PRICE) return "together";
-  if (amount === UNLIMITED_PRICE) return "unlimited";
+  if (amount === TOGETHER_UNLIMITED_PRICE) return "together_unlimited";
+  if (amount === ONETA_PRICE) return "oneta_pass";
   return null;
 }
 
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
     amount,
   });
   const isGift = Boolean(cleanDeviceId(body.recipientId)) || orderId.startsWith("gift");
-  const shared = plan === "together" || plan === "unlimited";
+  const shared = isPairPlan(plan);
   let connectCode: string | null = null;
   if (!gift && (isGift || shared)) {
     const member = payer && payer !== recipient ? payer : null;

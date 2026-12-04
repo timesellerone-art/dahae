@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   if (!deviceId) return NextResponse.json({ plan, until: null, remaining: snapshot.remaining });
   const sub = await readSubscription(deviceId);
   let until = sub?.until ?? null;
-  if ((plan === "together" || plan === "unlimited") && !until) {
+  if ((plan === "together" || plan === "together_unlimited") && !until) {
     const link = await findLink(deviceId);
     const partnerId =
       link?.status === "active" && link.member_device_id

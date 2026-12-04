@@ -17,7 +17,9 @@ import { questionNeedsPlace, runAdviceAgent } from "@/lib/advice-agent";
 import { enforceOfficialExam, matchVerifiedExam } from "@/lib/past-exam";
 import { resolveAdviceArea } from "@/lib/geo";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
-import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
+import { isStudyQuestion, parseUserProfile, profileInstruction } from "@/lib/user-profile";
+import { resolvePlan } from "@/lib/billing";
+import { ONETA_UPSELL, PRECISE_FALLBACK_NOTICE, preciseMode, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
@@ -306,6 +308,8 @@ export async function POST(request: Request) {
     );
   }
 
+  let preciseKind: "oneta" | "trial" | null = null;
+  let preciseFast = false;
   const deliver = async (
     result: SolveResult,
     model: string,
@@ -337,9 +341,19 @@ export async function POST(request: Request) {
         locked.actions = locked.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
       }
     }
+    if (preciseFast) {
+      if (!locked.displayBody.startsWith(PRECISE_FALLBACK_NOTICE)) {
+        locked.displayBody = `${PRECISE_FALLBACK_NOTICE}\n\n${locked.displayBody}`;
+      }
+      if (!locked.summarySpeech.startsWith(PRECISE_FALLBACK_NOTICE)) {
+        locked.summarySpeech = `${PRECISE_FALLBACK_NOTICE} ${locked.summarySpeech}`;
+      }
+    }
     if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
-    await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model, adFreeExempt });
+    const markedModel = preciseKind ? `${model}${preciseKind === "oneta" ? "|oneta-precise" : "|precise-trial"}` : model;
+    await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
+    if (preciseKind) rememberPrecise(deviceId, preciseKind);
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
     return NextResponse.json({ ...locked, remaining: quotaAfter.remaining });
   };
@@ -378,7 +392,40 @@ export async function POST(request: Request) {
     : [];
   const advice = body.advice === true;
   const userProfile = parseUserProfile(body.userProfile);
-  const profileNote = userProfile ? profileInstruction(userProfile, text) : "";
+  const study = isStudyQuestion(text);
+  let solveMode: "precise" | "fast" | "normal" = "normal";
+  if (study) {
+    const plan = await resolvePlan(deviceId, claimedPlan);
+    const mode = await preciseMode(deviceId, plan);
+    if (mode === "upsell") {
+      return deliver(
+        {
+          intent: "GENERAL_HELP",
+          summarySpeech: ONETA_UPSELL,
+          displayTitle: "1타 스터디 패스",
+          displayBody: ONETA_UPSELL,
+          riskLevel: "SAFE",
+          actions: [],
+          source: "guide",
+          category: "general",
+          actionMode: "simple_qa",
+          offerOneta: true,
+        },
+        "guide",
+        hasImage,
+      );
+    }
+    solveMode = mode;
+    preciseFast = mode === "fast";
+    if (mode === "precise") preciseKind = plan === "oneta_pass" ? "oneta" : "trial";
+  }
+  const profileNote = userProfile
+    ? profileInstruction(userProfile, text, solveMode === "normal" ? "normal" : solveMode)
+    : solveMode === "precise"
+      ? "이번 학습 질문은 1타 강사 정밀 풀이다. 정답을 먼저 말하고 단계를 빠짐없이 전개하라."
+      : solveMode === "fast"
+        ? "이번 학습 질문은 빠른 기본 풀이다. 정답과 짧은 이유만 말하고 심층 풀이는 하지 마라."
+        : "";
   const places = !advice && placeKind && placeKinds.length === 1 && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
 
   if (advice) {

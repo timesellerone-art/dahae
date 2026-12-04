@@ -82,10 +82,15 @@ export async function refreshAccount() {
   const response = await fetch(`/api/plan?deviceId=${encodeURIComponent(getDeviceId())}`);
   if (!response.ok) return;
   const data = (await response.json()) as { plan?: string; until?: string | null; remaining?: number };
-  const paid = data.plan === "plus" || data.plan === "together" || data.plan === "unlimited";
-  if (data.plan === "unlimited") {
+  const paid = data.plan === "plus" || data.plan === "together" || data.plan === "together_unlimited" || data.plan === "oneta_pass" || data.plan === "unlimited";
+  if (data.plan === "unlimited" || data.plan === "together_unlimited") {
     setRemainLabel("무제한");
-    if (data.until) setActivePlan("unlimited", data.until);
+    if (data.until) setActivePlan("together_unlimited", data.until);
+    return;
+  }
+  if (data.plan === "oneta_pass") {
+    setRemainLabel(typeof data.remaining === "number" ? `1타 정밀 ${data.remaining}회 남음` : "1타 정밀 하루 60회");
+    if (data.until) setActivePlan("oneta_pass", data.until);
     return;
   }
   if (typeof data.remaining === "number") {
@@ -99,6 +104,6 @@ export async function refreshAccount() {
     }
   }
   if (paid && data.until) {
-    setActivePlan(data.plan as "plus" | "together" | "unlimited", data.until);
+    setActivePlan(data.plan === "together" ? "together" : "plus", data.until);
   }
 }

@@ -92,6 +92,7 @@ export interface SolveResult {
   updatedProfile?: Record<string, string>;
   actionCard?: AdviceActionCard;
   remaining?: number;
+  offerOneta?: boolean;
 }
 
 export interface ChatTurn {

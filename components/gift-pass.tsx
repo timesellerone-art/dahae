@@ -1,15 +1,11 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
-import { PLUS_ORDER_NAME, PLUS_PRICE, TOGETHER_ORDER_NAME, TOGETHER_PRICE, UNLIMITED_ORDER_NAME, UNLIMITED_PRICE, type PaidPlan } from "@/lib/constants";
+import { type PaidPlan } from "@/lib/constants";
 import { metalLabel } from "@/lib/gift-labels";
-
-const PLANS: CheckoutPlan[] = [
-  { id: "plus", amount: PLUS_PRICE, orderName: PLUS_ORDER_NAME, label: "플러스" },
-  { id: "together", amount: TOGETHER_PRICE, orderName: TOGETHER_ORDER_NAME, label: "투게더" },
-  { id: "unlimited", amount: UNLIMITED_PRICE, orderName: UNLIMITED_ORDER_NAME, label: "투게더 무제한" },
-];
+import { ONETA_COMPARE, PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
+import { readUserProfile } from "@/lib/user-profile";
 
 const FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = {
   plus: {
@@ -22,15 +18,25 @@ const FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = 
     active: "border-2 border-[#E2E8F0] shadow-[0_0_22px_rgba(203,213,225,0.3)] bg-[#161B24]",
     price: "text-[#E2E8F0]",
   },
-  unlimited: {
+  together_unlimited: {
     idle: "border-[1.5px] border-[#F5D061]/75 bg-[#131918]/95",
     active: "border-2 border-[#FDE047] shadow-[0_0_26px_rgba(245,208,97,0.35)] bg-[#1A1C16]",
     price: "text-[#F5D061]",
   },
+  oneta_pass: {
+    idle: "border-[1.5px] border-[#7CE0C3]/70 bg-[#10211C]/95",
+    active: "border-2 border-[#2DD4BF] shadow-[0_0_26px_rgba(45,212,191,0.35)] bg-[#10211C]",
+    price: "text-[#7CE0C3]",
+  },
 };
 
 export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: PaidPlan }) {
-  const initial = PLANS.find((plan) => plan.id === requestedPlan) ?? PLANS[1];
+  const [teen, setTeen] = useState(false);
+  useEffect(() => {
+    setTeen(readUserProfile()?.ageGroup === "10대");
+  }, []);
+  const plans = plansForAge(teen ? "10대" : null);
+  const initial = plans.find((plan) => plan.id === requestedPlan) ?? PLAN_CARDS.find((plan) => plan.id === requestedPlan) ?? PLAN_CARDS[1];
   const [selected, setSelected] = useState<CheckoutPlan>(initial);
   const [pay, setPay] = useState<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const bindPay = useCallback((next: (plan: CheckoutPlan) => Promise<void>) => {
@@ -43,8 +49,9 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
       <h1 className="mt-3 text-[22px] leading-snug font-semibold">
         친구분이 [{metalLabel(requestedPlan)}] 이용권을 조르셨어요! 원하시는 이용권을 선택해 선물할 수 있습니다.
       </h1>
+      {teen ? <p className="mt-4 text-[14px] leading-snug text-[#F5D061]">{ONETA_COMPARE}</p> : null}
       <div className="mt-6 flex flex-col gap-2">
-        {PLANS.map((plan) => {
+        {plans.map((plan) => {
           const picked = selected.id === plan.id;
           const face = FACE[plan.id];
           return (
@@ -56,6 +63,7 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
             >
               <p className="text-[15px] font-semibold">{plan.label}</p>
               <p className={`mt-1 text-[18px] font-semibold ${face.price}`}>월 {plan.amount.toLocaleString("ko-KR")}원</p>
+              {"detail" in plan ? <p className="mt-1 text-[12px] text-[#9CA3AF]">{plan.detail}</p> : null}
             </button>
           );
         })}
@@ -69,7 +77,7 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
       </button>
       <div className="mt-4">
         <TossCheckout
-          plans={PLANS}
+          plans={plans}
           amount={selected.amount}
           orderPrefix="gift"
           successUrl={`/pricing/success?gift=${id}`}

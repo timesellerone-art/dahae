@@ -6,7 +6,8 @@ import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { useDahaeStack } from "@/lib/dahae-history";
 import { readPendingShare, sharedText } from "@/lib/share-client";
 import { getDeviceId } from "@/lib/device";
-import { FREE_DAILY_LIMIT, PLUS_MONTHLY_LIMIT, PLUS_ORDER_NAME, PLUS_PRICE, TOGETHER_MONTHLY_LIMIT, TOGETHER_ORDER_NAME, TOGETHER_PRICE, UNLIMITED_ORDER_NAME, UNLIMITED_PRICE } from "@/lib/constants";
+import { FREE_DAILY_LIMIT, type PaidPlan } from "@/lib/constants";
+import { ONETA_COMPARE, PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
@@ -22,19 +23,7 @@ const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
 const COUPANG_DISCLOSURE = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
 
-const SUBSCRIPTIONS: CheckoutPlan[] = [
-  { id: "plus", amount: PLUS_PRICE, orderName: PLUS_ORDER_NAME, label: "플러스" },
-  { id: "together", amount: TOGETHER_PRICE, orderName: TOGETHER_ORDER_NAME, label: "투게더" },
-  { id: "unlimited", amount: UNLIMITED_PRICE, orderName: UNLIMITED_ORDER_NAME, label: "투게더 무제한" },
-];
-
-const PLAN_DETAIL: Record<CheckoutPlan["id"], string> = {
-  plus: `1인 · 월 ${PLUS_MONTHLY_LIMIT.toLocaleString("ko-KR")}회 · 광고 제거`,
-  together: `2인 · 월 ${TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회 · 광고 제거`,
-  unlimited: "2인 · 횟수 제한 없는 완전 무제한 · 광고 제거",
-};
-
-const PLAN_FACE: Record<CheckoutPlan["id"], { idle: string; active: string; price: string }> = {
+const PLAN_FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = {
   plus: {
     idle: "border-[1.5px] border-[#CD7F32]/65 bg-[#12161F]/90",
     active: "border-2 border-[#D98A3C] shadow-[0_0_20px_rgba(205,127,50,0.3)] bg-[#191718]",
@@ -45,10 +34,15 @@ const PLAN_FACE: Record<CheckoutPlan["id"], { idle: string; active: string; pric
     active: "border-2 border-[#E2E8F0] shadow-[0_0_22px_rgba(203,213,225,0.3)] bg-[#161B24]",
     price: "text-[#E2E8F0]",
   },
-  unlimited: {
+  together_unlimited: {
     idle: "border-[1.5px] border-[#F5D061]/75 bg-[#131918]/95",
     active: "border-2 border-[#FDE047] shadow-[0_0_26px_rgba(245,208,97,0.35)] bg-[#1A1C16]",
     price: "text-[#F5D061]",
+  },
+  oneta_pass: {
+    idle: "border-[1.5px] border-[#7CE0C3]/70 bg-[#10211C]/95",
+    active: "border-2 border-[#2DD4BF] shadow-[0_0_26px_rgba(45,212,191,0.35)] bg-[#10211C]",
+    price: "text-[#7CE0C3]",
   },
 };
 
@@ -119,7 +113,7 @@ export function AdviceChat() {
   const [place, setPlace] = useState<AdviceLocation | null>(null);
   const [dots, setDots] = useState(FREE_DAILY_LIMIT);
   const [planOpen, setPlanOpen] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(SUBSCRIPTIONS[1]);
+  const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(PLAN_CARDS[1]);
   const [begNote, setBegNote] = useState("");
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
@@ -135,7 +129,7 @@ export function AdviceChat() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [, setSavedProfile] = useState<UserProfile | null>(null);
+  const [savedProfile, setSavedProfile] = useState<UserProfile | null>(null);
   const pendingProfileSend = useRef<{ raw: string; image?: Shot | null } | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const albumRef = useRef<HTMLInputElement>(null);
@@ -222,8 +216,11 @@ export function AdviceChat() {
   }, []);
 
   useEffect(() => {
-    if (planOpen) setSelectedPlan(SUBSCRIPTIONS[1]);
-  }, [planOpen]);
+    if (planOpen) {
+      const list = plansForAge(savedProfile?.ageGroup);
+      setSelectedPlan(savedProfile?.ageGroup === "10대" ? list[0] : (list.find((plan) => plan.id === "together") ?? list[0]));
+    }
+  }, [planOpen, savedProfile]);
 
   async function begPass() {
     setBegNote("");
@@ -475,6 +472,7 @@ export function AdviceChat() {
         applyFreeRemaining(next);
         setDots(next);
       }
+      if (result.offerOneta) setPlanOpen(true);
       const reply = adviceReply(result);
       reply.shop = shopFor(spoken, image, reply);
       if (!reply.shop && !reply.actionCard) {
@@ -781,8 +779,11 @@ export function AdviceChat() {
                     <X aria-hidden size={18} strokeWidth={1.5} />
                   </button>
                 </div>
+                {savedProfile?.ageGroup === "10대" ? (
+                  <p className="mt-3 text-[13px] leading-snug text-[#F5D061]">{ONETA_COMPARE}</p>
+                ) : null}
                 <div className="mt-4 flex flex-col gap-2">
-                  {SUBSCRIPTIONS.map((plan) => {
+                  {plansForAge(savedProfile?.ageGroup).map((plan) => {
                     const picked = selectedPlan.id === plan.id;
                     const face = PLAN_FACE[plan.id];
                     return (
@@ -794,7 +795,7 @@ export function AdviceChat() {
                       >
                         <p className="text-[15px] font-semibold text-[#F3F4F6]">{plan.label}</p>
                         <p className={`mt-1 text-[18px] font-semibold ${face.price}`}>월 {plan.amount.toLocaleString("ko-KR")}원</p>
-                        <p className="mt-1 text-[12px] text-[#9CA3AF]">{PLAN_DETAIL[plan.id]}</p>
+                        <p className="mt-1 text-[12px] text-[#9CA3AF]">{plan.detail}</p>
                       </button>
                     );
                   })}
@@ -818,7 +819,7 @@ export function AdviceChat() {
                   orderPrefix=""
                   successUrl="/pricing/success"
                   failUrl="/pricing/fail"
-                  plans={SUBSCRIPTIONS}
+                  plans={plansForAge(savedProfile?.ageGroup)}
                   amount={selectedPlan.amount}
                   buttonless
                   onPayRef={bindPay}
