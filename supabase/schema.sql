@@ -154,3 +154,24 @@ create table if not exists public.orba_accounts (
 );
 
 alter table public.orba_accounts enable row level security;
+
+-- 1타 오답노트. 공유 public.users 는 변경하지 않고 이 테이블만 추가한다.
+create table if not exists public.study_wrong_notes (
+  id uuid primary key,
+  user_id uuid not null,
+  subject text not null default '',
+  unit text not null default '',
+  seen text not null default '',
+  summary text not null default '',
+  question text not null default '',
+  answer text not null default '',
+  photo_base64 text,
+  photo_mime text,
+  reviewed boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists study_wrong_notes_user_idx
+  on public.study_wrong_notes (user_id, created_at desc);
+
+alter table public.study_wrong_notes enable row level security;

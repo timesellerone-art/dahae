@@ -26,6 +26,8 @@ import { MinorConsent } from "@/components/minor-consent";
 import { isStudyQuestion, readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { ProblemPhoto } from "@/components/problem-photo";
 import { StudyBody } from "@/components/study-body";
+import { WrongNotesSheet } from "@/components/wrong-notes-sheet";
+import { buildWrongNote, pushWrongNote, rememberWrongNote, shrinkNotePhoto, subscribeWrongNotes, syncWrongNotes, wrongNoteCount } from "@/lib/wrong-notes";
 import { jpegFromSource } from "@/lib/image";
 import { presentStudy, speakMath } from "@/lib/math-text";
 
@@ -70,6 +72,7 @@ type Bubble = {
   lane?: "product" | "study" | "living" | "general";
   speech?: string;
   photo?: Shot;
+  noteSaved?: boolean;
 };
 
 const DISCLOSURE_LINE = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?|일정액의 수수료를 제공받을 수 있습니다\.?/g;
@@ -145,7 +148,9 @@ export function AdviceChat() {
   const adBlocking = useRef(false);
   const pendingReply = useRef<Bubble | null>(null);
   const planAfterAd = useRef(false);
-  const { requestAccount } = useAccount();
+  const { account, requestAccount } = useAccount();
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [noteCount, setNoteCount] = useState(0);
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const resumePay = useCallback((pending: AuthPending) => {
     if (pending.kind !== "pay" || pending.returnTo !== "/") return;
@@ -153,6 +158,15 @@ export function AdviceChat() {
     if (plan) void payRef.current(plan);
   }, []);
   useAuthResume(resumePay);
+  useEffect(() => {
+    const read = () => setNoteCount(wrongNoteCount());
+    read();
+    return subscribeWrongNotes(read);
+  }, []);
+  useEffect(() => {
+    if (!account?.userId) return;
+    void syncWrongNotes();
+  }, [account?.userId]);
   function payPlan(plan: CheckoutPlan) {
     if (!adultOk) {
       setPayNote("미성년자 결제 안내에 동의해 주세요.");
@@ -543,6 +557,19 @@ export function AdviceChat() {
       if (!reply.shop && !reply.actionCard) {
         reply.text = dropFalseLink(reply.text) || "이번 질문만 기준으로 답했어요.";
       }
+      if (reply.lane === "study" && !reply.onetaLock && reply.text.trim().length >= 8) {
+        let photo: Shot | null = null;
+        if (reply.photo) {
+          try {
+            photo = await shrinkNotePhoto(reply.photo);
+          } catch {
+            photo = null;
+          }
+        }
+        const note = buildWrongNote({ question: shown, answer: reply.text, photo });
+        reply.noteSaved = rememberWrongNote(note);
+        if (reply.noteSaved) void pushWrongNote(note);
+      }
       queueAssistant(reply);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
@@ -692,6 +719,16 @@ export function AdviceChat() {
                     className="w-fit rounded-xl px-3.5 py-2 text-left text-[13px] font-medium whitespace-nowrap text-[#E5E7EB]"
                   >
                     내 정보
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setNotesOpen(true);
+                    }}
+                    className="w-fit rounded-xl px-3.5 py-2 text-left text-[13px] font-medium whitespace-nowrap text-[#E5E7EB]"
+                  >
+                    📚 내 오답노트
                   </button>
                   <a
                     href="/subscription"
@@ -846,6 +883,7 @@ export function AdviceChat() {
                   <div className="flex items-start gap-3">
                     {latest.lane === "study" ? (
                       <div className="min-w-0 flex-1">
+                        {latest.noteSaved ? <p className="mb-3 inline-flex rounded-full bg-[#10211C] px-2.5 py-1 text-[12px] font-medium text-[#7CE0C3]">✓ 오답노트에 자동 저장됨</p> : null}
                         {latest.photo ? <ProblemPhoto photo={latest.photo} /> : null}
                         <StudyBody text={latest.text} />
                       </div>
@@ -880,14 +918,23 @@ export function AdviceChat() {
                   ) : null}
                   {latest.lane === "study" ? (
                     <div className="mt-5">
-                      <button
-                        type="button"
-                        onClick={() => void shareStudy()}
-                        disabled={shareBusy}
-                        className="w-full rounded-full bg-[rgba(226,232,240,0.08)] py-3 text-[15px] font-medium text-[#E2E8F0] disabled:opacity-60"
-                      >
-                        📤 풀이 공유하기
-                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void shareStudy()}
+                          disabled={shareBusy}
+                          className="rounded-full bg-[rgba(226,232,240,0.08)] px-2 py-3 text-[13px] font-medium text-[#E2E8F0] disabled:opacity-60"
+                        >
+                          📤 풀이 공유하기
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNotesOpen(true)}
+                          className="rounded-full bg-[rgba(226,232,240,0.08)] px-2 py-3 text-[13px] font-medium text-[#E2E8F0]"
+                        >
+                          📚 내 오답노트 ({noteCount})
+                        </button>
+                      </div>
                       {shareNote ? <p className="mt-2 text-center text-[13px] break-all text-[#7CE0C3]">{shareNote}</p> : null}
                       <p className="mt-4 text-[14px] leading-snug text-[#F3F4F6]">1타 강사 정밀 풀이는 1타 스터디 패스에서 이어져요.</p>
                       <button type="button" onClick={() => void begPass("oneta_pass")} className="mt-2 text-[15px] font-medium text-[#2DD4BF]">
@@ -929,7 +976,8 @@ export function AdviceChat() {
               onClose={() => setProfileOpen(false)}
             />
           ) : null}
-          {planOpen ? (
+          <WrongNotesSheet open={notesOpen} onClose={() => setNotesOpen(false)} />
+      {planOpen ? (
             <div className="fixed inset-0 z-[90] flex items-end bg-black/50" onClick={() => setPlanOpen(false)}>
               <div
                 className="dahae-sheet flex max-h-[88%] w-full flex-col overflow-y-auto bg-[rgba(7,9,14,0.78)] px-5 pt-4 pb-[max(20px,env(safe-area-inset-bottom))] backdrop-blur-xl"
