@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { headers } from "next/headers";
+import { ProblemPhoto } from "@/components/problem-photo";
 import { StudyBody } from "@/components/study-body";
 import { readStudyShare, studyShareHeading } from "@/lib/study-share";
+import { studyShareBlurb } from "@/lib/study-share-text";
 
 export const instant = false;
 
@@ -18,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   await connection();
   const { id } = await params;
   const share = await readStudyShare(id);
-  const description = share?.summary || "학습 문제의 1타 강사 정밀 풀이";
+  const description = share ? studyShareBlurb(share.question, share.answer) : "학습 문제의 1타 강사 정밀 풀이";
   const headerList = await headers();
   const origin = pageOrigin(headerList.get("x-forwarded-host") || headerList.get("host"), headerList.get("x-forwarded-proto"));
   return {
@@ -30,6 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
       type: "article",
       siteName: "ORBA",
       url: `${origin}/share/${id}`,
+      images: [{ url: `${origin}/og.png`, width: 1200, height: 630, alt: "ORBA" }],
     },
   };
 }
@@ -61,7 +64,12 @@ export default async function StudySharePage({ params }: { params: Promise<{ id:
       <div className="mx-auto w-full max-w-[32rem]">
         <p className="text-[13px] font-semibold tracking-tight text-[#7CE0C3]">{TITLE}</p>
         <h1 className="mt-3 text-[20px] leading-snug font-bold break-keep">{studyShareHeading(share)}</h1>
-        <div className="mt-6">
+        {share.photo ? (
+          <div className="mt-6">
+            <ProblemPhoto photo={share.photo} />
+          </div>
+        ) : null}
+        <div className={share.photo ? "" : "mt-6"}>
           <StudyBody text={share.answer} />
         </div>
         <ShareCta />

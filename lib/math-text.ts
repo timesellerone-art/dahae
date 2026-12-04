@@ -227,8 +227,15 @@ export function speakMath(input: string): string {
     .trim();
 }
 
-export function presentStudy(input: string): string {
+function stripSpeechDump(input: string): string {
   return input
+    .replace(/"speech"\s*:\s*"(?:\\.|[^"\\])*"\s*,?/gi, "")
+    .replace(/\n[ \t]*"?speech"?[ \t]*[:：][ \t]*[^\n]*$/i, "")
+    .replace(/\n[ \t]*"?speech"?[ \t]*[:：]?[ \t]*\n[\s\S]*$/i, "");
+}
+
+export function presentStudy(input: string): string {
+  return stripSpeechDump(input)
     .replace(/```[a-z]*\n?([\s\S]*?)```/gi, "$1")
     .replace(/<\/?[a-zA-Z][^>\n]*>/g, "")
     .replace(/\/[^/\n]{1,48}\//g, (chunk) => (/[ˈˌəɪʊɛæɑɔʌθðʃʒŋɜː]/.test(chunk) ? "" : chunk))

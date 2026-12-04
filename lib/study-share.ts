@@ -1,7 +1,10 @@
 import { cache } from "react";
 import { getAdminSupabase } from "@/lib/supabase-admin";
+import { studyShareTitle } from "@/lib/study-share-text";
 
 const BUCKET = "study-shares";
+
+export type StudySharePhoto = { base64: string; mimeType: string };
 
 export type StudyShare = {
   id: string;
@@ -9,31 +12,30 @@ export type StudyShare = {
   answer: string;
   summary: string;
   createdAt: string;
+  photo: StudySharePhoto | null;
 };
 
 const memory = new Map<string, StudyShare>();
-
-const PHOTO_NOISE = /이 사진이 무엇인지|이 사진 좀 봐줘/;
 
 export function isStudyShareId(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
-function oneLine(value: string): string {
-  return value.replace(/\(사진을 첨부했어요\)/g, "").replace(/\s+/g, " ").trim();
-}
-
 export function studyShareSummary(question: string, answer: string): string {
-  const asked = oneLine(question);
-  const source = !asked || PHOTO_NOISE.test(asked) ? answer : asked;
-  const plain = source.replace(/\[[^\]]+\]/g, " ").replace(/\s+/g, " ").trim();
-  return (plain || "학습 문제 정밀 풀이").slice(0, 110);
+  return studyShareTitle(question, answer);
 }
 
-export function studyShareHeading(share: Pick<StudyShare, "question" | "summary">): string {
-  const asked = oneLine(share.question);
-  if (!asked || PHOTO_NOISE.test(asked)) return share.summary;
-  return asked;
+export function studyShareHeading(share: Pick<StudyShare, "question" | "answer">): string {
+  return studyShareTitle(share.question, share.answer);
+}
+
+function cleanSharePhoto(value: unknown): StudySharePhoto | null {
+  if (!value || typeof value !== "object") return null;
+  const photo = value as Partial<StudySharePhoto>;
+  const mimeType = photo.mimeType === "image/png" || photo.mimeType === "image/webp" ? photo.mimeType : "image/jpeg";
+  const base64 = typeof photo.base64 === "string" ? photo.base64.replace(/\s/g, "") : "";
+  if (base64.length < 32 || base64.length > 220_000 || !/^[A-Za-z0-9+/=]+$/.test(base64)) return null;
+  return { base64, mimeType };
 }
 
 async function ensureBucket(): Promise<void> {
@@ -45,9 +47,14 @@ async function ensureBucket(): Promise<void> {
   if (message.includes("exist") || message.includes("already") || message.includes("duplicate")) return;
 }
 
-export async function createStudyShare(question: string, answer: string, requestedId?: string): Promise<StudyShare | null> {
+export async function createStudyShare(question: string, answer: string, requestedId?: string, photo?: unknown): Promise<StudyShare | null> {
   const id = requestedId && isStudyShareId(requestedId) ? requestedId : crypto.randomUUID();
-  const cleanedQuestion = question.replace(/\u0000/g, "").trim().slice(0, 800);
+  const cleanedQuestion = question
+    .replace(/\u0000/g, "")
+    .replace(/이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘/g, "")
+    .replace(/\(사진을 첨부했어요\)/g, "")
+    .trim()
+    .slice(0, 800);
   const cleanedAnswer = answer.replace(/\u0000/g, "").trim().slice(0, 20000);
   if (cleanedAnswer.length < 20) return null;
   const row: StudyShare = {
@@ -56,6 +63,7 @@ export async function createStudyShare(question: string, answer: string, request
     answer: cleanedAnswer,
     summary: studyShareSummary(cleanedQuestion, cleanedAnswer),
     createdAt: new Date().toISOString(),
+    photo: cleanSharePhoto(photo),
   };
   const db = getAdminSupabase();
   if (!db) {
@@ -95,8 +103,9 @@ export const readStudyShare = cache(async (id: string): Promise<StudyShare | nul
       id,
       question: typeof parsed.question === "string" ? parsed.question : "학습 문제",
       answer: parsed.answer,
-      summary: typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary : studyShareSummary(parsed.question ?? "", parsed.answer),
+      summary: studyShareSummary(typeof parsed.question === "string" ? parsed.question : "", parsed.answer),
       createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : new Date().toISOString(),
+      photo: cleanSharePhoto(parsed.photo),
     };
     memory.set(id, row);
     return row;

@@ -11,6 +11,12 @@ export const metadata: Metadata = {
     template: "%s · ORBA",
   },
   description: "ORBA. 말하거나 찍으면 바로 도와주는 생활 비서",
+  openGraph: {
+    title: "ORBA",
+    description: "ORBA. 말하거나 찍으면 바로 도와주는 생활 비서",
+    siteName: "ORBA",
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "ORBA" }],
+  },
   applicationName: "ORBA",
   manifest: "/manifest.json",
   icons: {

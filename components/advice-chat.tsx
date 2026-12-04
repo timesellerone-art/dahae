@@ -27,6 +27,7 @@ import { isStudyQuestion, readUserProfile, restoreUserProfile, syncUserProfile, 
 import { ProblemPhoto } from "@/components/problem-photo";
 import { StudyBody } from "@/components/study-body";
 import { WrongNotesSheet } from "@/components/wrong-notes-sheet";
+import { studyShareBlurb } from "@/lib/study-share-text";
 import { buildWrongNote, pushWrongNote, rememberWrongNote, shrinkNotePhoto, subscribeWrongNotes, syncWrongNotes, wrongNoteCount } from "@/lib/wrong-notes";
 import { jpegFromSource } from "@/lib/image";
 import { presentStudy, speakMath } from "@/lib/math-text";
@@ -604,14 +605,17 @@ export function AdviceChat() {
     }
     const id = crypto.randomUUID();
     const url = `${window.location.origin}/share/${id}`;
-    const preview = question.replace(/\(사진을 첨부했어요\)/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+    const preview = studyShareBlurb(question, latest.text);
     setShareNote("");
     setShareBusy(true);
-    const pending = fetch("/api/study-share", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, question, answer: latest.text }),
-    });
+    const photoPromise = latest.photo ? shrinkNotePhoto(latest.photo).catch(() => null) : Promise.resolve(null);
+    const pending = photoPromise.then((photo) =>
+      fetch("/api/study-share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, question, answer: latest.text, photo }),
+      }),
+    );
     let opened = false;
     if (typeof navigator.share === "function") {
       try {
@@ -925,7 +929,7 @@ export function AdviceChat() {
                           disabled={shareBusy}
                           className="rounded-full bg-[rgba(226,232,240,0.08)] px-2 py-3 text-[13px] font-medium text-[#E2E8F0] disabled:opacity-60"
                         >
-                          📤 풀이 공유하기
+                          풀이 공유하기
                         </button>
                         <button
                           type="button"
