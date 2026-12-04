@@ -27,7 +27,7 @@ export async function requestSolve(input: {
   timeoutMs?: number;
   advice?: boolean;
   location?: AdviceLocation;
-  userProfile?: Record<string, string>;
+  userProfile?: { ageGroup: string; gender: string };
 }): Promise<SolveResult> {
   const body: SolveRequestBody = {
     text: input.text,

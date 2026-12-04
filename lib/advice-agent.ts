@@ -143,6 +143,7 @@ export async function runAdviceAgent(input: {
   history: Turn[];
   context: ToolContext;
   profile?: Record<string, string>;
+  profileNote?: string;
   imageBase64?: string;
   mimeType?: string;
   examHit?: ExamHit | null;
@@ -174,9 +175,13 @@ export async function runAdviceAgent(input: {
       model: input.model,
       contents,
       config: {
-        systemInstruction: input.examHit
-          ? `${SYSTEM}\n\n${input.examHit.sentence}\n이 문장을 reply 첫 문장에 그대로 쓰고, 다른 정답을 말하지 마라.`
-          : SYSTEM,
+        systemInstruction: [
+          SYSTEM,
+          input.profileNote,
+          input.examHit ? `${input.examHit.sentence}\n이 문장을 reply 첫 문장에 그대로 쓰고, 다른 정답을 말하지 마라.` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
         temperature: 0.4,
         maxOutputTokens: input.examHit ? 2800 : 1400,
         tools: [{ functionDeclarations: ADVICE_TOOL_DECLARATIONS }],

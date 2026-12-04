@@ -129,3 +129,13 @@ create table if not exists public.past_exam_questions (
 );
 
 alter table public.past_exam_questions enable row level security;
+
+-- ORBA 기기 프로필. 공유 public.users 는 변경하지 않는다.
+create table if not exists public.orba_user_profiles (
+  device_id text primary key,
+  age_group text not null,
+  gender text not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.orba_user_profiles enable row level security;

@@ -121,5 +121,5 @@ export interface SolveRequestBody {
   advice?: boolean;
   message?: string;
   location?: AdviceLocation;
-  userProfile?: Record<string, string>;
+  userProfile?: { ageGroup?: string; gender?: string };
 }

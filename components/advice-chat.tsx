@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Camera, Image, Mic, Plus, Volume2, X } from "lucide-react";
+import { ArrowUp, Camera, Image, Mic, Plus, Settings, Volume2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { useDahaeStack } from "@/lib/dahae-history";
@@ -14,7 +14,9 @@ import { metalLabel } from "@/lib/gift-labels";
 import { adFreeLeft, applyFreeRemaining, emptyRemainSnapshot, hydrateRemain, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
 import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
+import { ProfileSheet } from "@/components/profile-sheet";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
+import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
@@ -131,6 +133,10 @@ export function AdviceChat() {
   const [heard, setHeard] = useState("");
   const [voiceNote, setVoiceNote] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [, setSavedProfile] = useState<UserProfile | null>(null);
+  const pendingProfileSend = useRef<{ raw: string; image?: Shot | null } | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const albumRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
@@ -172,6 +178,10 @@ export function AdviceChat() {
   useEffect(() => {
     hydrateRemain();
     setDots(adFreeLeft());
+    void restoreUserProfile().then((saved) => {
+      setSavedProfile(saved);
+      if (!saved) setProfileOpen(true);
+    });
     void locate();
     void refreshAccount();
     void loadKakao().catch(() => {});
@@ -250,6 +260,15 @@ export function AdviceChat() {
         // 공유 시트를 닫아도 복사된 링크는 남긴다.
       }
     }
+  }
+
+  function commitProfile(next: UserProfile) {
+    setSavedProfile(next);
+    setProfileOpen(false);
+    void syncUserProfile(next);
+    const pending = pendingProfileSend.current;
+    pendingProfileSend.current = null;
+    if (pending) void send(pending.raw, pending.image);
   }
 
   function paidPlan() {
@@ -418,6 +437,11 @@ export function AdviceChat() {
     const spoken = raw.trim();
     const image = imageOverride === undefined ? shot : imageOverride;
     if ((!spoken && !image) || busy) return;
+    if (!readUserProfile()) {
+      pendingProfileSend.current = { raw: spoken, image };
+      setProfileOpen(true);
+      return;
+    }
     if (!paidPlan() && adFreeLeft() <= 0) {
       if (spoken) setDraft(spoken);
       setPlanOpen(true);
@@ -444,6 +468,7 @@ export function AdviceChat() {
         timeoutMs: 45000,
         advice: true,
         location,
+        userProfile: readUserProfile() ?? undefined,
       });
       if (!paidPlan()) {
         const next = Math.max(0, adFreeLeft() - 1);
@@ -511,7 +536,7 @@ export function AdviceChat() {
             <span className="inline-block bg-gradient-to-r from-white via-white/90 to-[#7CE0C3] bg-clip-text text-[15px] font-medium tracking-[0.28em] text-transparent">
               ORBA
             </span>
-            <div className="flex shrink-0 items-center">
+            <div className="relative flex shrink-0 items-center">
               <button type="button" onClick={() => setPlanOpen(true)} aria-label="구독 결제" className={`flex items-center gap-1.5 ${flat}`}>
                 {paid ? (
                   <span className="h-2.5 w-2.5 rounded-full border border-[#7CE0C3]" />
@@ -529,6 +554,29 @@ export function AdviceChat() {
               >
                 <Plus aria-hidden className="h-4 w-4" strokeWidth={1.5} />
               </button>
+              <button
+                type="button"
+                aria-label="설정"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((open) => !open)}
+                className={`ml-3 text-white/45 ${flat}`}
+              >
+                <Settings aria-hidden className="h-4 w-4" strokeWidth={1.5} />
+              </button>
+              {menuOpen ? (
+                <div className="absolute top-9 right-0 z-[95] min-w-[11rem] rounded-2xl border border-white/10 bg-[#12161F]/95 p-1 shadow-xl backdrop-blur">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setProfileOpen(true);
+                    }}
+                    className="w-full rounded-xl px-3 py-2 text-left text-[13px] text-[#E5E7EB]"
+                  >
+                    내 정보(연령·성별) 변경
+                  </button>
+                </div>
+              ) : null}
             </div>
           </header>
           {notice ? <p className="px-4 pb-1 text-[12px] leading-snug text-[#9CA3AF]">{notice}</p> : null}
@@ -708,6 +756,14 @@ export function AdviceChat() {
               ) : null}
             </div>
           </div>
+          {profileOpen ? (
+            <ProfileSheet
+              initial={readUserProfile()}
+              required={!readUserProfile()}
+              onSave={commitProfile}
+              onClose={() => setProfileOpen(false)}
+            />
+          ) : null}
           {planOpen ? (
             <div className="fixed inset-0 z-[90] flex items-end bg-black/50" onClick={() => setPlanOpen(false)}>
               <div

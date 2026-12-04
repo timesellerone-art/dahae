@@ -17,6 +17,7 @@ import { questionNeedsPlace, runAdviceAgent } from "@/lib/advice-agent";
 import { enforceOfficialExam, matchVerifiedExam } from "@/lib/past-exam";
 import { resolveAdviceArea } from "@/lib/geo";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
+import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
@@ -376,6 +377,8 @@ export async function POST(request: Request) {
       })
     : [];
   const advice = body.advice === true;
+  const userProfile = parseUserProfile(body.userProfile);
+  const profileNote = userProfile ? profileInstruction(userProfile, text) : "";
   const places = !advice && placeKind && placeKinds.length === 1 && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
 
   if (advice) {
@@ -404,7 +407,8 @@ export async function POST(request: Request) {
         model,
         text,
         history,
-        profile: {},
+        profile: userProfile ? { ageGroup: userProfile.ageGroup, gender: userProfile.gender } : {},
+        profileNote,
         context: { lat: area?.lat, lng: area?.lng, sido: area?.sido, sigungu: area?.sigungu },
         imageBase64: hasImage ? imageBase64 : undefined,
         mimeType: hasImage ? mimeType : undefined,
@@ -491,7 +495,13 @@ export async function POST(request: Request) {
       attempts,
       timeoutMs: examHit ? 25000 : undefined,
       maxOutputTokens: examHit ? 2800 : undefined,
-      systemInstruction: examHit ? `${SYSTEM_PROMPT}\n\n${examHit.sentence}\n이 문장을 displayBody 첫 줄에 그대로 쓰고, 다른 정답을 말하지 마라.` : undefined,
+      systemInstruction: [
+        SYSTEM_PROMPT,
+        profileNote,
+        examHit ? `${examHit.sentence}\n이 문장을 displayBody 첫 줄에 그대로 쓰고, 다른 정답을 말하지 마라.` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     });
     const parsed = parseSolveResult(raw);
     if (!parsed) {
