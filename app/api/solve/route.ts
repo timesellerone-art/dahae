@@ -13,7 +13,7 @@ import {
   type PlaceKind,
 } from "@/lib/pharmacy";
 import { lookupPublicData } from "@/lib/public-data";
-import { runAdviceAgent } from "@/lib/advice-agent";
+import { questionNeedsPlace, runAdviceAgent } from "@/lib/advice-agent";
 import { resolveAdviceArea } from "@/lib/geo";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
@@ -391,7 +391,7 @@ export async function POST(request: Request) {
     const saved = body.location && Number.isFinite(body.location.lat) && Number.isFinite(body.location.lng)
       ? { lat: body.location.lat, lng: body.location.lng, sido: body.location.sido, sigungu: body.location.sigungu }
       : coords;
-    const area = await resolveAdviceArea(text, saved);
+    const area = questionNeedsPlace(text) ? await resolveAdviceArea(text, saved) : null;
     try {
       const models = await flashModels(apiKey);
       const model = models[0];
