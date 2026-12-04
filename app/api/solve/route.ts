@@ -21,6 +21,7 @@ import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
 import { isStudyQuestion } from "@/lib/study-question";
 import { hasActiveOnetaPass } from "@/lib/oneta-access";
 import { classifyReplyLane } from "@/lib/reply-lane";
+import { studySpeech } from "@/lib/study-answer";
 import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { ONETA_LOCK, PRECISE_FALLBACK_NOTICE, preciseMode, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
@@ -433,11 +434,9 @@ export async function POST(request: Request) {
   }
   const profileNote = userProfile
     ? profileInstruction(userProfile, text, solveMode === "normal" ? "normal" : solveMode)
-    : solveMode === "precise"
-      ? "이번 학습 질문은 1타 강사 정밀 풀이다. 정답을 먼저 말하고 단계를 빠짐없이 전개하라."
-      : solveMode === "fast"
-        ? "이번 학습 질문은 빠른 기본 풀이다. 정답과 짧은 이유만 말하고 심층 풀이는 하지 마라."
-        : "";
+    : study
+      ? "이번은 학습 문제다. 기출 DB에 없어도 5단 심층 해설로 풀고, 3~4줄 요약으로 줄이지 마라."
+      : "";
   const places = !advice && placeKind && placeKinds.length === 1 && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
 
   if (advice) {
@@ -471,6 +470,7 @@ export async function POST(request: Request) {
         history,
         profile: userProfile ? { ageGroup: userProfile.ageGroup, gender: userProfile.gender } : {},
         profileNote,
+        deepStudy: study,
         context: { lat: area?.lat, lng: area?.lng, sido: area?.sido, sigungu: area?.sigungu },
         imageBase64: hasImage ? imageBase64 : undefined,
         mimeType: hasImage ? mimeType : undefined,
@@ -479,7 +479,7 @@ export async function POST(request: Request) {
       preferModel(apiKey, answered.model);
       return deliver({
         intent: "GENERAL_HELP",
-        summarySpeech: answered.reply.slice(0, 280),
+        summarySpeech: answered.lane === "study" ? answered.speech || studySpeech(answered.reply) : answered.reply.slice(0, 280),
         displayTitle: "AI 생활 상담",
         displayBody: answered.reply,
         riskLevel: "SAFE",

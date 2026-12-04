@@ -23,7 +23,8 @@ import { ONETA_LOCK } from "@/lib/precise-quota";
 import { SHOW_TEST_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
-import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
+import { isStudyQuestion, readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
+import { StudyBody } from "@/components/study-body";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
@@ -64,6 +65,7 @@ type Bubble = {
   shop?: Shop;
   onetaLock?: boolean;
   lane?: "product" | "study" | "living" | "general";
+  speech?: string;
 };
 
 const DISCLOSURE_LINE = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?|일정액의 수수료를 제공받을 수 있습니다\.?/g;
@@ -99,6 +101,7 @@ function adviceReply(result: {
     quickReplies,
     actionCard: card,
     lane,
+    speech: lane === "study" ? result.summarySpeech : undefined,
   };
 }
 
@@ -525,7 +528,7 @@ export function AdviceChat() {
         imageBase64: image?.base64,
         imageMimeType: image?.mimeType,
         history,
-        timeoutMs: 45000,
+        timeoutMs: isStudyQuestion(spoken) || image ? 90000 : 45000,
         advice: true,
         location,
         userProfile: readUserProfile() ?? undefined,
@@ -573,14 +576,15 @@ export function AdviceChat() {
   const flat = "border-none bg-transparent shadow-none ring-0 outline-none focus:border-none focus:bg-transparent focus:shadow-none focus:ring-0 focus:outline-none focus-visible:outline-none";
 
   function handleToggleSpeak() {
-    if (typeof window === "undefined" || !window.speechSynthesis || !latest?.text) return;
+    const spoken = latest?.lane === "study" && latest.speech ? latest.speech : latest?.text;
+    if (typeof window === "undefined" || !window.speechSynthesis || !spoken) return;
     if (isSpeaking) {
       window.speechSynthesis.cancel();
       setIsSpeaking(false);
       return;
     }
     window.speechSynthesis.cancel();
-    const cleanText = latest.text.replace(/https?:\/\/\S+/g, "").replace(/[*#>`_~|]/g, " ").replace(/\s+/g, " ").trim();
+    const cleanText = spoken.replace(/https?:\/\/\S+/g, "").replace(/[*#>`_~|]/g, " ").replace(/\s+/g, " ").trim();
     if (!cleanText) return;
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = "ko-KR";
@@ -794,7 +798,7 @@ export function AdviceChat() {
               ) : latest ? (
                 <div className="mt-10 w-full max-w-[420px]">
                   <div className="flex items-start gap-3">
-                    <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>
+                    {latest.lane === "study" ? <StudyBody text={latest.text} /> : <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>}
                     <button
                       type="button"
                       onClick={handleToggleSpeak}

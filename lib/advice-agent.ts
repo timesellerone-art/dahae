@@ -3,6 +3,7 @@ import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib
 import { enforceOfficialExam, type ExamHit } from "@/lib/past-exam";
 import { resolveActionCard } from "@/lib/monetization";
 import { classifyReplyLane } from "@/lib/reply-lane";
+import { STUDY_DEEP_INSTRUCTION, hasStudySections, studySpeech } from "@/lib/study-answer";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
 import { REPLY_LANES } from "@/lib/types";
 
@@ -14,6 +15,7 @@ export type AdviceAnswer = {
   actionCard: AdviceActionCard | null;
   updatedProfile: Record<string, string>;
   lane: ReplyLane;
+  speech: string;
   model: string;
 };
 
@@ -28,11 +30,12 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 주변 도서관은 library_search, 책 소장 여부는 library_holdings를 호출한다.
 도구 결과에 fallback이 gemini이면 그 안내대로 기본 지식으로 답한다. 확인되지 않은 숫자, 날짜, 도서관 이름, 합격선, 급식 메뉴는 만들지 않는다.
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
-{"reply":"본문","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{}}
-reply는 이번 질문에 대한 문장만 담는다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
+{"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{}}
+reply는 이번 질문에 대한 문장만 담는다. 학습 문제가 아니면 짧게 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
+speech는 학습 문제일 때만 채운다. 음성으로 읽을 정답과 풀이 요점 3~4문장이고, reply 전문을 복사하지 않는다.
 lane은 반드시 product, study, living, general 중 하나다.
 - product: 포장 식품, 전자제품, 화장품, 옷, 생활용품, 책처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때만.
-- study: 시험 문제, 문제집, 교과서, 수학·국어·영어·국사 풀이처럼 학습 문제일 때.
+- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신 시험지, 교과서, 수학·과학·국어·영어·탐구 문항이면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. 5단 해설 지시가 없으면 study의 reply는 정답 한 줄만 쓰고, 긴 해설은 쓰지 마라.
 - living: 강아지·고양이 등 반려동물, 사람, 식물, 풍경, 음식점 간판, 영수증처럼 구매 상품이 아닌 장면일 때.
 - general: 그 외 일반 대화.
 living이나 study에는 actionCard를 null로 둔다. 쿠팡 카드는 product일 때만 넣는다.
@@ -122,6 +125,7 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
         lane?: unknown;
         quickReplies?: unknown;
         actionCard?: unknown;
+        speech?: unknown;
         updatedProfile?: Record<string, unknown>;
       };
       const reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
@@ -162,6 +166,7 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
         actionCard: productCard,
         updatedProfile: cleanProfile(parsed.updatedProfile),
         lane,
+        speech: lane === "study" ? studySpeech(cleanReply, typeof parsed.speech === "string" ? parsed.speech : "") : "",
       };
     } catch {
       continue;
@@ -173,7 +178,44 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
     actionCard: null,
     updatedProfile: profile,
     lane: classifyReplyLane({ text: gate.userText, reply: trimmed, hasImage: gate.hasImage }),
+    speech: "",
   };
+}
+
+function studyInstruction(note?: string, examSentence?: string): string {
+  return [STUDY_DEEP_INSTRUCTION, note, examSentence ? `${examSentence}\n이 문장의 정답을 [1. 정답 및 출제 의도]에 그대로 쓰고, 다른 정답을 말하지 마라.` : ""]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+async function writeStudy(
+  ai: GoogleGenAI,
+  model: string,
+  parts: Part[],
+  instruction: string,
+): Promise<string> {
+  const contents: Content[] = [{ role: "user", parts }];
+  const base = {
+    systemInstruction: instruction,
+    temperature: 0.3,
+    maxOutputTokens: 8192,
+    abortSignal: AbortSignal.timeout(40000),
+  };
+  try {
+    const thought = await ai.models.generateContent({
+      model,
+      contents,
+      config: { ...base, thinkingConfig: { thinkingBudget: 8192 } } as never,
+    });
+    const text = thought.text?.trim();
+    if (text) return text;
+  } catch {
+    // thinking 설정을 거부하는 모델은 같은 출력 한도로 다시 받는다.
+  }
+  const response = await ai.models.generateContent({ model, contents, config: base });
+  const text = response.text?.trim();
+  if (!text) throw new Error("empty");
+  return text;
 }
 
 export async function runAdviceAgent(input: {
@@ -187,6 +229,7 @@ export async function runAdviceAgent(input: {
   imageBase64?: string;
   mimeType?: string;
   examHit?: ExamHit | null;
+  deepStudy?: boolean;
 }): Promise<AdviceAnswer> {
   const profile = cleanProfile(input.profile);
   const ai = new GoogleGenAI({ apiKey: input.apiKey, apiVersion: "v1beta" });
@@ -208,6 +251,29 @@ export async function runAdviceAgent(input: {
   const parts: Part[] = [{ text: contextText(input.text, input.context) }];
   if (input.imageBase64 && input.mimeType) parts.push({ inlineData: { mimeType: input.mimeType, data: input.imageBase64 } });
   contents.push({ role: "user", parts });
+  const examNote = input.examHit?.sentence;
+
+  if (input.deepStudy) {
+    let raw = await writeStudy(ai, input.model, parts, studyInstruction(input.profileNote, examNote));
+    let parsed = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
+    let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
+    if (!hasStudySections(reply)) {
+      try {
+        raw = await writeStudy(ai, input.model, parts, studyInstruction(input.profileNote, examNote));
+        parsed = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
+        reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
+      } catch {
+        // 한 번 받은 해설을 그대로 보여 준다.
+      }
+    }
+    return {
+      ...parsed,
+      reply,
+      lane: "study",
+      speech: studySpeech(reply, parsed.speech),
+      model: input.model,
+    };
+  }
 
   for (let step = 0; step < 4; step += 1) {
     const forceText = step === 3;
@@ -233,14 +299,26 @@ export async function runAdviceAgent(input: {
     if (!calls.length || forceText) {
       const text = response.text?.trim();
       if (!text) throw new Error("empty");
-      const parsed = parseAdvice(text, profile, {
+      let parsed = parseAdvice(text, profile, {
         userText: input.text,
         historyText: "",
         hasImage: Boolean(input.imageBase64),
       });
+      let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
+      if (parsed.lane === "study" && !hasStudySections(reply)) {
+        try {
+          const raw = await writeStudy(ai, input.model, parts, studyInstruction(input.profileNote, examNote));
+          parsed = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
+          reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
+          parsed = { ...parsed, lane: "study", speech: studySpeech(reply, parsed.speech) };
+        } catch {
+          parsed = { ...parsed, speech: studySpeech(reply, parsed.speech) };
+        }
+      }
       return {
         ...parsed,
-        reply: input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply,
+        reply,
+        speech: parsed.lane === "study" ? studySpeech(reply, parsed.speech) : parsed.speech,
         model: input.model,
       };
     }
