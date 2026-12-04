@@ -20,6 +20,7 @@ import { useAccount, useAuthResume } from "@/components/account-provider";
 import { ProfileSheet } from "@/components/profile-sheet";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 import { ONETA_LOCK } from "@/lib/precise-quota";
+import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
@@ -460,7 +461,7 @@ export function AdviceChat() {
       setProfileOpen(true);
       return;
     }
-    if (!paidPlan() && adFreeLeft() <= 0) {
+    if (!UNLIMITED_TEST_MODE && !paidPlan() && adFreeLeft() <= 0) {
       if (spoken) setDraft(spoken);
       setPlanOpen(true);
       return;
@@ -492,7 +493,7 @@ export function AdviceChat() {
         setMessages((current) => [...current, { role: "assistant", text: ONETA_LOCK, onetaLock: true }]);
         return;
       }
-      if (!paidPlan()) {
+      if (!UNLIMITED_TEST_MODE && !paidPlan()) {
         const next = Math.max(0, adFreeLeft() - 1);
         applyFreeRemaining(next);
         setDots(next);
@@ -505,7 +506,7 @@ export function AdviceChat() {
       setMessages((current) => [...current, reply]);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
-      if (quota) setPlanOpen(true);
+      if (!UNLIMITED_TEST_MODE && quota) setPlanOpen(true);
       setMessages((current) => [
         ...current,
         { role: "assistant", text: quota || "말씀을 잠깐 놓쳤어요. 지역이나 찾고 싶은 이름을 한 번만 더 적어 주실래요?" },

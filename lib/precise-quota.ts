@@ -1,4 +1,5 @@
 import { ONETA_DAILY_PRECISE, type PaidPlan } from "@/lib/constants";
+import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { seoulDay } from "@/lib/seoul-time";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 
@@ -39,6 +40,7 @@ export async function preciseRemaining(deviceId: string, plan: PaidPlan | "free"
 }
 
 export async function preciseMode(deviceId: string): Promise<"precise" | "fast"> {
+  if (UNLIMITED_TEST_MODE) return "precise";
   const used = await countMarked(deviceId, "|oneta-precise", seoulDay());
   return used >= ONETA_DAILY_PRECISE ? "fast" : "precise";
 }

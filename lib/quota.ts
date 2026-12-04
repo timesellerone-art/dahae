@@ -1,5 +1,6 @@
 import { partnerIds, resolvePlan, type PlanName } from "@/lib/billing";
 import { preciseRemaining } from "@/lib/precise-quota";
+import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import {
   FREE_DAILY_LIMIT,
   PLUS_DAILY_LIMIT,
@@ -45,6 +46,7 @@ function limits(plan: PlanName): { daily: number; monthly: number | null } {
 
 export async function describeQuota(deviceId: string, claimedPlan: string | null) {
   const plan = await resolvePlan(deviceId, claimedPlan);
+  if (UNLIMITED_TEST_MODE) return { plan, remaining: null, limit: null };
   const ids = await partnerIds(deviceId, plan);
   if (plan === "together_unlimited") return { plan, remaining: null, limit: null };
   if (plan === "oneta_pass") {
@@ -68,6 +70,7 @@ export async function assertQuota(
   deviceId: string,
   claimedPlan: string | null,
 ): Promise<{ ok: true } | { ok: false; message: string; canReward: boolean; offerGift: boolean }> {
+  if (UNLIMITED_TEST_MODE) return { ok: true };
   const plan = await resolvePlan(deviceId, claimedPlan);
   if (plan === "together_unlimited" || plan === "oneta_pass") return { ok: true };
   const ids = await partnerIds(deviceId, plan);
@@ -112,6 +115,7 @@ export async function logUsage(entry: {
   model: string;
   adFreeExempt?: boolean;
 }) {
+  if (UNLIMITED_TEST_MODE) return;
   const id = entry.deviceId || "anon";
   const dayKey = `${id}:d:${seoulDay()}`;
   const monthKey = `${id}:m:${seoulMonth()}`;

@@ -20,6 +20,7 @@ import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
 import { isStudyQuestion } from "@/lib/study-question";
 import { hasActiveOnetaPass } from "@/lib/oneta-access";
+import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { ONETA_LOCK, PRECISE_FALLBACK_NOTICE, preciseMode, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
@@ -302,7 +303,7 @@ export async function POST(request: Request) {
   const deviceId = cleanDeviceId(body.deviceId || request.headers.get("x-device-id"));
   const claimedPlan = request.headers.get("x-dahae-plan");
   const onetaActive = await hasActiveOnetaPass(deviceId);
-  if (isStudyQuestion(text) && !onetaActive) {
+  if (isStudyQuestion(text) && !onetaActive && !UNLIMITED_TEST_MODE) {
     return NextResponse.json({
       requires_oneta_pass: true,
       intent: "GENERAL_HELP",
@@ -367,9 +368,9 @@ export async function POST(request: Request) {
     }
     if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
-    const markedModel = preciseKind ? `${model}|oneta-precise` : model;
+    const markedModel = preciseKind && !UNLIMITED_TEST_MODE ? `${model}|oneta-precise` : model;
     await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
-    if (preciseKind) rememberPrecise(deviceId);
+    if (preciseKind && !UNLIMITED_TEST_MODE) rememberPrecise(deviceId);
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
     return NextResponse.json({ ...locked, remaining: quotaAfter.remaining });
   };
@@ -410,8 +411,8 @@ export async function POST(request: Request) {
   const userProfile = parseUserProfile(body.userProfile);
   const study = isStudyQuestion(text);
   let solveMode: "precise" | "fast" | "normal" = "normal";
-  if (study && onetaActive) {
-    const mode = await preciseMode(deviceId);
+  if (study && (onetaActive || UNLIMITED_TEST_MODE)) {
+    const mode = UNLIMITED_TEST_MODE ? "precise" : await preciseMode(deviceId);
     solveMode = mode;
     preciseFast = mode === "fast";
     if (mode === "precise") preciseKind = "oneta";
