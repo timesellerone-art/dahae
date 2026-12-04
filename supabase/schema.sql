@@ -109,3 +109,22 @@ alter table public.memos enable row level security;
 alter table public.ad_rewards enable row level security;
 alter table public.partner_alerts enable row level security;
 alter table public.gift_requests enable row level security;
+
+-- 평가원 기출. 기존 테이블은 변경하지 않고 이 테이블만 추가한다.
+create table if not exists public.past_exam_questions (
+  id uuid primary key default gen_random_uuid(),
+  exam_year integer not null,
+  exam_month integer not null,
+  exam_type text not null,
+  subject text not null,
+  question_number integer not null,
+  question_latex text not null default '',
+  listening_script text,
+  choices jsonb not null default '[]'::jsonb,
+  official_answer text not null,
+  has_figure boolean not null default false,
+  is_verified boolean not null default false,
+  unique (exam_year, exam_month, exam_type, subject, question_number)
+);
+
+alter table public.past_exam_questions enable row level security;

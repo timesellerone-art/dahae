@@ -1,5 +1,6 @@
 import { FunctionCallingConfigMode, GoogleGenAI, type Content, type Part } from "@google/genai";
 import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib/advice-tools";
+import { enforceOfficialExam, type ExamHit } from "@/lib/past-exam";
 import { resolveActionCard } from "@/lib/monetization";
 import type { AdviceActionCard } from "@/lib/types";
 
@@ -19,6 +20,10 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 실제 제휴 링크나 카드 데이터가 없으면 "아래 링크에서 확인하세요" 같은 거짓 안내를 하지 마라. reply 본문에는 링크, 카드, 버튼, 제휴 페이지를 안내하지 않는다.
 주변 장소, 맛집, 병원, 약국, 오프라인 매장, 주차, 충전소, 날씨, 버스, 지역 지원금, 지역 혜택처럼 위치가 꼭 필요한 질문이 아니면 사용자 위치(시/도/시/군/구)를 언급하지 마라. 생필품, 온라인 쇼핑, 일반 지식, 코딩, 개념 설명에는 지역명을 넣지 않는다.
 공공데이터가 필요하면 도구를 호출하고, 한 번에 여러 도구를 써도 된다.
+학교·급식·학사일정은 neis_school, neis_meal, neis_schedule을 바로 호출한다. neis_schedule 결과의 photoSolveNudge가 있으면 그 문장을 답에 그대로 넣는다.
+진로·직업·학과는 career_search를 호출한다. 장학금·바우처·정부 지원은 search_scholarship을 호출한다. 지자체나 우리 시·군·구 지원을 물을 때만 localGovernment를 예로 두고, 전국 장학금이면 지역을 넣지 않는다.
+주변 도서관은 library_search, 책 소장 여부는 library_holdings를 호출한다.
+도구 결과에 fallback이 gemini이면 그 안내대로 기본 지식으로 답한다. 확인되지 않은 숫자, 날짜, 도서관 이름, 합격선, 급식 메뉴는 만들지 않는다.
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
 {"reply":"본문","quickReplies":[],"actionCard":null,"updatedProfile":{}}
 reply는 이번 질문에 대한 문장만 담는다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
@@ -140,6 +145,7 @@ export async function runAdviceAgent(input: {
   profile?: Record<string, string>;
   imageBase64?: string;
   mimeType?: string;
+  examHit?: ExamHit | null;
 }): Promise<AdviceAnswer> {
   const profile = cleanProfile(input.profile);
   const ai = new GoogleGenAI({ apiKey: input.apiKey, apiVersion: "v1beta" });
@@ -168,24 +174,28 @@ export async function runAdviceAgent(input: {
       model: input.model,
       contents,
       config: {
-        systemInstruction: SYSTEM,
+        systemInstruction: input.examHit
+          ? `${SYSTEM}\n\n${input.examHit.sentence}\n이 문장을 reply 첫 문장에 그대로 쓰고, 다른 정답을 말하지 마라.`
+          : SYSTEM,
         temperature: 0.4,
-        maxOutputTokens: 1400,
+        maxOutputTokens: input.examHit ? 2800 : 1400,
         tools: [{ functionDeclarations: ADVICE_TOOL_DECLARATIONS }],
         toolConfig: forceText ? { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } : undefined,
-        abortSignal: AbortSignal.timeout(12000),
+        abortSignal: AbortSignal.timeout(input.examHit ? 25000 : 12000),
       },
     });
     const calls = response.functionCalls ?? [];
     if (!calls.length || forceText) {
       const text = response.text?.trim();
       if (!text) throw new Error("empty");
+      const parsed = parseAdvice(text, profile, {
+        userText: input.text,
+        historyText: "",
+        hasImage: Boolean(input.imageBase64),
+      });
       return {
-        ...parseAdvice(text, profile, {
-          userText: input.text,
-          historyText: "",
-          hasImage: Boolean(input.imageBase64),
-        }),
+        ...parsed,
+        reply: input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply,
         model: input.model,
       };
     }

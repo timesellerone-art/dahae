@@ -14,6 +14,7 @@ import {
 } from "@/lib/pharmacy";
 import { lookupPublicData } from "@/lib/public-data";
 import { questionNeedsPlace, runAdviceAgent } from "@/lib/advice-agent";
+import { enforceOfficialExam, matchVerifiedExam } from "@/lib/past-exam";
 import { resolveAdviceArea } from "@/lib/geo";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { notifyLinkedPartner } from "@/lib/alerts";
@@ -159,6 +160,7 @@ async function callGemini(input: {
   attempts: AttemptFailure[];
   plain?: boolean;
   timeoutMs?: number;
+  maxOutputTokens?: number;
   systemInstruction?: string;
 }): Promise<{ text: string; model: string }> {
   const ai = new GoogleGenAI({ apiKey: input.apiKey, apiVersion: "v1beta" });
@@ -185,7 +187,7 @@ async function callGemini(input: {
           : {
               systemInstruction: input.systemInstruction ?? SYSTEM_PROMPT,
               temperature: 0.3,
-              maxOutputTokens: 1200,
+              maxOutputTokens: input.maxOutputTokens ?? 1200,
               responseMimeType: "application/json",
               responseSchema: SOLVE_RESPONSE_SCHEMA,
               abortSignal: AbortSignal.timeout(input.timeoutMs ?? GEMINI_TIMEOUT_MS),
@@ -391,6 +393,12 @@ export async function POST(request: Request) {
       if (!model) {
         return NextResponse.json({ error: "잠시 후 다시 말씀해 주세요." }, { status: 503 });
       }
+      const examHit = await matchVerifiedExam({
+        apiKey,
+        text,
+        imageBase64: hasImage ? imageBase64 : undefined,
+        mimeType: hasImage ? mimeType : undefined,
+      });
       const answered = await runAdviceAgent({
         apiKey,
         model,
@@ -400,6 +408,7 @@ export async function POST(request: Request) {
         context: { lat: area?.lat, lng: area?.lng, sido: area?.sido, sigungu: area?.sigungu },
         imageBase64: hasImage ? imageBase64 : undefined,
         mimeType: hasImage ? mimeType : undefined,
+        examHit,
       });
       preferModel(apiKey, answered.model);
       return deliver({
@@ -460,6 +469,12 @@ export async function POST(request: Request) {
       attempts.push({ model: "(none)", status: null, body: "generateContent를 지원하는 flash 모델이 없어요." });
       throw new Error("generateContent를 지원하는 flash 모델이 없어요.");
     }
+    const examHit = await matchVerifiedExam({
+      apiKey,
+      text,
+      imageBase64: hasImage ? imageBase64 : undefined,
+      mimeType: hasImage ? mimeType : undefined,
+    });
     const { text: raw, model } = await callGemini({
       apiKey,
       models,
@@ -474,6 +489,9 @@ export async function POST(request: Request) {
       imageBase64,
       mimeType: hasImage ? mimeType : undefined,
       attempts,
+      timeoutMs: examHit ? 25000 : undefined,
+      maxOutputTokens: examHit ? 2800 : undefined,
+      systemInstruction: examHit ? `${SYSTEM_PROMPT}\n\n${examHit.sentence}\n이 문장을 displayBody 첫 줄에 그대로 쓰고, 다른 정답을 말하지 마라.` : undefined,
     });
     const parsed = parseSolveResult(raw);
     if (!parsed) {
@@ -482,6 +500,13 @@ export async function POST(request: Request) {
     }
     preferModel(apiKey, model);
     let result: SolveResult = stripDangerousCalls({ ...parsed, source: "gemini", model }, text);
+    if (examHit) {
+      result = {
+        ...result,
+        displayBody: enforceOfficialExam(result.displayBody, examHit.officialAnswer),
+        summarySpeech: enforceOfficialExam(result.summarySpeech, examHit.officialAnswer),
+      };
+    }
     if (result.intent === "COPYWRITING" && looksLikeScam(text)) {
       result = buildScamGuide(text, true);
     } else if (placeKind && places) {

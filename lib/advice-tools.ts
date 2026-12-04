@@ -1,5 +1,6 @@
 import { Type, type FunctionDeclaration } from "@google/genai";
 import { dataGoKrServiceKey, encodeServiceKey, fetchDataGoKr, PUBLIC_ENDPOINTS, type PublicFetchResult } from "@/lib/data-go-kr";
+import { getNeisMeal, getNeisSchedule, searchCareer, searchLibraries, searchLibraryHoldings, searchNeisSchool, searchScholarship } from "@/lib/study-data";
 import { evCode, forwardGeocode, hiraCode, hiraSggu } from "@/lib/geo";
 import { findPlaces } from "@/lib/pharmacy";
 import { projectFacts } from "@/lib/public-sanitize";
@@ -90,6 +91,34 @@ export const ADVICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     kind: { ...str, description: "계약, 손해, 피해자 중 하나" },
     car: { ...str, description: "승용, 화물, 승합 중 하나" },
   }),
+  tool("neis_school", "나이스에서 학교 이름, 주소, 전화를 검색한다. 키가 없어도 호출한다.", {
+    name: { ...str, description: "학교 이름" },
+  }, ["name"]),
+  tool("neis_meal", "나이스에서 학교 급식 메뉴를 조회한다. 날짜가 없으면 오늘이다. 키가 없어도 호출한다.", {
+    name: { ...str, description: "학교 이름" },
+    date: { ...str, description: "급식 날짜 YYYYMMDD. 없으면 오늘" },
+  }, ["name"]),
+  tool("neis_schedule", "나이스에서 학교 학사일정과 시험 일정을 조회한다. 키가 없어도 호출한다.", {
+    name: { ...str, description: "학교 이름" },
+  }, ["name"]),
+  tool("career_search", "커리어넷에서 직업과 대학 학과를 검색한다. 키가 없어도 호출한다.", {
+    query: { ...str, description: "직업 또는 학과 검색어" },
+    kind: { ...str, description: "job, major, either 중 하나" },
+  }, ["query"]),
+  tool("search_scholarship", "정부24 공공서비스에서 장학금과 바우처를 조회한다. 지자체 질문일 때만 localGovernment를 예로 둔다. 키가 없어도 호출한다.", {
+    keyword: { ...str, description: "장학금, 바우처 등 검색어" },
+    localGovernment: { ...str, description: "지자체·우리 시군구 지원이면 예, 전국 장학금이면 아니오" },
+    sido: { ...str, description: "지자체 질문일 때만 시·도" },
+    sigungu: { ...str, description: "지자체 질문일 때만 시·군·구" },
+  }),
+  tool("library_search", "도서관 정보나루에서 주변 도서관을 조회한다. 키가 없어도 호출한다.", {
+    region: { ...str, description: "시·도. 예: 서울, 충남" },
+    sigungu: { ...str, description: "시·군·구. 예: 아산시" },
+  }, ["region"]),
+  tool("library_holdings", "도서관 정보나루에서 도서 검색과 소장 여부를 조회한다. 키가 없어도 호출한다.", {
+    title: { ...str, description: "책 제목" },
+    region: { ...str, description: "소장 도서관을 좁힐 시·도. 없으면 비운다" },
+  }, ["title"]),
 ];
 
 const BUS_CITY: Record<string, string> = {
@@ -676,5 +705,24 @@ export async function runAdviceTool(name: string, args: Record<string, unknown> 
   if (name === "get_non_payment_medical") return nonpayMedical(args, ctx);
   if (name === "get_silson_insurance") return silsonInsurance(args);
   if (name === "get_auto_insurance") return autoInsurance(args);
+  if (name === "neis_school") return searchNeisSchool(textArg(args, "name"));
+  if (name === "neis_meal") return getNeisMeal(textArg(args, "name"), textArg(args, "date"));
+  if (name === "neis_schedule") return getNeisSchedule(textArg(args, "name"));
+  if (name === "career_search") return searchCareer(textArg(args, "query"), textArg(args, "kind"));
+  if (name === "search_scholarship") {
+    const local = /예|true|1/.test(textArg(args, "localGovernment"));
+    return searchScholarship({
+      keyword: textArg(args, "keyword"),
+      sido: local ? textArg(args, "sido") || ctx.sido || "" : "",
+      sigungu: local ? textArg(args, "sigungu") || ctx.sigungu || "" : "",
+    });
+  }
+  if (name === "library_search") {
+    return searchLibraries({
+      region: textArg(args, "region") || ctx.sido || "",
+      sigungu: textArg(args, "sigungu") || ctx.sigungu || "",
+    });
+  }
+  if (name === "library_holdings") return searchLibraryHoldings({ title: textArg(args, "title"), region: textArg(args, "region") || ctx.sido || "" });
   return { ok: false, error: "알 수 없는 도구입니다." };
 }
