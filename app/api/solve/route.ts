@@ -21,7 +21,7 @@ import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normal
 import { applyExactProductKeyword } from "@/lib/coupang";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
-import { assertQuota, logUsage } from "@/lib/quota";
+import { assertQuota, describeQuota, logUsage } from "@/lib/quota";
 import { looksLikeScam } from "@/lib/safety";
 import { parseSolveResult, SOLVE_RESPONSE_SCHEMA, stripDangerousCalls } from "@/lib/solve-schema";
 import { cleanDeviceId } from "@/lib/device";
@@ -337,7 +337,8 @@ export async function POST(request: Request) {
     if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
     await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model, adFreeExempt });
-    return NextResponse.json(locked);
+    const quotaAfter = await describeQuota(deviceId, claimedPlan);
+    return NextResponse.json({ ...locked, remaining: quotaAfter.remaining });
   };
 
   if (photoReplay) {

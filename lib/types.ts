@@ -91,6 +91,7 @@ export interface SolveResult {
   quickReplies?: string[];
   updatedProfile?: Record<string, string>;
   actionCard?: AdviceActionCard;
+  remaining?: number;
 }
 
 export interface ChatTurn {

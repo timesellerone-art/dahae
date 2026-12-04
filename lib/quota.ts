@@ -47,7 +47,7 @@ export async function describeQuota(deviceId: string, claimedPlan: string | null
   const ids = await partnerIds(deviceId, plan);
   if (plan === "free") {
     const dailyCount = ids.length
-      ? await usageCount(ids, `${seoulDay()}T00:00:00+09:00`, (id) => `${id}:d:${seoulDay()}`, true)
+      ? await usageCount(ids, `${seoulDay()}T00:00:00+09:00`, (id) => `${id}:d:${seoulDay()}`)
       : 0;
     return { plan, remaining: Math.max(0, FREE_DAILY_LIMIT - dailyCount), limit: FREE_DAILY_LIMIT };
   }
@@ -67,7 +67,15 @@ export async function assertQuota(
   const ids = await partnerIds(deviceId, plan);
   const day = seoulDay();
   const month = seoulMonth();
-  if (plan === "free") return { ok: true };
+  if (plan === "free") {
+    const dailyCount = ids.length
+      ? await usageCount(ids, `${day}T00:00:00+09:00`, (id) => `${id}:d:${day}`)
+      : 0;
+    if (dailyCount >= FREE_DAILY_LIMIT) {
+      return { ok: false, message: "오늘 무료 3회를 다 썼어요.", canReward: false, offerGift: false };
+    }
+    return { ok: true };
+  }
   const cap = limits(plan);
   const dailyCount = await usageCount(ids, `${day}T00:00:00+09:00`, (id) => `${id}:d:${day}`);
   const monthlyCount =

@@ -10,7 +10,7 @@ import { FREE_DAILY_LIMIT, PLUS_MONTHLY_LIMIT, PLUS_ORDER_NAME, PLUS_PRICE, TOGE
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
-import { emptyRemainSnapshot, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
+import { adFreeLeft, applyFreeRemaining, emptyRemainSnapshot, hydrateRemain, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
 import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
@@ -161,6 +161,7 @@ export function AdviceChat() {
   }
 
   useEffect(() => {
+    hydrateRemain();
     void locate();
     void refreshAccount();
     void loadKakao().catch(() => {});
@@ -193,9 +194,11 @@ export function AdviceChat() {
     };
   }, []);
 
-  useEffect(() => {
-    if (remain === "광고 보고 무제한") setPlanOpen(true);
-  }, [remain]);
+  function freeUser() {
+    const current = JSON.parse(planRaw) as { plan?: string; active?: boolean };
+    const paidNow = Boolean(current.active && current.plan && current.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
+    return !paidNow;
+  }
 
   async function packPhoto(file: File): Promise<Shot> {
     const bitmap = await createImageBitmap(file);
@@ -359,6 +362,11 @@ export function AdviceChat() {
     const spoken = raw.trim();
     const image = imageOverride === undefined ? shot : imageOverride;
     if ((!spoken && !image) || busy) return;
+    if (freeUser() && adFreeLeft() <= 0) {
+      if (spoken) setDraft(spoken);
+      setPlanOpen(true);
+      return;
+    }
     window.speechSynthesis?.cancel();
     setIsSpeaking(false);
     releaseMic();
@@ -383,6 +391,12 @@ export function AdviceChat() {
         userProfile: profile,
       });
       if (result.updatedProfile) setProfile((current) => ({ ...current, ...result.updatedProfile }));
+      if (freeUser()) {
+        const before = adFreeLeft();
+        const spent = Math.max(0, before - 1);
+        const next = typeof result.remaining === "number" ? Math.min(spent, result.remaining) : spent;
+        applyFreeRemaining(next);
+      }
       const reply = adviceReply(result);
       reply.shop = shopFor(spoken, image, reply);
       setMessages((current) => [...current, reply]);
@@ -446,11 +460,8 @@ export function AdviceChat() {
                 {paid ? (
                   <span className="h-2.5 w-2.5 rounded-full border border-[#7CE0C3]" />
                 ) : (
-                  Array.from({ length: FREE_DAILY_LIMIT }, (_, index) => (
-                    <span
-                      key={index}
-                      className={`h-1.5 w-1.5 rounded-full ${index < freeLeft ? "bg-[#7CE0C3] shadow-[0_0_6px_rgba(124,224,195,0.85)]" : "bg-white/15"}`}
-                    />
+                  Array.from({ length: freeLeft }, (_, index) => (
+                    <span key={index} className="h-1.5 w-1.5 rounded-full bg-[#7CE0C3] shadow-[0_0_6px_rgba(124,224,195,0.85)]" />
                   ))
                 )}
               </button>
