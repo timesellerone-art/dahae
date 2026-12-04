@@ -20,7 +20,9 @@ import { useAccount, useAuthResume } from "@/components/account-provider";
 import { ProfileSheet } from "@/components/profile-sheet";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 import { ONETA_LOCK } from "@/lib/precise-quota";
-import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
+import { SHOW_TEST_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
+import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
+import { MinorConsent } from "@/components/minor-consent";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
@@ -61,6 +63,7 @@ type Bubble = {
   actionCard?: AdviceActionCard;
   shop?: Shop;
   onetaLock?: boolean;
+  lane?: "product" | "study" | "living" | "general";
 };
 
 const DISCLOSURE_LINE = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?|일정액의 수수료를 제공받을 수 있습니다\.?/g;
@@ -81,24 +84,27 @@ function adviceReply(result: {
   summarySpeech: string;
   quickReplies?: string[];
   actionCard?: AdviceActionCard;
+  lane?: Bubble["lane"];
 }): Bubble {
   const text = plainAnswer(result.displayBody || result.summarySpeech);
   const quickReplies = (result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
-  const card = result.actionCard && /^https:\/\//i.test(result.actionCard.url) ? result.actionCard : undefined;
+  const lane = result.lane ?? "general";
+  const card =
+    lane === "product" && result.actionCard?.category === "coupang" && /^https:\/\//i.test(result.actionCard.url)
+      ? result.actionCard
+      : undefined;
   return {
     role: "assistant",
     text: text || "어떤 점을 더 알려주시면 이어서 찾아볼게요.",
     quickReplies,
     actionCard: card,
+    lane,
   };
 }
 
 function shopFor(spoken: string, image: Shot | null, reply: Bubble): Shop | undefined {
-  const asked = /구매|최저가|사\s*줘|조르|쇼핑|장바구니/.test(spoken);
-  const medical = /약|효능|처방|각인|응급실|약국/.test(reply.text);
+  if (reply.lane !== "product") return undefined;
   const coupang = reply.actionCard?.category === "coupang" ? reply.actionCard : undefined;
-  const productPhoto = Boolean(image) && !medical;
-  if (!coupang && !asked && !productPhoto) return undefined;
   const query = (coupang?.query || spoken).trim() || "상품";
   return {
     query,
@@ -121,6 +127,12 @@ export function AdviceChat() {
   const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(PLAN_CARDS[1]);
   const [begNote, setBegNote] = useState("");
   const [lockNote, setLockNote] = useState("");
+  const [adOpen, setAdOpen] = useState(false);
+  const [adultOk, setAdultOk] = useState(false);
+  const [payNote, setPayNote] = useState("");
+  const adBlocking = useRef(false);
+  const pendingReply = useRef<Bubble | null>(null);
+  const planAfterAd = useRef(false);
   const { requestAccount } = useAccount();
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const resumePay = useCallback((pending: AuthPending) => {
@@ -130,8 +142,31 @@ export function AdviceChat() {
   }, []);
   useAuthResume(resumePay);
   function payPlan(plan: CheckoutPlan) {
+    if (!adultOk) {
+      setPayNote("미성년자 결제 안내에 동의해 주세요.");
+      return;
+    }
+    setPayNote("");
     if (!requestAccount({ kind: "pay", planId: plan.id, returnTo: "/" })) return;
     void payRef.current(plan);
+  }
+  function queueAssistant(bubble: Bubble) {
+    if (adBlocking.current) {
+      pendingReply.current = bubble;
+      return;
+    }
+    setMessages((current) => [...current, bubble]);
+  }
+  function closeAd() {
+    adBlocking.current = false;
+    setAdOpen(false);
+    const ready = pendingReply.current;
+    pendingReply.current = null;
+    if (ready) setMessages((current) => [...current, ready]);
+    if (planAfterAd.current) {
+      planAfterAd.current = false;
+      setPlanOpen(true);
+    }
   }
   const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
     payRef.current = pay;
@@ -466,6 +501,12 @@ export function AdviceChat() {
       setPlanOpen(true);
       return;
     }
+    const showAd = SHOW_TEST_AD || !paidPlan();
+    if (showAd) {
+      adBlocking.current = true;
+      pendingReply.current = null;
+      setAdOpen(true);
+    }
     window.speechSynthesis?.cancel();
     setIsSpeaking(false);
     releaseMic();
@@ -490,7 +531,7 @@ export function AdviceChat() {
         userProfile: readUserProfile() ?? undefined,
       });
       if (result.requires_oneta_pass) {
-        setMessages((current) => [...current, { role: "assistant", text: ONETA_LOCK, onetaLock: true }]);
+        queueAssistant({ role: "assistant", text: ONETA_LOCK, onetaLock: true, lane: "study" });
         return;
       }
       if (!UNLIMITED_TEST_MODE && !paidPlan()) {
@@ -503,14 +544,18 @@ export function AdviceChat() {
       if (!reply.shop && !reply.actionCard) {
         reply.text = dropFalseLink(reply.text) || "이번 질문만 기준으로 답했어요.";
       }
-      setMessages((current) => [...current, reply]);
+      queueAssistant(reply);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
-      if (!UNLIMITED_TEST_MODE && quota) setPlanOpen(true);
-      setMessages((current) => [
-        ...current,
-        { role: "assistant", text: quota || "말씀을 잠깐 놓쳤어요. 지역이나 찾고 싶은 이름을 한 번만 더 적어 주실래요?" },
-      ]);
+      if (!UNLIMITED_TEST_MODE && quota) {
+        if (adBlocking.current) planAfterAd.current = true;
+        else setPlanOpen(true);
+      }
+      queueAssistant({
+        role: "assistant",
+        text: quota || "말씀을 잠깐 놓쳤어요. 지역이나 찾고 싶은 이름을 한 번만 더 적어 주실래요?",
+        lane: "general",
+      });
     } finally {
       setBusy(false);
     }
@@ -598,6 +643,12 @@ export function AdviceChat() {
                   >
                     내 정보
                   </button>
+                  <a
+                    href="/subscription"
+                    className="block w-fit rounded-xl px-3.5 py-2 text-left text-[13px] font-medium whitespace-nowrap text-[#E5E7EB]"
+                  >
+                    내 구독 관리
+                  </a>
                 </div>
               ) : null}
             </div>
@@ -770,7 +821,15 @@ export function AdviceChat() {
                       ))}
                     </div>
                   ) : null}
-                  {latest.shop ? (
+                  {latest.lane === "study" ? (
+                    <div className="mt-5">
+                      <p className="text-[14px] leading-snug text-[#F3F4F6]">1타 강사 정밀 풀이는 1타 스터디 패스에서 이어져요.</p>
+                      <button type="button" onClick={() => void begPass("oneta_pass")} className="mt-2 text-[15px] font-medium text-[#2DD4BF]">
+                        1타 스터디 패스 조르기
+                      </button>
+                    </div>
+                  ) : null}
+                  {latest.lane === "product" && latest.shop ? (
                     <div className="mt-5">
                       <a href={latest.shop.url} target="_blank" rel="noopener noreferrer" className="text-[15px] font-medium text-[#2DD4BF]">
                         → 쿠팡 최저가 보기
@@ -790,13 +849,6 @@ export function AdviceChat() {
                         💛 카카오톡 조르기
                       </button>
                       <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{latest.shop.disclosureText}</p>
-                    </div>
-                  ) : latest.actionCard ? (
-                    <div className="mt-5">
-                      <a href={latest.actionCard.url} target="_blank" rel="noopener noreferrer" className="text-[15px] font-medium text-[#2DD4BF]">
-                        → {latest.actionCard.ctaLabel || latest.actionCard.title}
-                      </a>
-                      <p className="mt-1 text-[12px] leading-snug text-[#9CA3AF]">{latest.actionCard.disclosureText}</p>
                     </div>
                   ) : null}
                 </div>
@@ -857,6 +909,8 @@ export function AdviceChat() {
                   친구·가족에게 사용권 조르기
                 </button>
                 {begNote ? <p className="mt-2 text-center text-[12px] break-all text-[#9CA3AF]">{begNote}</p> : null}
+                <MinorConsent checked={adultOk} onChange={setAdultOk} light />
+                {payNote ? <p className="mt-2 text-center text-[12px] text-[#F5D061]">{payNote}</p> : null}
                 <button
                   type="button"
                   onClick={() => payPlan(selectedPlan)}
@@ -878,6 +932,15 @@ export function AdviceChat() {
             onPayRef={bindPay}
           />
           {exitHint ? <p className="pb-[max(12px,env(safe-area-inset-bottom))] text-center text-[12px] text-[#9CA3AF]">{exitHint}</p> : null}
+          {adOpen ? (
+            <InterstitialAdModal
+              onClose={closeAd}
+              onUpgrade={() => {
+                closeAd();
+                setPlanOpen(true);
+              }}
+            />
+          ) : null}
         </main>
     </>
   );

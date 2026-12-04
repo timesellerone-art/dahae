@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { useAccount, useAuthResume } from "@/components/account-provider";
 import { AppShell } from "@/components/app-shell";
 import { TabBar } from "@/components/tab-bar";
+import { MinorConsent } from "@/components/minor-consent";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
+import { PLAN_TERM } from "@/lib/plan-catalog";
 import { useServerPlan } from "@/components/use-server-plan";
 import { useDahaeStack } from "@/lib/dahae-history";
 import {
@@ -81,6 +83,8 @@ export function PricingScreen() {
   const planRaw = useSyncExternalStore(subscribePlan, planSnapshot, emptyPlanSnapshot);
   const plan = JSON.parse(planRaw) as { plan: string; until: string; active: boolean };
   const { requestAccount } = useAccount();
+  const [adultOk, setAdultOk] = useState(false);
+  const [payNote, setPayNote] = useState("");
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
     payRef.current = pay;
@@ -92,6 +96,11 @@ export function PricingScreen() {
   }, []);
   useAuthResume(resumePay);
   function payPlan(plan: CheckoutPlan) {
+    if (!adultOk) {
+      setPayNote("미성년자 결제 안내에 동의해 주세요.");
+      return;
+    }
+    setPayNote("");
     if (!requestAccount({ kind: "pay", planId: plan.id, returnTo: "/pricing" })) return;
     void payRef.current(plan);
   }
@@ -107,25 +116,26 @@ export function PricingScreen() {
           <p className="mt-1 text-[15px] font-medium text-[#6B7280]">필요한 만큼만 고르세요. 약정은 없어요.</p>
         </div>
         <article className="rounded-[28px] bg-white p-5" style={{ boxShadow: SOFT }}>
-          <p className="text-[13px] font-bold tracking-tight text-[#6B7280]">Basic</p>
+          <p className="text-[13px] font-bold tracking-tight text-[#6B7280]">무료</p>
           <h2 className="mt-1 text-[24px] font-black tracking-[-0.04em] text-[#1F2937]">무료</h2>
           <ul className="mt-4 flex flex-col gap-2.5">
             <Perk>매일 첫 3회 무광고 바로 답변</Perk>
-            <Perk>이후 광고 보고 무제한 이용</Perk>
+            <Perk>이후 질문마다 5초 전면 광고</Perk>
             <Perk>가족·친구에게 조르기 · 스미싱 문자 판독 무제한 무료</Perk>
           </ul>
           {!plan.active ? <p className="mt-4 text-[14px] font-bold text-[#1B4332]">지금 이용 중</p> : null}
         </article>
         <article className="relative rounded-[28px] bg-white p-5 ring-2 ring-[#1B4332] shadow-[0_18px_36px_-16px_rgba(27,67,50,0.38)]">
           <span className="absolute top-4 right-4 rounded-full bg-[#1B4332] px-2.5 py-1 text-[12px] font-black text-white">인기</span>
-          <p className="text-[13px] font-bold tracking-tight text-[#1B4332]">Plus</p>
+          <p className="text-[13px] font-bold tracking-tight text-[#1B4332]">플러스</p>
           <h2 className="mt-1 text-[24px] font-black tracking-[-0.04em] text-[#1F2937]">플러스</h2>
           <p className="mt-2 text-[28px] leading-none font-black tracking-[-0.04em] text-[#1B4332]">
             월 {PLUS_PRICE.toLocaleString("ko-KR")}원
           </p>
           <ul className="mt-4 flex flex-col gap-2.5">
-            <Perk>모든 광고 완전 제거</Perk>
+            <Perk>5초 광고 제거</Perk>
             <Perk>기다림 없이 0초 즉시 답변</Perk>
+            <Perk>{PLAN_TERM}</Perk>
             <Perk>
               하루 {PLUS_DAILY_LIMIT}회 / 월 {PLUS_MONTHLY_LIMIT.toLocaleString("ko-KR")}회
             </Perk>
@@ -139,13 +149,14 @@ export function PricingScreen() {
         </article>
         <article className="relative shrink-0 rounded-[28px] bg-[radial-gradient(circle_at_22%_0%,#2F6A50_0%,#14362A_46%,#0B1F18_100%)] p-5 text-white ring-1 ring-[#E6C78A]/80 shadow-[inset_0_1px_0_rgba(255,232,180,0.35),0_20px_36px_-16px_rgba(11,31,24,0.62)]">
           <span className="absolute top-4 right-4 rounded-full bg-[#F6E0A8] px-2.5 py-1 text-[12px] font-black text-[#3F2A12]">2인 추천</span>
-          <p className="text-[13px] font-bold tracking-tight text-[#F6E0A8]">Together</p>
-          <h2 className="mt-1 pr-16 text-[24px] leading-tight font-black tracking-[-0.04em]">패밀리 & 투게더</h2>
+          <p className="text-[13px] font-bold tracking-tight text-[#F6E0A8]">투게더</p>
+          <h2 className="mt-1 pr-16 text-[24px] leading-tight font-black tracking-[-0.04em]">투게더</h2>
           <p className="mt-2 text-[28px] leading-none font-black tracking-[-0.04em] text-[#F6E0A8]">
             월 {TOGETHER_PRICE.toLocaleString("ko-KR")}원
           </p>
           <ul className="mt-4 flex flex-col gap-2.5">
-            <Perk light>모든 광고 완전 제거</Perk>
+            <Perk light>5초 광고 제거</Perk>
+            <Perk light>{PLAN_TERM}</Perk>
             <Perk light>2인 계정 연동</Perk>
             <Perk light>
               하루 {TOGETHER_DAILY_LIMIT}회 / 월 {TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회
@@ -170,7 +181,8 @@ export function PricingScreen() {
           </p>
           <ul className="mt-4 flex flex-col gap-2.5">
             <Perk>2인 · 횟수 제한 없는 완전 무제한</Perk>
-            <Perk>모든 광고 완전 제거</Perk>
+            <Perk>5초 광고 제거</Perk>
+            <Perk>{PLAN_TERM}</Perk>
           </ul>
           <button type="button" onClick={() => payPlan(unlimitedPlan)} className={`${GREEN_BUTTON} mt-4`}>
             투게더 무제한 시작하기
@@ -183,7 +195,8 @@ export function PricingScreen() {
           </p>
           <ul className="mt-4 flex flex-col gap-2.5">
             <Perk light>전 과목 1타 강사 정밀 풀이 1일 {ONETA_DAILY_PRECISE}회</Perk>
-            <Perk light>평가원 기출 DB · 오답노트 · 광고 제거</Perk>
+            <Perk light>평가원 기출 DB · 오답노트 · 5초 광고 제거</Perk>
+            <Perk light>{PLAN_TERM}</Perk>
           </ul>
           <button type="button" onClick={() => payPlan(onetaPlan)} className={`${GREEN_BUTTON} mt-4`}>
             1타 스터디 패스 시작하기
@@ -197,6 +210,8 @@ export function PricingScreen() {
           buttonless
           onPayRef={bindPay}
         />
+        <MinorConsent checked={adultOk} onChange={setAdultOk} />
+        {payNote ? <p className="text-center text-[13px] font-bold text-[#1B4332]">{payNote}</p> : null}
         <p className="px-2 pb-1 text-center text-[14px] font-semibold text-[#6B7280]">언제든 위약금 없이 바로 해지할 수 있어요</p>
       </main>
       <TabBar />

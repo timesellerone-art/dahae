@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
+import { BusinessFooter } from "@/components/business-footer";
 import { emptyRemainSnapshot, remainSnapshot, subscribeRemain } from "@/lib/remain";
 
 export function AppShell({
@@ -39,6 +40,7 @@ export function AppShell({
           {accessory ? <div className="pt-2">{accessory}</div> : null}
         </header>
         <div className="flex h-0 min-h-0 flex-1 basis-0 flex-col">{children}</div>
+        <BusinessFooter />
       </div>
     </div>
   );

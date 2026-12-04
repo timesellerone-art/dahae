@@ -20,6 +20,7 @@ import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
 import { isStudyQuestion } from "@/lib/study-question";
 import { hasActiveOnetaPass } from "@/lib/oneta-access";
+import { classifyReplyLane } from "@/lib/reply-lane";
 import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { ONETA_LOCK, PRECISE_FALLBACK_NOTICE, preciseMode, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
@@ -314,6 +315,7 @@ export async function POST(request: Request) {
       actions: [],
       source: "guide",
       category: "general",
+      lane: "study",
       actionMode: "simple_qa",
     });
   }
@@ -371,8 +373,20 @@ export async function POST(request: Request) {
     const markedModel = preciseKind && !UNLIMITED_TEST_MODE ? `${model}|oneta-precise` : model;
     await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
     if (preciseKind && !UNLIMITED_TEST_MODE) rememberPrecise(deviceId);
+    const lane =
+      result.lane ??
+      classifyReplyLane({
+        text,
+        reply: locked.displayBody,
+        itemName: locked.itemName,
+        hasImage: usedImage,
+      });
+    if (lane !== "product") {
+      locked.actionCard = undefined;
+      locked.actions = locked.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
+    }
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
-    return NextResponse.json({ ...locked, remaining: quotaAfter.remaining });
+    return NextResponse.json({ ...locked, lane, remaining: quotaAfter.remaining });
   };
 
   if (photoReplay) {
@@ -477,7 +491,8 @@ export async function POST(request: Request) {
         items: undefined,
         quickReplies: answered.quickReplies,
         updatedProfile: answered.updatedProfile,
-        actionCard: answered.actionCard ?? undefined,
+        lane: answered.lane,
+        actionCard: answered.lane === "product" ? answered.actionCard ?? undefined : undefined,
       }, answered.model, hasImage);
     } catch {
       return NextResponse.json({ error: "방금 말은 이어서 이해하지 못했어요. 한 번만 더 말해 주실래요?" }, { status: 502 });

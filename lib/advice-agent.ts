@@ -2,7 +2,9 @@ import { FunctionCallingConfigMode, GoogleGenAI, type Content, type Part } from 
 import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib/advice-tools";
 import { enforceOfficialExam, type ExamHit } from "@/lib/past-exam";
 import { resolveActionCard } from "@/lib/monetization";
-import type { AdviceActionCard } from "@/lib/types";
+import { classifyReplyLane } from "@/lib/reply-lane";
+import type { AdviceActionCard, ReplyLane } from "@/lib/types";
+import { REPLY_LANES } from "@/lib/types";
 
 type Turn = { role: "user" | "assistant"; text: string };
 
@@ -11,6 +13,7 @@ export type AdviceAnswer = {
   quickReplies: string[];
   actionCard: AdviceActionCard | null;
   updatedProfile: Record<string, string>;
+  lane: ReplyLane;
   model: string;
 };
 
@@ -25,8 +28,14 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 주변 도서관은 library_search, 책 소장 여부는 library_holdings를 호출한다.
 도구 결과에 fallback이 gemini이면 그 안내대로 기본 지식으로 답한다. 확인되지 않은 숫자, 날짜, 도서관 이름, 합격선, 급식 메뉴는 만들지 않는다.
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
-{"reply":"본문","quickReplies":[],"actionCard":null,"updatedProfile":{}}
+{"reply":"본문","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{}}
 reply는 이번 질문에 대한 문장만 담는다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
+lane은 반드시 product, study, living, general 중 하나다.
+- product: 포장 식품, 전자제품, 화장품, 옷, 생활용품, 책처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때만.
+- study: 시험 문제, 문제집, 교과서, 수학·국어·영어·국사 풀이처럼 학습 문제일 때.
+- living: 강아지·고양이 등 반려동물, 사람, 식물, 풍경, 음식점 간판, 영수증처럼 구매 상품이 아닌 장면일 때.
+- general: 그 외 일반 대화.
+living이나 study에는 actionCard를 null로 둔다. 쿠팡 카드는 product일 때만 넣는다.
 actionCard는 제휴 카드다. 주소와 고지 문구는 서버가 채우므로 너는 category와 query만 넣는다. 예: {"category":"coupang","query":"서울우유 1L"}. 필요 없으면 null이다.
 reply 본문에는 링크, 카드, 버튼, 제휴 페이지를 안내하지 않는다. "아래 링크", "아래 카드", "제휴 링크에서 확인", "쿠팡 제휴 링크" 같은 문장은 쓰지 않는다. 연결이 필요하면 actionCard만 채우고 본문에는 정보만 쓴다.
 
@@ -108,7 +117,13 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
   if (brace) candidates.push(brace[0]);
   for (const candidate of candidates) {
     try {
-      const parsed = JSON.parse(candidate) as { reply?: unknown; quickReplies?: unknown; actionCard?: unknown; updatedProfile?: Record<string, unknown> };
+      const parsed = JSON.parse(candidate) as {
+        reply?: unknown;
+        lane?: unknown;
+        quickReplies?: unknown;
+        actionCard?: unknown;
+        updatedProfile?: Record<string, unknown>;
+      };
       const reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
       if (!reply) continue;
       const quickReplies = Array.isArray(parsed.quickReplies)
@@ -122,18 +137,43 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
         .replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
-      const actionCard = resolveActionCard({ raw: parsed.actionCard, userText: gate.userText, historyText: "", reply: cleanReply, hasImage: gate.hasImage, asking: quickReplies.length > 0 });
+      const modelLane = typeof parsed.lane === "string" ? parsed.lane : "";
+      const lane = classifyReplyLane({
+        text: gate.userText,
+        reply: cleanReply,
+        hasImage: gate.hasImage,
+        modelLane: REPLY_LANES.find((item) => item === modelLane),
+      });
+      const actionCard =
+        lane === "product"
+          ? resolveActionCard({
+              raw: parsed.actionCard,
+              userText: gate.userText,
+              historyText: "",
+              reply: cleanReply,
+              hasImage: gate.hasImage,
+              asking: quickReplies.length > 0,
+            })
+          : null;
+      const productCard = actionCard?.category === "coupang" ? actionCard : null;
       return {
-        reply: dropFalseLink(cleanReply, actionCard),
+        reply: dropFalseLink(cleanReply, productCard),
         quickReplies,
-        actionCard,
+        actionCard: productCard,
         updatedProfile: cleanProfile(parsed.updatedProfile),
+        lane,
       };
     } catch {
       continue;
     }
   }
-  return { reply: trimmed, quickReplies: [], actionCard: null, updatedProfile: profile };
+  return {
+    reply: trimmed,
+    quickReplies: [],
+    actionCard: null,
+    updatedProfile: profile,
+    lane: classifyReplyLane({ text: gate.userText, reply: trimmed, hasImage: gate.hasImage }),
+  };
 }
 
 export async function runAdviceAgent(input: {

@@ -1,16 +1,18 @@
 "use client";
 
 import { MessageCircle } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAccount, useAuthResume } from "@/components/account-provider";
 import type { AuthPending } from "@/lib/account";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
+import { useServerPlan } from "@/components/use-server-plan";
 import { TabBar } from "@/components/tab-bar";
 import { useDahaeStack } from "@/lib/dahae-history";
+import { isPairPlan } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
+import { copyText, emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 import { shareKakaoText } from "@/lib/kakao";
-import { copyText } from "@/lib/local-store";
 
 type LinkRow = {
   invite_code: string;
@@ -25,6 +27,7 @@ const GREEN_BUTTON =
 
 export function FamilyScreen() {
   const router = useRouter();
+  useServerPlan();
   const { requestAccount } = useAccount();
   const [link, setLink] = useState<LinkRow | null>(null);
   const [code, setCode] = useState("");
@@ -32,6 +35,9 @@ export function FamilyScreen() {
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef(0);
   const [ownTab, setOwnTab] = useState(false);
+  const planRaw = useSyncExternalStore(subscribePlan, planSnapshot, emptyPlanSnapshot);
+  const currentPlan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
+  const canInvite = Boolean(currentPlan.active && isPairPlan(currentPlan.plan));
 
   useEffect(() => {
     const fromApp = sessionStorage.getItem("dahae-from-home") === "1";
@@ -152,10 +158,14 @@ export function FamilyScreen() {
               카카오톡으로 연결 코드 보내기
             </button>
           </section>
-        ) : (
+        ) : canInvite ? (
           <button type="button" onClick={() => void createCode()} className={GREEN_BUTTON}>
             코드 만들기
           </button>
+        ) : (
+          <p className="rounded-[28px] bg-white px-5 py-4 text-[15px] font-bold text-[#1F2937]" style={{ boxShadow: SOFT }}>
+            초대코드는 투게더 또는 투게더 무제한 구독 후 만들 수 있어요.
+          </p>
         )}
         <section className="rounded-[28px] bg-white p-5" style={{ boxShadow: SOFT }}>
           <label className="text-[15px] font-black text-[#1F2937]" htmlFor="invite-code">

@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useAccount, useAuthResume } from "@/components/account-provider";
 import type { AuthPending } from "@/lib/account";
+import { MinorConsent } from "@/components/minor-consent";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 import { type PaidPlan } from "@/lib/constants";
 import { metalLabel } from "@/lib/gift-labels";
@@ -44,6 +45,8 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
   const path = usePathname() || "/";
   const { requestAccount } = useAccount();
   const [pay, setPay] = useState<(plan: CheckoutPlan) => Promise<void>>(async () => {});
+  const [adultOk, setAdultOk] = useState(false);
+  const [payNote, setPayNote] = useState("");
   const bindPay = useCallback((next: (plan: CheckoutPlan) => Promise<void>) => {
     setPay(() => next);
   }, []);
@@ -54,6 +57,11 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
   }, [path, pay, plans]);
   useAuthResume(resumePay);
   function paySelected() {
+    if (!adultOk) {
+      setPayNote("미성년자 결제 안내에 동의해 주세요.");
+      return;
+    }
+    setPayNote("");
     if (!requestAccount({ kind: "pay", planId: selected.id, returnTo: path })) return;
     void pay(selected);
   }
@@ -83,6 +91,8 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
           );
         })}
       </div>
+      <MinorConsent checked={adultOk} onChange={setAdultOk} light />
+      {payNote ? <p className="mt-2 text-[12px] text-[#F5D061]">{payNote}</p> : null}
       <button
         type="button"
         onClick={paySelected}

@@ -43,6 +43,8 @@ export const SOLVE_CATEGORIES = [
   "travel_stay",
 ] as const;
 export type SolveCategory = (typeof SOLVE_CATEGORIES)[number];
+export const REPLY_LANES = ["product", "study", "living", "general"] as const;
+export type ReplyLane = (typeof REPLY_LANES)[number];
 export const ACTION_MODES = ["need_photo", "blurry_photo", "draft_copy", "doc_analyzed", "product_analyzed", "simple_qa"] as const;
 export type ActionMode = (typeof ACTION_MODES)[number];
 
@@ -85,6 +87,7 @@ export interface SolveResult {
   source: AnswerSource;
   model?: string;
   category?: SolveCategory;
+  lane?: ReplyLane;
   actionMode?: ActionMode;
   itemName?: string;
   items?: PublicItem[];

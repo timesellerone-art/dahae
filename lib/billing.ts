@@ -29,7 +29,7 @@ export async function readSubscription(deviceId: string): Promise<StoredSub | nu
       .from("subscriptions")
       .select("plan, current_period_end, amount")
       .eq("device_id", deviceId)
-      .eq("status", "active")
+      .in("status", ["active", "cancel_requested"])
       .order("current_period_end", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -72,6 +72,40 @@ export async function activateSubscription(input: {
     },
     { onConflict: "order_id" },
   );
+}
+
+export type PaymentRow = {
+  plan: string;
+  amount: number | null;
+  status: string;
+  current_period_end: string | null;
+  created_at: string;
+  order_id: string | null;
+};
+
+export async function listPayments(deviceId: string): Promise<PaymentRow[]> {
+  if (!deviceId) return [];
+  const db = getAdminSupabase();
+  if (!db) return [];
+  const { data } = await db
+    .from("subscriptions")
+    .select("plan, amount, status, current_period_end, created_at, order_id")
+    .eq("device_id", deviceId)
+    .order("created_at", { ascending: false })
+    .limit(12);
+  return (data ?? []) as PaymentRow[];
+}
+
+export async function requestCancel(deviceId: string): Promise<boolean> {
+  if (!deviceId) return false;
+  const db = getAdminSupabase();
+  if (!db) return false;
+  const { error } = await db
+    .from("subscriptions")
+    .update({ status: "cancel_requested" })
+    .eq("device_id", deviceId)
+    .eq("status", "active");
+  return !error;
 }
 
 export async function resolvePlan(deviceId: string, claimedPlan: string | null): Promise<PlanName> {
