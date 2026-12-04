@@ -92,7 +92,7 @@ export interface SolveResult {
   updatedProfile?: Record<string, string>;
   actionCard?: AdviceActionCard;
   remaining?: number;
-  offerOneta?: boolean;
+  requires_oneta_pass?: boolean;
 }
 
 export interface ChatTurn {

@@ -17,6 +17,7 @@ import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
 import { ProfileSheet } from "@/components/profile-sheet";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
+import { ONETA_LOCK } from "@/lib/precise-quota";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
@@ -56,6 +57,7 @@ type Bubble = {
   quickReplies?: string[];
   actionCard?: AdviceActionCard;
   shop?: Shop;
+  onetaLock?: boolean;
 };
 
 const DISCLOSURE_LINE = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?|일정액의 수수료를 제공받을 수 있습니다\.?/g;
@@ -115,6 +117,7 @@ export function AdviceChat() {
   const [planOpen, setPlanOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(PLAN_CARDS[1]);
   const [begNote, setBegNote] = useState("");
+  const [lockNote, setLockNote] = useState("");
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
     payRef.current = pay;
@@ -222,12 +225,13 @@ export function AdviceChat() {
     }
   }, [planOpen, savedProfile]);
 
-  async function begPass() {
+  async function begPass(planId: PaidPlan = selectedPlan.id) {
     setBegNote("");
+    setLockNote("");
     const response = await fetch("/api/gift-request", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deviceId: getDeviceId(), plan: selectedPlan.id }),
+      body: JSON.stringify({ deviceId: getDeviceId(), plan: planId }),
     });
     const data = (await response.json().catch(() => null)) as {
       id?: string;
@@ -239,16 +243,20 @@ export function AdviceChat() {
       const detail = [data?.error, supabase?.message, supabase?.details, supabase?.hint, supabase?.code]
         .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
         .join(" · ");
-      setBegNote(detail || `링크를 만들지 못했어요. (${response.status})`);
+      const note = detail || `링크를 만들지 못했어요. (${response.status})`;
+      setBegNote(note);
+      setLockNote(note);
       return;
     }
     const url = `${window.location.origin}/gift/${data.id}`;
-    const text = `ORBA ${metalLabel(selectedPlan.id)} 이용권을 부탁해요.`;
+    const text = `ORBA ${metalLabel(planId)} 이용권을 부탁해요.`;
     try {
       await navigator.clipboard.writeText(url);
       setBegNote("링크를 복사했어요.");
+      setLockNote("링크를 복사했어요.");
     } catch {
       setBegNote(url);
+      setLockNote(url);
     }
     if (navigator.share) {
       try {
@@ -467,12 +475,15 @@ export function AdviceChat() {
         location,
         userProfile: readUserProfile() ?? undefined,
       });
+      if (result.requires_oneta_pass) {
+        setMessages((current) => [...current, { role: "assistant", text: ONETA_LOCK, onetaLock: true }]);
+        return;
+      }
       if (!paidPlan()) {
         const next = Math.max(0, adFreeLeft() - 1);
         applyFreeRemaining(next);
         setDots(next);
       }
-      if (result.offerOneta) setPlanOpen(true);
       const reply = adviceReply(result);
       reply.shop = shopFor(spoken, image, reply);
       if (!reply.shop && !reply.actionCard) {
@@ -691,7 +702,31 @@ export function AdviceChat() {
                 </div>
               </form>
               {shot ? <p className="mt-4 text-[12px] text-[#9CA3AF]">사진이 첨부됐어요</p> : null}
-              {latest ? (
+              {latest?.onetaLock ? (
+                <div className="mt-10 w-full max-w-[420px] rounded-3xl border border-[#2DD4BF]/40 bg-[#0B1218] px-5 py-5 shadow-[0_18px_48px_rgba(0,0,0,0.45)]">
+                  <p className="text-[15px] leading-relaxed font-medium break-keep text-[#F3F4F6]">{ONETA_LOCK}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const plan = PLAN_CARDS.find((item) => item.id === "oneta_pass");
+                      if (!plan) return;
+                      setSelectedPlan(plan);
+                      void payRef.current(plan);
+                    }}
+                    className="mt-4 w-full rounded-full bg-[#2DD4BF] py-3 text-[15px] font-semibold text-[#07090E]"
+                  >
+                    1타 스터디 패스 구독하기 (월 39,900원)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void begPass("oneta_pass")}
+                    className="mt-2 w-full rounded-full bg-[rgba(226,232,240,0.08)] py-3 text-[15px] font-medium text-[#E2E8F0]"
+                  >
+                    부모님·친구에게 이용권 조르기
+                  </button>
+                  {lockNote ? <p className="mt-2 text-center text-[12px] break-all text-[#9CA3AF]">{lockNote}</p> : null}
+                </div>
+              ) : latest ? (
                 <div className="mt-10 w-full max-w-[420px]">
                   <div className="flex items-start gap-3">
                     <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>
@@ -815,18 +850,19 @@ export function AdviceChat() {
                 >
                   구독 결제하기
                 </button>
-                <TossCheckout
-                  orderPrefix=""
-                  successUrl="/pricing/success"
-                  failUrl="/pricing/fail"
-                  plans={plansForAge(savedProfile?.ageGroup)}
-                  amount={selectedPlan.amount}
-                  buttonless
-                  onPayRef={bindPay}
-                />
               </div>
             </div>
           ) : null}
+          <TossCheckout
+            orderPrefix=""
+            successUrl="/pricing/success"
+            failUrl="/pricing/fail"
+            plans={plansForAge(savedProfile?.ageGroup)}
+            amount={selectedPlan.amount}
+            buttonless
+            hidden={!planOpen}
+            onPayRef={bindPay}
+          />
           {exitHint ? <p className="pb-[max(12px,env(safe-area-inset-bottom))] text-center text-[12px] text-[#9CA3AF]">{exitHint}</p> : null}
         </main>
     </>

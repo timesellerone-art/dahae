@@ -43,6 +43,7 @@ export function TossCheckout({
   buttonless = false,
   amount,
   onPayRef,
+  hidden = false,
 }: {
   plans: CheckoutPlan[];
   successUrl: string;
@@ -51,6 +52,7 @@ export function TossCheckout({
   buttonless?: boolean;
   amount?: number;
   onPayRef?: (pay: (plan: CheckoutPlan) => Promise<void>) => void;
+  hidden?: boolean;
 }) {
   const widgetsRef = useRef<TossWidgets | null>(null);
   const started = useRef(false);
@@ -121,7 +123,7 @@ export function TossCheckout({
 
   if (buttonless) {
     return (
-      <div className="flex flex-col gap-3">
+      <div className={hidden ? "hidden" : "flex flex-col gap-3"}>
         <div id="payment-method" className="min-h-24" />
         <div id="agreement" />
         {message ? <p className="font-bold">{message}</p> : null}

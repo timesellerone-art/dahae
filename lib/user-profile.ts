@@ -1,4 +1,7 @@
 import { getDeviceId } from "@/lib/device";
+import { isStudyQuestion } from "@/lib/study-question";
+
+export { isStudyQuestion };
 
 export const PROFILE_STORAGE_KEY = "orba_user_profile";
 
@@ -8,12 +11,6 @@ export const GENDERS = ["남성", "여성"] as const;
 export type AgeGroup = (typeof AGE_GROUPS)[number];
 export type Gender = (typeof GENDERS)[number];
 export type UserProfile = { ageGroup: AgeGroup; gender: Gender };
-
-const STUDY = /학습|공부|숙제|문제|풀어|풀이|시험|수능|내신|수학|영어|국어|과학|사회|역사|문법|공식|개념|오답|기출|단어|독해|과제/;
-
-export function isStudyQuestion(text: string): boolean {
-  return STUDY.test(text);
-}
 
 export function parseUserProfile(value: unknown): UserProfile | null {
   if (!value || typeof value !== "object") return null;

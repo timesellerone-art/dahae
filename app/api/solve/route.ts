@@ -17,9 +17,10 @@ import { questionNeedsPlace, runAdviceAgent } from "@/lib/advice-agent";
 import { enforceOfficialExam, matchVerifiedExam } from "@/lib/past-exam";
 import { resolveAdviceArea } from "@/lib/geo";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
-import { isStudyQuestion, parseUserProfile, profileInstruction } from "@/lib/user-profile";
-import { resolvePlan } from "@/lib/billing";
-import { ONETA_UPSELL, PRECISE_FALLBACK_NOTICE, preciseMode, rememberPrecise } from "@/lib/precise-quota";
+import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
+import { isStudyQuestion } from "@/lib/study-question";
+import { hasActiveOnetaPass } from "@/lib/oneta-access";
+import { ONETA_LOCK, PRECISE_FALLBACK_NOTICE, preciseMode, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
@@ -300,6 +301,21 @@ export async function POST(request: Request) {
 
   const deviceId = cleanDeviceId(body.deviceId || request.headers.get("x-device-id"));
   const claimedPlan = request.headers.get("x-dahae-plan");
+  const onetaActive = await hasActiveOnetaPass(deviceId);
+  if (isStudyQuestion(text) && !onetaActive) {
+    return NextResponse.json({
+      requires_oneta_pass: true,
+      intent: "GENERAL_HELP",
+      summarySpeech: ONETA_LOCK,
+      displayTitle: "1타 스터디 패스",
+      displayBody: ONETA_LOCK,
+      riskLevel: "SAFE",
+      actions: [],
+      source: "guide",
+      category: "general",
+      actionMode: "simple_qa",
+    });
+  }
   const quota = await assertQuota(deviceId, claimedPlan);
   if (!quota.ok) {
     return NextResponse.json(
@@ -308,7 +324,7 @@ export async function POST(request: Request) {
     );
   }
 
-  let preciseKind: "oneta" | "trial" | null = null;
+  let preciseKind: "oneta" | null = null;
   let preciseFast = false;
   const deliver = async (
     result: SolveResult,
@@ -351,9 +367,9 @@ export async function POST(request: Request) {
     }
     if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
-    const markedModel = preciseKind ? `${model}${preciseKind === "oneta" ? "|oneta-precise" : "|precise-trial"}` : model;
+    const markedModel = preciseKind ? `${model}|oneta-precise` : model;
     await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
-    if (preciseKind) rememberPrecise(deviceId, preciseKind);
+    if (preciseKind) rememberPrecise(deviceId);
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
     return NextResponse.json({ ...locked, remaining: quotaAfter.remaining });
   };
@@ -394,30 +410,11 @@ export async function POST(request: Request) {
   const userProfile = parseUserProfile(body.userProfile);
   const study = isStudyQuestion(text);
   let solveMode: "precise" | "fast" | "normal" = "normal";
-  if (study) {
-    const plan = await resolvePlan(deviceId, claimedPlan);
-    const mode = await preciseMode(deviceId, plan);
-    if (mode === "upsell") {
-      return deliver(
-        {
-          intent: "GENERAL_HELP",
-          summarySpeech: ONETA_UPSELL,
-          displayTitle: "1타 스터디 패스",
-          displayBody: ONETA_UPSELL,
-          riskLevel: "SAFE",
-          actions: [],
-          source: "guide",
-          category: "general",
-          actionMode: "simple_qa",
-          offerOneta: true,
-        },
-        "guide",
-        hasImage,
-      );
-    }
+  if (study && onetaActive) {
+    const mode = await preciseMode(deviceId);
     solveMode = mode;
     preciseFast = mode === "fast";
-    if (mode === "precise") preciseKind = plan === "oneta_pass" ? "oneta" : "trial";
+    if (mode === "precise") preciseKind = "oneta";
   }
   const profileNote = userProfile
     ? profileInstruction(userProfile, text, solveMode === "normal" ? "normal" : solveMode)
@@ -443,12 +440,15 @@ export async function POST(request: Request) {
       if (!model) {
         return NextResponse.json({ error: "잠시 후 다시 말씀해 주세요." }, { status: 503 });
       }
-      const examHit = await matchVerifiedExam({
-        apiKey,
-        text,
-        imageBase64: hasImage ? imageBase64 : undefined,
-        mimeType: hasImage ? mimeType : undefined,
-      });
+      const examHit =
+        onetaActive && solveMode === "precise"
+          ? await matchVerifiedExam({
+              apiKey,
+              text,
+              imageBase64: hasImage ? imageBase64 : undefined,
+              mimeType: hasImage ? mimeType : undefined,
+            })
+          : null;
       const answered = await runAdviceAgent({
         apiKey,
         model,
@@ -520,12 +520,15 @@ export async function POST(request: Request) {
       attempts.push({ model: "(none)", status: null, body: "generateContent를 지원하는 flash 모델이 없어요." });
       throw new Error("generateContent를 지원하는 flash 모델이 없어요.");
     }
-    const examHit = await matchVerifiedExam({
-      apiKey,
-      text,
-      imageBase64: hasImage ? imageBase64 : undefined,
-      mimeType: hasImage ? mimeType : undefined,
-    });
+    const examHit =
+      onetaActive && solveMode === "precise"
+        ? await matchVerifiedExam({
+            apiKey,
+            text,
+            imageBase64: hasImage ? imageBase64 : undefined,
+            mimeType: hasImage ? mimeType : undefined,
+          })
+        : null;
     const { text: raw, model } = await callGemini({
       apiKey,
       models,

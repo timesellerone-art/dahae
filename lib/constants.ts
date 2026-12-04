@@ -10,7 +10,6 @@ export const TOGETHER_UNLIMITED_PRICE = 14500;
 export const UNLIMITED_PRICE = TOGETHER_UNLIMITED_PRICE;
 export const ONETA_PRICE = 39900;
 export const ONETA_DAILY_PRECISE = 60;
-export const PRECISE_TRIALS = 2;
 export const PLUS_DAYS = 30;
 export const PLUS_ORDER_NAME = "ORBA 플러스 30일";
 export const TOGETHER_ORDER_NAME = "ORBA 투게더 30일";
