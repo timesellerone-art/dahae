@@ -14,7 +14,9 @@ import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-stor
 import { metalLabel } from "@/lib/gift-labels";
 import { adFreeLeft, applyFreeRemaining, emptyRemainSnapshot, hydrateRemain, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
 import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
+import type { AuthPending } from "@/lib/account";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
+import { useAccount, useAuthResume } from "@/components/account-provider";
 import { ProfileSheet } from "@/components/profile-sheet";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 import { ONETA_LOCK } from "@/lib/precise-quota";
@@ -118,7 +120,18 @@ export function AdviceChat() {
   const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(PLAN_CARDS[1]);
   const [begNote, setBegNote] = useState("");
   const [lockNote, setLockNote] = useState("");
+  const { requestAccount } = useAccount();
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
+  const resumePay = useCallback((pending: AuthPending) => {
+    if (pending.kind !== "pay" || pending.returnTo !== "/") return;
+    const plan = PLAN_CARDS.find((item) => item.id === pending.planId);
+    if (plan) void payRef.current(plan);
+  }, []);
+  useAuthResume(resumePay);
+  function payPlan(plan: CheckoutPlan) {
+    if (!requestAccount({ kind: "pay", planId: plan.id, returnTo: "/" })) return;
+    void payRef.current(plan);
+  }
   const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
     payRef.current = pay;
   }, []);
@@ -711,7 +724,7 @@ export function AdviceChat() {
                       const plan = PLAN_CARDS.find((item) => item.id === "oneta_pass");
                       if (!plan) return;
                       setSelectedPlan(plan);
-                      void payRef.current(plan);
+                      payPlan(plan);
                     }}
                     className="mt-4 w-full rounded-full bg-[#2DD4BF] py-3 text-[15px] font-semibold text-[#07090E]"
                   >
@@ -845,7 +858,7 @@ export function AdviceChat() {
                 {begNote ? <p className="mt-2 text-center text-[12px] break-all text-[#9CA3AF]">{begNote}</p> : null}
                 <button
                   type="button"
-                  onClick={() => void payRef.current(selectedPlan)}
+                  onClick={() => payPlan(selectedPlan)}
                   className="mt-4 rounded-full bg-[#2DD4BF] py-3 text-[16px] font-semibold text-[#07090E]"
                 >
                   구독 결제하기

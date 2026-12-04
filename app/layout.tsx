@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import { AccountProvider } from "@/components/account-provider";
 import { PwaRegister } from "@/components/pwa-register";
 import { DahaeHistory } from "@/lib/dahae-history";
 import "./globals.css";
@@ -51,7 +52,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js" strategy="afterInteractive" />
         <DahaeHistory />
         <PwaRegister />
-        {children}
+        <AccountProvider>{children}</AccountProvider>
       </body>
     </html>
   );

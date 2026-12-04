@@ -1,7 +1,9 @@
 "use client";
 
 import { MessageCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAccount, useAuthResume } from "@/components/account-provider";
+import type { AuthPending } from "@/lib/account";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { TabBar } from "@/components/tab-bar";
@@ -23,6 +25,7 @@ const GREEN_BUTTON =
 
 export function FamilyScreen() {
   const router = useRouter();
+  const { requestAccount } = useAccount();
   const [link, setLink] = useState<LinkRow | null>(null);
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
@@ -71,12 +74,12 @@ export function FamilyScreen() {
     setLink(data.link);
   }
 
-  async function join() {
+  async function submitJoin(inviteCode: string) {
     setMessage("");
     const response = await fetch("/api/family", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "join", deviceId: getDeviceId(), code }),
+      body: JSON.stringify({ action: "join", deviceId: getDeviceId(), code: inviteCode }),
     });
     const data = (await response.json()) as { link?: LinkRow; error?: string };
     if (!response.ok || !data.link) {
@@ -85,6 +88,18 @@ export function FamilyScreen() {
     }
     setLink(data.link);
     setMessage("연결했어요. 결과는 버튼을 눌렀을 때만 보내요.");
+  }
+
+  const resumeJoin = useCallback((pending: AuthPending) => {
+    if (pending.kind !== "join" || pending.returnTo !== "/family") return;
+    setCode(pending.code);
+    void submitJoin(pending.code);
+  }, []);
+  useAuthResume(resumeJoin);
+
+  function join() {
+    if (!requestAccount({ kind: "join", code, returnTo: "/family" })) return;
+    void submitJoin(code);
   }
 
   function copyCode() {

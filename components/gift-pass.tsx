@@ -1,6 +1,9 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { useAccount, useAuthResume } from "@/components/account-provider";
+import type { AuthPending } from "@/lib/account";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 import { type PaidPlan } from "@/lib/constants";
 import { metalLabel } from "@/lib/gift-labels";
@@ -38,10 +41,22 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
   const plans = plansForAge(teen ? "10대" : null);
   const initial = plans.find((plan) => plan.id === requestedPlan) ?? PLAN_CARDS.find((plan) => plan.id === requestedPlan) ?? PLAN_CARDS[1];
   const [selected, setSelected] = useState<CheckoutPlan>(initial);
+  const path = usePathname() || "/";
+  const { requestAccount } = useAccount();
   const [pay, setPay] = useState<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const bindPay = useCallback((next: (plan: CheckoutPlan) => Promise<void>) => {
     setPay(() => next);
   }, []);
+  const resumePay = useCallback((pending: AuthPending) => {
+    if (pending.kind !== "pay" || pending.returnTo !== path) return;
+    const plan = plans.find((item) => item.id === pending.planId);
+    if (plan) void pay(plan);
+  }, [path, pay, plans]);
+  useAuthResume(resumePay);
+  function paySelected() {
+    if (!requestAccount({ kind: "pay", planId: selected.id, returnTo: path })) return;
+    void pay(selected);
+  }
 
   return (
     <main className="min-h-[100lvh] bg-[#020504] px-5 py-8 text-[#F3F4F6]">
@@ -70,7 +85,7 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
       </div>
       <button
         type="button"
-        onClick={() => void pay(selected)}
+        onClick={paySelected}
         className="mt-4 w-full rounded-full bg-[#2DD4BF] py-3 text-[16px] font-semibold text-[#07090E]"
       >
         {metalLabel(selected.id)} 선물 결제하기

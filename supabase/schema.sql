@@ -139,3 +139,18 @@ create table if not exists public.orba_user_profiles (
 );
 
 alter table public.orba_user_profiles enable row level security;
+
+-- ORBA 로그인 계정과 기기 프로필·무료 이용 내역. 공유 public.users 는 변경하지 않는다.
+create table if not exists public.orba_accounts (
+  user_id uuid primary key,
+  device_id text,
+  provider text,
+  email text,
+  phone text,
+  age_group text,
+  gender text,
+  free_uses integer,
+  linked_at timestamptz not null default now()
+);
+
+alter table public.orba_accounts enable row level security;

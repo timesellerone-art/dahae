@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { useAccount, useAuthResume } from "@/components/account-provider";
 import { AppShell } from "@/components/app-shell";
 import { TabBar } from "@/components/tab-bar";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
@@ -23,6 +24,7 @@ import {
   ONETA_PRICE,
   ONETA_DAILY_PRECISE,
 } from "@/lib/constants";
+import type { AuthPending } from "@/lib/account";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 
 const SOFT = "0 14px 32px -18px rgba(31,41,55,0.28), 0 2px 8px rgba(31,41,55,0.04)";
@@ -78,10 +80,21 @@ export function PricingScreen() {
   });
   const planRaw = useSyncExternalStore(subscribePlan, planSnapshot, emptyPlanSnapshot);
   const plan = JSON.parse(planRaw) as { plan: string; until: string; active: boolean };
+  const { requestAccount } = useAccount();
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
     payRef.current = pay;
   }, []);
+  const resumePay = useCallback((pending: AuthPending) => {
+    if (pending.kind !== "pay" || pending.returnTo !== "/pricing") return;
+    const plan = [plusPlan, togetherPlan, unlimitedPlan, onetaPlan].find((item) => item.id === pending.planId);
+    if (plan) void payRef.current(plan);
+  }, []);
+  useAuthResume(resumePay);
+  function payPlan(plan: CheckoutPlan) {
+    if (!requestAccount({ kind: "pay", planId: plan.id, returnTo: "/pricing" })) return;
+    void payRef.current(plan);
+  }
 
   const untilLabel =
     plan.active && plan.until ? `${new Date(plan.until).toLocaleDateString("ko-KR")}까지 이용 중이에요.` : "";
@@ -120,7 +133,7 @@ export function PricingScreen() {
           {plan.active && plan.plan === "plus" && untilLabel ? (
             <p className="mt-3 text-[14px] font-bold text-[#1B4332]">{untilLabel}</p>
           ) : null}
-          <button type="button" onClick={() => void payRef.current(plusPlan)} className={`${GREEN_BUTTON} mt-4`}>
+          <button type="button" onClick={() => payPlan(plusPlan)} className={`${GREEN_BUTTON} mt-4`}>
             플러스 시작하기
           </button>
         </article>
@@ -144,7 +157,7 @@ export function PricingScreen() {
           ) : null}
           <button
             type="button"
-            onClick={() => void payRef.current(togetherPlan)}
+            onClick={() => payPlan(togetherPlan)}
             className="mt-4 flex h-[52px] w-full items-center justify-center rounded-[18px] bg-gradient-to-b from-[#FDE68A] to-[#D97706] text-[16px] font-black text-[#3F2A12] shadow-[inset_0_2px_4px_rgba(255,255,255,0.7),0_14px_24px_-12px_rgba(0,0,0,0.5)] transition-all duration-150 active:scale-[0.96]"
           >
             함께 쓰기 시작하기
@@ -159,7 +172,7 @@ export function PricingScreen() {
             <Perk>2인 · 횟수 제한 없는 완전 무제한</Perk>
             <Perk>모든 광고 완전 제거</Perk>
           </ul>
-          <button type="button" onClick={() => void payRef.current(unlimitedPlan)} className={`${GREEN_BUTTON} mt-4`}>
+          <button type="button" onClick={() => payPlan(unlimitedPlan)} className={`${GREEN_BUTTON} mt-4`}>
             투게더 무제한 시작하기
           </button>
         </article>
@@ -172,7 +185,7 @@ export function PricingScreen() {
             <Perk light>전 과목 1타 강사 정밀 풀이 1일 {ONETA_DAILY_PRECISE}회</Perk>
             <Perk light>평가원 기출 DB · 오답노트 · 광고 제거</Perk>
           </ul>
-          <button type="button" onClick={() => void payRef.current(onetaPlan)} className={`${GREEN_BUTTON} mt-4`}>
+          <button type="button" onClick={() => payPlan(onetaPlan)} className={`${GREEN_BUTTON} mt-4`}>
             1타 스터디 패스 시작하기
           </button>
         </article>

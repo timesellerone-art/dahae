@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useAccount } from "@/components/account-provider";
 import { AppShell } from "@/components/app-shell";
 import { getDeviceId } from "@/lib/device";
 import { setActivePlan } from "@/lib/local-store";
@@ -10,10 +11,16 @@ import { setActivePlan } from "@/lib/local-store";
 export function ConnectScreen() {
   const params = useParams<{ code: string }>();
   const code = String(params.code ?? "").toUpperCase();
+  const { account, ready, requestAccount } = useAccount();
   const [message, setMessage] = useState("계정을 연결하고 있어요");
 
   useEffect(() => {
-    if (!/^[A-Z0-9]{6}$/.test(code)) return;
+    if (!ready || !/^[A-Z0-9]{6}$/.test(code)) return;
+    if (!account) {
+      requestAccount({ kind: "join", code, returnTo: `/connect/${code}` });
+      setMessage("연결하려면 한 번만 로그인해 주세요.");
+      return;
+    }
     let active = true;
     void (async () => {
       const response = await fetch("/api/connect", {
@@ -44,7 +51,7 @@ export function ConnectScreen() {
     return () => {
       active = false;
     };
-  }, [code]);
+  }, [account, code, ready, requestAccount]);
 
   return (
     <AppShell>
