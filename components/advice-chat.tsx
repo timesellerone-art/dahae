@@ -25,6 +25,7 @@ import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
 import { isStudyQuestion, readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { StudyBody } from "@/components/study-body";
+import { presentStudy, speakMath } from "@/lib/math-text";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
@@ -84,29 +85,32 @@ function dropFalseLink(text: string): string {
 function adviceReply(result: {
   displayBody: string;
   summarySpeech: string;
+  ttsSummary?: string;
   quickReplies?: string[];
   actionCard?: AdviceActionCard;
   lane?: Bubble["lane"];
 }): Bubble {
-  const text = plainAnswer(result.displayBody || result.summarySpeech);
-  const quickReplies = (result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
   const lane = result.lane ?? "general";
+  const text = lane === "study" ? presentStudy(result.displayBody || result.summarySpeech) : plainAnswer(result.displayBody || result.summarySpeech);
+  const quickReplies = lane === "study" ? [] : (result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
   const card =
     lane === "product" && result.actionCard?.category === "coupang" && /^https:\/\//i.test(result.actionCard.url)
       ? result.actionCard
       : undefined;
+  const spoken = speakMath(result.ttsSummary || result.summarySpeech || "");
   return {
     role: "assistant",
     text: text || "어떤 점을 더 알려주시면 이어서 찾아볼게요.",
     quickReplies,
     actionCard: card,
     lane,
-    speech: lane === "study" ? result.summarySpeech : undefined,
+    speech: lane === "study" ? spoken : undefined,
   };
 }
 
 function shopFor(spoken: string, image: Shot | null, reply: Bubble): Shop | undefined {
   if (reply.lane !== "product") return undefined;
+  if (/출제 의도|풀이 요점|쿠팡 최저가 보기/.test(reply.text) && /정답|선지|풀이/.test(reply.text)) return undefined;
   const coupang = reply.actionCard?.category === "coupang" ? reply.actionCard : undefined;
   const query = (coupang?.query || spoken).trim() || "상품";
   return {
@@ -545,7 +549,7 @@ export function AdviceChat() {
         setDots(next);
       }
       const reply = adviceReply(result);
-      reply.shop = shopFor(spoken, image, reply);
+      reply.shop = reply.lane === "study" ? undefined : shopFor(spoken, image, reply);
       if (!reply.shop && !reply.actionCard) {
         reply.text = dropFalseLink(reply.text) || "이번 질문만 기준으로 답했어요.";
       }
@@ -628,7 +632,7 @@ export function AdviceChat() {
   const flat = "border-none bg-transparent shadow-none ring-0 outline-none focus:border-none focus:bg-transparent focus:shadow-none focus:ring-0 focus:outline-none focus-visible:outline-none";
 
   function handleToggleSpeak() {
-    const spoken = latest?.lane === "study" && latest.speech ? latest.speech : latest?.text;
+    const spoken = latest?.lane === "study" ? speakMath(latest.speech || "") : latest?.text;
     if (typeof window === "undefined" || !window.speechSynthesis || !spoken) return;
     if (isSpeaking) {
       window.speechSynthesis.cancel();

@@ -80,6 +80,7 @@ export interface AdviceActionCard {
 export interface SolveResult {
   intent: Intent;
   summarySpeech: string;
+  ttsSummary?: string;
   displayTitle: string;
   displayBody: string;
   riskLevel: RiskLevel;

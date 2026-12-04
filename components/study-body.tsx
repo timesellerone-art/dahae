@@ -1,9 +1,11 @@
+import { presentStudy } from "@/lib/math-text";
 import { splitStudySections } from "@/lib/study-answer";
 
 export function StudyBody({ text }: { text: string }) {
-  const sections = splitStudySections(text);
+  const clean = presentStudy(text);
+  const sections = splitStudySections(clean);
   if (sections.length < 2) {
-    return <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.75] font-medium text-[#F3F4F6]">{text}</p>;
+    return <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.75] font-medium text-[#F3F4F6]">{clean}</p>;
   }
   return (
     <div className="min-w-0 flex-1">

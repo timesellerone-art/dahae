@@ -21,6 +21,7 @@ import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
 import { isStudyQuestion } from "@/lib/study-question";
 import { hasActiveOnetaPass } from "@/lib/oneta-access";
 import { classifyReplyLane } from "@/lib/reply-lane";
+import { presentStudy, speakMath } from "@/lib/math-text";
 import { studySpeech } from "@/lib/study-answer";
 import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { ONETA_LOCK, PRECISE_FALLBACK_NOTICE, preciseMode, rememberPrecise } from "@/lib/precise-quota";
@@ -361,19 +362,6 @@ export async function POST(request: Request) {
         locked.actions = locked.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
       }
     }
-    if (preciseFast) {
-      if (!locked.displayBody.startsWith(PRECISE_FALLBACK_NOTICE)) {
-        locked.displayBody = `${PRECISE_FALLBACK_NOTICE}\n\n${locked.displayBody}`;
-      }
-      if (!locked.summarySpeech.startsWith(PRECISE_FALLBACK_NOTICE)) {
-        locked.summarySpeech = `${PRECISE_FALLBACK_NOTICE} ${locked.summarySpeech}`;
-      }
-    }
-    if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
-    const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
-    const markedModel = preciseKind && !UNLIMITED_TEST_MODE ? `${model}|oneta-precise` : model;
-    await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
-    if (preciseKind && !UNLIMITED_TEST_MODE) rememberPrecise(deviceId);
     const lane =
       result.lane ??
       classifyReplyLane({
@@ -382,9 +370,29 @@ export async function POST(request: Request) {
         itemName: locked.itemName,
         hasImage: usedImage,
       });
+    if (preciseFast) {
+      if (!locked.displayBody.startsWith(PRECISE_FALLBACK_NOTICE)) {
+        locked.displayBody = `${PRECISE_FALLBACK_NOTICE}\n\n${locked.displayBody}`;
+      }
+      if (lane !== "study" && !locked.summarySpeech.startsWith(PRECISE_FALLBACK_NOTICE)) {
+        locked.summarySpeech = `${PRECISE_FALLBACK_NOTICE} ${locked.summarySpeech}`;
+      }
+    }
+    if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
+    const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
+    const markedModel = preciseKind && !UNLIMITED_TEST_MODE ? `${model}|oneta-precise` : model;
+    await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
+    if (preciseKind && !UNLIMITED_TEST_MODE) rememberPrecise(deviceId);
     if (lane !== "product") {
       locked.actionCard = undefined;
       locked.actions = locked.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
+    }
+    if (lane === "study") {
+      locked.actionCard = undefined;
+      locked.actions = [];
+      locked.displayBody = presentStudy(locked.displayBody);
+      locked.summarySpeech = speakMath(locked.summarySpeech);
+      locked.ttsSummary = locked.summarySpeech;
     }
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
     return NextResponse.json({ ...locked, lane, remaining: quotaAfter.remaining });

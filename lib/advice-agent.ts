@@ -3,6 +3,7 @@ import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib
 import { enforceOfficialExam, type ExamHit } from "@/lib/past-exam";
 import { resolveActionCard } from "@/lib/monetization";
 import { classifyReplyLane } from "@/lib/reply-lane";
+import { presentStudy } from "@/lib/math-text";
 import { STUDY_DEEP_INSTRUCTION, hasStudySections, studySpeech } from "@/lib/study-answer";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
 import { REPLY_LANES } from "@/lib/types";
@@ -32,10 +33,10 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
 {"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{}}
 reply는 이번 질문에 대한 문장만 담는다. 학습 문제가 아니면 짧게 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
-speech는 학습 문제일 때만 채운다. 음성으로 읽을 정답과 풀이 요점 3~4문장이고, reply 전문을 복사하지 않는다.
+speech는 학습 문제일 때만 채운다. 기호와 알파벳 수식을 읽지 않는 한국어 3~4문장이다. $, \\, ^, frac, sqrt를 넣지 말고, "세제곱근 32는 2의 3분의 5제곱입니다. 따라서 정답은 2번입니다."처럼 말로만 쓴다. reply 전문을 복사하지 않는다.
 lane은 반드시 product, study, living, general 중 하나다.
-- product: 포장 식품, 전자제품, 화장품, 옷, 생활용품, 책처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때만.
-- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신 시험지, 교과서, 수학·과학·국어·영어·탐구 문항이면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. 5단 해설 지시가 없으면 study의 reply는 정답 한 줄만 쓰고, 긴 해설은 쓰지 마라.
+- product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때만. 수학 문제, 시험지, 문제집, 교재 페이지는 product가 아니다.
+- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신 시험지, 교과서 문항, 수학·과학·국어·영어·탐구 문제면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. study의 reply는 [풀이 요점]이나 3줄 요약을 쓰지 말고, 정답 및 출제 의도, 문제 속 핵심 단서, 단계별 풀이 과정 / 전 선지 정밀 해설, 1타 강사의 실수·함정 주의 노트, 시험 직전 한 줄 핵심 정리의 5단으로 쓴다. 수식은 LaTeX 없이 ³√, ², ×, a/b 로만 쓴다. 쿠팡과 최저가는 넣지 마라.
 - living: 강아지·고양이 등 반려동물, 사람, 식물, 풍경, 음식점 간판, 영수증처럼 구매 상품이 아닌 장면일 때.
 - general: 그 외 일반 대화.
 living이나 study에는 actionCard를 null로 둔다. 쿠팡 카드는 product일 때만 넣는다.
@@ -161,7 +162,7 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
           : null;
       const productCard = actionCard?.category === "coupang" ? actionCard : null;
       return {
-        reply: dropFalseLink(cleanReply, productCard),
+        reply: lane === "study" ? presentStudy(dropFalseLink(cleanReply, null)) : dropFalseLink(cleanReply, productCard),
         quickReplies,
         actionCard: productCard,
         updatedProfile: cleanProfile(parsed.updatedProfile),
@@ -198,7 +199,7 @@ async function writeStudy(
   const base = {
     systemInstruction: instruction,
     temperature: 0.3,
-    maxOutputTokens: 8192,
+    maxOutputTokens: 16384,
     abortSignal: AbortSignal.timeout(40000),
   };
   try {
@@ -305,12 +306,15 @@ export async function runAdviceAgent(input: {
         hasImage: Boolean(input.imageBase64),
       });
       let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
-      if (parsed.lane === "study" && !hasStudySections(reply)) {
+      if (parsed.lane === "study") {
         try {
           const raw = await writeStudy(ai, input.model, parts, studyInstruction(input.profileNote, examNote));
-          parsed = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
-          reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
-          parsed = { ...parsed, lane: "study", speech: studySpeech(reply, parsed.speech) };
+          const deepened = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
+          const deepReply = input.examHit ? enforceOfficialExam(deepened.reply, input.examHit.officialAnswer) : deepened.reply;
+          if (hasStudySections(deepReply) || !hasStudySections(reply)) {
+            parsed = { ...deepened, lane: "study", speech: studySpeech(deepReply, deepened.speech) };
+            reply = deepReply;
+          }
         } catch {
           parsed = { ...parsed, speech: studySpeech(reply, parsed.speech) };
         }
