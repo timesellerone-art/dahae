@@ -218,6 +218,7 @@ export function speakMath(input: string): string {
   spoken = spoken.replace(/([0-9a-zA-Z가-힣π]+)³/g, "$1의 세제곱");
   spoken = spoken.replace(/×/g, " 곱하기 ").replace(/÷/g, " 나누기 ").replace(/·/g, " 곱하기 ");
   spoken = spoken.replace(/(\S+)\s*=\s*(\S+)/g, (_, left: string, right: string) => `${left}${particle(left)} ${right}`);
+  spoken = spoken.replace(/([A-Za-z])_\{?(\d+)\}?/g, "$1 아래첨자 $2");
   return spoken
     .replace(/[$\\^_{}#*`~|]/g, " ")
     .replace(/\b(frac|sqrt|times|cdot|left|right)\b/gi, "")
@@ -227,8 +228,11 @@ export function speakMath(input: string): string {
 }
 
 export function presentStudy(input: string): string {
-  return plainMath(input)
-    .replace(/[#*`~|\\]/g, "")
+  return input
+    .replace(/```[a-z]*\n?([\s\S]*?)```/gi, "$1")
+    .replace(/<\/?[a-zA-Z][^>\n]*>/g, "")
+    .replace(/\/[^/\n]{1,48}\//g, (chunk) => (/[ˈˌəɪʊɛæɑɔʌθðʃʒŋɜː]/.test(chunk) ? "" : chunk))
+    .replace(/[ˈˌ\uFFFD]/g, "")
     .replace(/쿠팡 파트너스[\s\S]*?수수료를 제공받습니다\.?/g, "")
     .replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "")
     .replace(/https?:\/\/(?:[\w.-]+\.)?(?:coupang\.com|link\.coupang\.com)\S*/gi, "")

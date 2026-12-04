@@ -24,7 +24,9 @@ import { SHOW_TEST_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
 import { isStudyQuestion, readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
+import { ProblemPhoto } from "@/components/problem-photo";
 import { StudyBody } from "@/components/study-body";
+import { jpegFromSource } from "@/lib/image";
 import { presentStudy, speakMath } from "@/lib/math-text";
 
 const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
@@ -67,6 +69,7 @@ type Bubble = {
   onetaLock?: boolean;
   lane?: "product" | "study" | "living" | "general";
   speech?: string;
+  photo?: Shot;
 };
 
 const DISCLOSURE_LINE = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?|일정액의 수수료를 제공받을 수 있습니다\.?/g;
@@ -342,21 +345,7 @@ export function AdviceChat() {
   async function packPhoto(file: File): Promise<Shot> {
     const bitmap = await createImageBitmap(file);
     try {
-      const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
-      const width = Math.max(1, Math.round(bitmap.width * scale));
-      const height = Math.max(1, Math.round(bitmap.height * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("canvas");
-      context.drawImage(bitmap, 0, 0, width, height);
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
-      if (!blob) throw new Error("blob");
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      let binary = "";
-      for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-      return { base64: btoa(binary), mimeType: "image/jpeg" };
+      return await jpegFromSource(bitmap, bitmap.width, bitmap.height);
     } finally {
       bitmap.close();
     }
@@ -549,6 +538,7 @@ export function AdviceChat() {
         setDots(next);
       }
       const reply = adviceReply(result);
+      if (reply.lane === "study" && image) reply.photo = image;
       reply.shop = reply.lane === "study" ? undefined : shopFor(spoken, image, reply);
       if (!reply.shop && !reply.actionCard) {
         reply.text = dropFalseLink(reply.text) || "이번 질문만 기준으로 답했어요.";
@@ -854,7 +844,14 @@ export function AdviceChat() {
               ) : latest ? (
                 <div className="mt-10 w-full max-w-[420px]">
                   <div className="flex items-start gap-3">
-                    {latest.lane === "study" ? <StudyBody text={latest.text} /> : <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>}
+                    {latest.lane === "study" ? (
+                      <div className="min-w-0 flex-1">
+                        {latest.photo ? <ProblemPhoto photo={latest.photo} /> : null}
+                        <StudyBody text={latest.text} />
+                      </div>
+                    ) : (
+                      <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>
+                    )}
                     <button
                       type="button"
                       onClick={handleToggleSpeak}

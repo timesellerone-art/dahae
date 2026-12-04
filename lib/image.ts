@@ -1,7 +1,7 @@
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const CAPTURE_MAX_EDGE = 768;
-const CAPTURE_QUALITY = 0.65;
-const CAPTURE_TARGET_BYTES = 100 * 1024;
+const CAPTURE_MAX_EDGE = 2048;
+const CAPTURE_QUALITY = 0.88;
+const CAPTURE_TARGET_BYTES = 1_600_000;
 
 async function blobToBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -19,6 +19,8 @@ async function canvasJpeg(draw: (context: CanvasRenderingContext2D, width: numbe
   canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("canvas");
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
   draw(context, width, height);
   const blob = await new Promise<Blob | null>((resolve) => {
     canvas.toBlob(resolve, "image/jpeg", quality);
@@ -66,9 +68,9 @@ export async function jpegFromSource(
   let edge = CAPTURE_MAX_EDGE;
   let quality = CAPTURE_QUALITY;
   let result = await renderJpeg(source, width, height, edge, quality);
-  for (let step = 0; step < 3 && jpegBytes(result.base64) > CAPTURE_TARGET_BYTES; step += 1) {
-    quality = Math.max(0.4, quality - 0.1);
-    if (step > 0) edge = Math.max(480, Math.round(edge * 0.8));
+  for (let step = 0; step < 2 && jpegBytes(result.base64) > CAPTURE_TARGET_BYTES; step += 1) {
+    quality = Math.max(0.78, quality - 0.06);
+    if (step === 1) edge = 1792;
     result = await renderJpeg(source, width, height, edge, quality);
   }
   return result;

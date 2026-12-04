@@ -36,7 +36,7 @@ reply는 이번 질문에 대한 문장만 담는다. 학습 문제가 아니면
 speech는 학습 문제일 때만 채운다. 수학, 국어, 영어, 한국사, 사탐, 과탐, 제2외국어를 가리지 않고 한국어 입말 3~5문장이다. $, \\, ^, #, *, \`, frac, sqrt, HTML, 발음 기호를 넣지 마라. 한자와 영어 지문은 한국어로 풀어 말하고, reply 전문을 복사하지 않는다.
 lane은 반드시 product, study, living, general 중 하나다.
 - product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때만. 시험지, 문제집, 교재의 국어·영어·수학·한국사·탐구·제2외국어 문항은 product가 아니다.
-- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신, 교과서의 수학·과학·국어·영어·한국사·사회탐구·과학탐구·제2외국어·한문 문항이면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. study의 reply는 [풀이 요점]이나 3줄 요약을 쓰지 말고, 정답 및 출제 의도, 지문·자료·조건 핵심 단서, 단계별 풀이 및 전 선지 정밀 분석, 1타 강사의 함정 주의 & 비교 노트, 시험 직전 한 줄 핵심 정리의 5단으로 쓴다. LaTeX, 마크다운, HTML은 쓰지 말고 수식은 ³√, ², ×, a/b 로만 쓴다. 쿠팡과 최저가는 넣지 마라.
+- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신, 교과서의 수학·과학·국어·영어·한국사·사회탐구·과학탐구·제2외국어·한문 문항이면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. study의 reply는 [풀이 요점]이나 3줄 요약을 쓰지 말고, 인식된 문제 핵심 조건 다음에 5단으로 쓴다. 수학 식은 $...$ 와 $$...$$ 로 한 줄에 하나씩 판서한다. speech에는 수식 기호를 넣지 말고 한국어로만 말한다. 연령, 성별, 정부 지원금, 바우처는 넣지 마라. 쿠팡과 최저가도 넣지 마라.
 - living: 강아지·고양이 등 반려동물, 사람, 식물, 풍경, 음식점 간판, 영수증처럼 구매 상품이 아닌 장면일 때.
 - general: 그 외 일반 대화.
 living이나 study에는 actionCard를 null로 둔다. 쿠팡 카드는 product일 때만 넣는다.
@@ -183,8 +183,8 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
   };
 }
 
-function studyInstruction(note?: string, examSentence?: string): string {
-  return [STUDY_DEEP_INSTRUCTION, note, examSentence ? `${examSentence}\n이 문장의 정답을 [1. 정답 및 출제 의도]에 그대로 쓰고, 다른 정답을 말하지 마라.` : ""]
+function studyInstruction(examSentence?: string): string {
+  return [STUDY_DEEP_INSTRUCTION, examSentence ? `${examSentence}\n이 문장의 정답을 [1. 정답 및 출제 의도]에 그대로 쓰고, 다른 정답을 말하지 마라.` : ""]
     .filter(Boolean)
     .join("\n\n");
 }
@@ -255,12 +255,12 @@ export async function runAdviceAgent(input: {
   const examNote = input.examHit?.sentence;
 
   if (input.deepStudy) {
-    let raw = await writeStudy(ai, input.model, parts, studyInstruction(input.profileNote, examNote));
+    let raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
     let parsed = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
     let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
     if (!hasStudySections(reply)) {
       try {
-        raw = await writeStudy(ai, input.model, parts, studyInstruction(input.profileNote, examNote));
+        raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
         parsed = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
         reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
       } catch {
@@ -284,7 +284,7 @@ export async function runAdviceAgent(input: {
       config: {
         systemInstruction: [
           SYSTEM,
-          input.profileNote,
+          input.imageBase64 ? "사진이 학습 문제면 연령, 성별, 인사, 정부 지원금, 바우처, 장학금, 복지, 보험을 말하지 말고 대치동 1타 강사로만 풀어라." : input.profileNote,
           input.examHit ? `${input.examHit.sentence}\n이 문장을 reply 첫 문장에 그대로 쓰고, 다른 정답을 말하지 마라.` : "",
         ]
           .filter(Boolean)
@@ -308,7 +308,7 @@ export async function runAdviceAgent(input: {
       let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
       if (parsed.lane === "study") {
         try {
-          const raw = await writeStudy(ai, input.model, parts, studyInstruction(input.profileNote, examNote));
+          const raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
           const deepened = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
           const deepReply = input.examHit ? enforceOfficialExam(deepened.reply, input.examHit.officialAnswer) : deepened.reply;
           if (hasStudySections(deepReply) || !hasStudySections(reply)) {
