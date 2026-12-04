@@ -10,6 +10,7 @@ import { FREE_DAILY_LIMIT, PLUS_MONTHLY_LIMIT, PLUS_ORDER_NAME, PLUS_PRICE, TOGE
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
+import { metalLabel } from "@/lib/gift-labels";
 import { adFreeLeft, applyFreeRemaining, emptyRemainSnapshot, hydrateRemain, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
 import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
@@ -116,7 +117,8 @@ export function AdviceChat() {
   const [place, setPlace] = useState<AdviceLocation | null>(null);
   const [dots, setDots] = useState(FREE_DAILY_LIMIT);
   const [planOpen, setPlanOpen] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(SUBSCRIPTIONS[0]);
+  const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(SUBSCRIPTIONS[1]);
+  const [begNote, setBegNote] = useState("");
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
     payRef.current = pay;
@@ -208,6 +210,39 @@ export function AdviceChat() {
       stop();
     };
   }, []);
+
+  useEffect(() => {
+    if (planOpen) setSelectedPlan(SUBSCRIPTIONS[1]);
+  }, [planOpen]);
+
+  async function begPass() {
+    setBegNote("");
+    const response = await fetch("/api/gift-request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceId: getDeviceId(), plan: selectedPlan.id }),
+    });
+    const data = (await response.json().catch(() => null)) as { id?: string; error?: string } | null;
+    if (!response.ok || !data?.id) {
+      setBegNote(data?.error || "링크를 만들지 못했어요.");
+      return;
+    }
+    const url = `${window.location.origin}/gift/${data.id}`;
+    const text = `ORBA ${metalLabel(selectedPlan.id)} 이용권을 부탁해요.`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setBegNote("링크를 복사했어요.");
+    } catch {
+      setBegNote(url);
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "ORBA 이용권", text, url });
+      } catch {
+        // 공유 시트를 닫아도 복사된 링크는 남긴다.
+      }
+    }
+  }
 
   function paidPlan() {
     const current = JSON.parse(planRaw) as { plan?: string; active?: boolean };
@@ -702,6 +737,14 @@ export function AdviceChat() {
                 </div>
                 <button
                   type="button"
+                  onClick={() => void begPass()}
+                  className="mt-3 w-full rounded-full bg-[rgba(226,232,240,0.08)] py-3 text-[15px] font-medium text-[#E2E8F0]"
+                >
+                  친구·가족에게 사용권 조르기
+                </button>
+                {begNote ? <p className="mt-2 text-center text-[12px] break-all text-[#9CA3AF]">{begNote}</p> : null}
+                <button
+                  type="button"
                   onClick={() => void payRef.current(selectedPlan)}
                   className="mt-4 rounded-full bg-[#2DD4BF] py-3 text-[16px] font-semibold text-[#07090E]"
                 >
@@ -712,6 +755,7 @@ export function AdviceChat() {
                   successUrl="/pricing/success"
                   failUrl="/pricing/fail"
                   plans={SUBSCRIPTIONS}
+                  amount={selectedPlan.amount}
                   buttonless
                   onPayRef={bindPay}
                 />

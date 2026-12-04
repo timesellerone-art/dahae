@@ -89,6 +89,18 @@ create table if not exists public.partner_alerts (
 create index if not exists partner_alerts_device_idx
   on public.partner_alerts (device_id, created_at desc);
 
+create table if not exists public.gift_requests (
+  id uuid primary key default gen_random_uuid(),
+  requester_user_id text not null,
+  requested_plan text not null,
+  paid_plan text,
+  status text not null default 'pending',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists gift_requests_requester_idx
+  on public.gift_requests (requester_user_id, created_at desc);
+
 alter table public.users enable row level security;
 alter table public.usage_logs enable row level security;
 alter table public.subscriptions enable row level security;
@@ -96,3 +108,4 @@ alter table public.family_links enable row level security;
 alter table public.memos enable row level security;
 alter table public.ad_rewards enable row level security;
 alter table public.partner_alerts enable row level security;
+alter table public.gift_requests enable row level security;

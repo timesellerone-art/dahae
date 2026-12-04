@@ -17,6 +17,7 @@ export function TossCheckout({
   failUrl,
   orderPrefix,
   buttonless = false,
+  amount,
   onPayRef,
 }: {
   plans: CheckoutPlan[];
@@ -24,13 +25,16 @@ export function TossCheckout({
   failUrl: string;
   orderPrefix: string;
   buttonless?: boolean;
+  amount?: number;
   onPayRef?: (pay: (plan: CheckoutPlan) => Promise<void>) => void;
 }) {
   const widgetsRef = useRef<TossWidgets | null>(null);
   const started = useRef(false);
+  const amountRef = useRef(amount ?? plans[0]?.amount ?? 0);
+  amountRef.current = amount ?? plans[0]?.amount ?? 0;
   const [message, setMessage] = useState("");
   const clientKey = tossClientKey();
-  const firstAmount = plans[0]?.amount ?? 0;
+  const firstAmount = amountRef.current;
 
   useEffect(() => {
     if (!clientKey || started.current || firstAmount <= 0) return;
@@ -41,7 +45,7 @@ export function TossCheckout({
         const widgets = window.TossPayments?.(clientKey)?.widgets({ customerKey: getDeviceId() });
         if (!widgets) throw new Error("결제 화면을 준비하지 못했어요.");
         widgetsRef.current = widgets;
-        await widgets.setAmount({ currency: "KRW", value: firstAmount });
+        await widgets.setAmount({ currency: "KRW", value: amountRef.current || firstAmount });
         await widgets.renderPaymentMethods({ selector: "#payment-method", variantKey: "DEFAULT" });
         await widgets.renderAgreement({ selector: "#agreement", variantKey: "AGREEMENT" });
       } catch (error) {
@@ -49,6 +53,12 @@ export function TossCheckout({
       }
     })();
   }, [clientKey, firstAmount]);
+
+  useEffect(() => {
+    const widgets = widgetsRef.current;
+    if (!widgets || !amount) return;
+    void widgets.setAmount({ currency: "KRW", value: amount });
+  }, [amount]);
 
   const pay = useCallback(
     async (plan: CheckoutPlan) => {

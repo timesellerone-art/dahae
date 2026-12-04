@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { activateSubscription } from "@/lib/billing";
 import { PLUS_DAYS, PLUS_PRICE, TOGETHER_PRICE, UNLIMITED_PRICE, type PaidPlan } from "@/lib/constants";
 import { cleanDeviceId } from "@/lib/device";
+import { isGiftRequestId } from "@/lib/gift-labels";
+import { completeGiftRequest, readGiftRequest } from "@/lib/gift-requests";
 import { ensureLinkForPayment } from "@/lib/links";
 
 function planOf(amount: number): PaidPlan | null {
@@ -19,13 +21,19 @@ export async function POST(request: Request) {
     deviceId?: string;
     recipientId?: string;
     payerDeviceId?: string;
+    giftRequestId?: string;
   };
   const paymentKey = body.paymentKey?.trim() ?? "";
   const orderId = body.orderId?.trim() ?? "";
   const amount = Number(body.amount);
   const plan = planOf(amount);
   const payer = cleanDeviceId(body.payerDeviceId) || cleanDeviceId(body.deviceId);
-  const recipient = cleanDeviceId(body.recipientId) || payer;
+  const giftId = isGiftRequestId(body.giftRequestId ?? "") ? body.giftRequestId ?? "" : "";
+  const gift = giftId ? await readGiftRequest(giftId) : null;
+  if (giftId && !gift) {
+    return NextResponse.json({ error: "조르기 요청을 찾지 못했어요." }, { status: 404 });
+  }
+  const recipient = gift?.requester_user_id || cleanDeviceId(body.recipientId) || payer;
   if (!paymentKey || !orderId || !plan || !recipient) {
     return NextResponse.json({ error: "결제 정보가 맞지 않아요." }, { status: 400 });
   }
@@ -46,6 +54,10 @@ export async function POST(request: Request) {
   if (!confirm.ok) {
     return NextResponse.json({ error: payload.message || "결제 확인에 실패했어요." }, { status: 400 });
   }
+  if (giftId) {
+    const saved = await completeGiftRequest(giftId, plan);
+    if (!saved) return NextResponse.json({ error: "조르기 요청을 마치지 못했어요." }, { status: 500 });
+  }
   const periodEnd = new Date(Date.now() + PLUS_DAYS * 24 * 60 * 60 * 1000).toISOString();
   await activateSubscription({
     deviceId: recipient,
@@ -58,7 +70,7 @@ export async function POST(request: Request) {
   const isGift = Boolean(cleanDeviceId(body.recipientId)) || orderId.startsWith("gift");
   const shared = plan === "together" || plan === "unlimited";
   let connectCode: string | null = null;
-  if (isGift || shared) {
+  if (!gift && (isGift || shared)) {
     const member = payer && payer !== recipient ? payer : null;
     connectCode = await ensureLinkForPayment(recipient, member);
     if (shared && member) {

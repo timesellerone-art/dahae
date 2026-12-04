@@ -10,7 +10,7 @@ import { setActivePlan } from "@/lib/local-store";
 
 const confirmations = new Map<string, Promise<{ ok: boolean; message: string; connectCode: string | null }>>();
 
-function confirmPayment(paymentKey: string, orderId: string, amount: string) {
+function confirmPayment(paymentKey: string, orderId: string, amount: string, giftRequestId: string) {
   const existing = confirmations.get(paymentKey);
   if (existing) return existing;
   const pending = (async () => {
@@ -22,6 +22,8 @@ function confirmPayment(paymentKey: string, orderId: string, amount: string) {
         orderId,
         amount: Number(amount),
         deviceId: getDeviceId(),
+        payerDeviceId: getDeviceId(),
+        giftRequestId,
       }),
     });
     const data = (await response.json()) as {
@@ -33,12 +35,15 @@ function confirmPayment(paymentKey: string, orderId: string, amount: string) {
     if (!response.ok || !data.currentPeriodEnd) {
       return { ok: false, message: data.error || "결제 확인에 실패했어요.", connectCode: null };
     }
-    if (data.plan === "plus" || data.plan === "together" || data.plan === "unlimited") setActivePlan(data.plan, data.currentPeriodEnd);
+    if (!giftRequestId && (data.plan === "plus" || data.plan === "together" || data.plan === "unlimited")) {
+      setActivePlan(data.plan, data.currentPeriodEnd);
+    }
     return {
       ok: true,
       connectCode: data.connectCode ?? null,
-      message:
-        data.plan === "unlimited"
+      message: giftRequestId
+        ? "선물 결제를 완료했어요. 요청하신 분의 이용권이 결제된 등급으로 켜졌어요."
+        : data.plan === "unlimited"
           ? "투게더 무제한을 켰어요. 광고 없이 횟수 제한 없이 쓸 수 있어요."
           : data.plan === "together"
             ? `투게더를 켰어요. 광고 없이 하루 ${TOGETHER_DAILY_LIMIT}회, 한 달 ${TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회까지 쓸 수 있어요.`
@@ -54,6 +59,7 @@ export function PaySuccess() {
   const paymentKey = params.get("paymentKey");
   const orderId = params.get("orderId");
   const amount = params.get("amount");
+  const giftRequestId = params.get("gift") ?? "";
   const [remoteMessage, setRemoteMessage] = useState<string | null>(null);
   const [connectCode, setConnectCode] = useState<string | null>(null);
   const message =
@@ -64,7 +70,7 @@ export function PaySuccess() {
   useEffect(() => {
     if (!paymentKey || !orderId || !amount) return;
     let active = true;
-    void confirmPayment(paymentKey, orderId, amount).then((result) => {
+    void confirmPayment(paymentKey, orderId, amount, giftRequestId).then((result) => {
       if (!active) return;
       setRemoteMessage(result.message);
       setConnectCode(result.connectCode);
@@ -72,7 +78,7 @@ export function PaySuccess() {
     return () => {
       active = false;
     };
-  }, [paymentKey, orderId, amount]);
+  }, [paymentKey, orderId, amount, giftRequestId]);
 
   return (
     <AppShell>
