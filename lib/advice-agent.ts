@@ -38,7 +38,7 @@ reply는 이번 질문에 대한 문장만 담는다. 학습 문제가 아니면
 speech는 학습 문제일 때만 채운다. 수학, 국어, 영어, 한국사, 사탐, 과탐, 제2외국어를 가리지 않고 한국어 입말 3~5문장이다. $, \\, ^, #, *, \`, frac, sqrt, HTML, 발음 기호를 넣지 마라. 한자와 영어 지문은 한국어로 풀어 말하고, reply 전문을 복사하지 않는다.
 lane은 반드시 product, study, living, general 중 하나다.
 - product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때만. 시험지, 문제집, 교재의 국어·영어·수학·한국사·탐구·제2외국어 문항은 product가 아니다.
-- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신, 교과서의 수학·과학·국어·영어·한국사·사회탐구·과학탐구·제2외국어·한문 문항이면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. study의 reply는 [풀이 요점]이나 3줄 요약을 쓰지 말고, 인식된 문제 핵심 조건 다음에 5단으로 쓴다. [3. 단계별 풀이 및 전 선지 정밀 분석]은 줄글이 아니라 [Step 1], [Step 2] 안내 한 줄과 그 아래 $...$ 수식이다. \\implies 와 \\therefore 로 잇고, 대입·제곱·통분·약분·제곱근은 한 줄씩만 쓴다. 검산은 좌변 = 우변 한 줄만 쓰고 같은 전개를 반복하지 마라. 선지는 ① $값$ (×) : 짧은 이유, 정답만 (○) 한 줄이다. speech에는 수식 기호를 넣지 말고 한국어로만 말한다. 연령, 성별, 정부 지원금, 바우처는 넣지 마라. 쿠팡과 최저가도 넣지 마라.
+- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신, 교과서의 수학·과학·국어·영어·한국사·사회탐구·과학탐구·제2외국어·한문 문항이면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. study의 reply는 [풀이 요점]이나 3줄 요약을 쓰지 말고, 인식된 문제 핵심 조건 다음에 5단으로 쓴다. [3. 단계별 풀이 및 전 선지 정밀 분석]은 안내 한 줄 아래에 계산만 $$...$$ 독립 줄로 쓴다. 조건 대입, 통분과 분배, 양변에 분모, 이항과 약분, 인수분해 또는 근의 공식을 중간 식 없이 건너뛰지 마라. 식 줄에 한글 조사를 붙이지 마라. 선지는 ① $값$ (×) : 짧은 이유, 정답만 (○) 한 줄이다. 보기가 없는 지문은 번역·요약으로 둔다. speech에는 수식 기호를 넣지 말고 한국어로만 말한다. 연령, 성별, 정부 지원금, 바우처는 넣지 마라. 쿠팡과 최저가도 넣지 마라.
 - living: 강아지·고양이 등 반려동물, 사람, 식물, 풍경, 음식점 간판, 영수증처럼 구매 상품이 아닌 장면일 때.
 - general: 그 외 일반 대화.
 living이나 study에는 actionCard를 null로 둔다. 쿠팡 카드는 product일 때만 넣는다.
@@ -123,6 +123,25 @@ const STUDY_RESPONSE_SCHEMA = {
     speech: { type: Type.STRING },
     lane: { type: Type.STRING, enum: ["study"] },
     quickReplies: { type: Type.ARRAY, items: { type: Type.STRING } },
+  },
+  required: ["reply", "speech", "lane", "quickReplies"],
+};
+
+const IMAGE_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    reply: { type: Type.STRING },
+    speech: { type: Type.STRING },
+    lane: { type: Type.STRING, enum: [...REPLY_LANES] },
+    quickReplies: { type: Type.ARRAY, items: { type: Type.STRING } },
+    actionCard: {
+      type: Type.OBJECT,
+      properties: {
+        category: { type: Type.STRING },
+        query: { type: Type.STRING },
+      },
+      required: ["category", "query"],
+    },
   },
   required: ["reply", "speech", "lane", "quickReplies"],
 };
@@ -255,8 +274,8 @@ async function writeStudy(
   const contents: Content[] = [{ role: "user", parts }];
   const instructionText = `${instruction}\n\n출력은 {"reply":"...","speech":"...","lane":"study","quickReplies":[]} JSON 하나만 쓴다. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다.`;
   const passes: Array<{ thinking: boolean; schema: boolean; timeout: number }> = [
-    { thinking: true, schema: true, timeout: 50000 },
-    { thinking: false, schema: false, timeout: 30000 },
+    { thinking: false, schema: true, timeout: 55000 },
+    { thinking: false, schema: false, timeout: 35000 },
   ];
   let lastError: unknown = new Error("empty");
   for (const pass of passes) {
@@ -283,6 +302,79 @@ async function writeStudy(
     }
   }
   throw lastError;
+}
+
+async function answerImage(
+  ai: GoogleGenAI,
+  model: string,
+  parts: Part[],
+  profile: Record<string, string>,
+  gate: { userText: string; historyText: string; hasImage: boolean },
+  examNote?: string,
+  officialAnswer?: string,
+): Promise<AdviceAnswer> {
+  const instruction = [
+    studyInstruction(examNote),
+    "위 5단과 lane study는 사진이 시험지, 문제집, 교과서 문항일 때만 적용한다. 문장에 최저가나 상품이 있어도 사진 속 문항이 우선이다.",
+    "문항이 아니면 5단을 쓰지 마라. 포장 상품이면 lane은 product이고 reply는 상품명과 특징 두 문장이다. actionCard는 {\"category\":\"coupang\",\"query\":\"정확한 상품명\"} 만 넣는다. 동물, 사람, 풍경, 영수증이면 living이다.",
+    "출력은 JSON 객체 하나만. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다. 도구 호출은 하지 마라.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const passes = [
+    { schema: true, timeout: 60000 },
+    { schema: false, timeout: 40000 },
+  ];
+  let raw = "";
+  let lastError: unknown = new Error("empty");
+  for (const pass of passes) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [{ role: "user", parts }],
+        config: {
+          systemInstruction: instruction,
+          temperature: 0.3,
+          maxOutputTokens: 16384,
+          abortSignal: AbortSignal.timeout(pass.timeout),
+          ...(pass.schema ? { responseMimeType: "application/json", responseSchema: IMAGE_RESPONSE_SCHEMA } : {}),
+        } as never,
+      });
+      raw = modelText(response);
+      if (raw) break;
+      lastError = new Error("empty");
+      console.error("image answer empty", response.candidates?.[0]?.finishReason ?? "none");
+    } catch (error) {
+      lastError = error;
+      console.error("image answer failed", error);
+    }
+  }
+  if (!raw) {
+    console.error("image answer gave up", lastError);
+    return { ...studyFallback(profile), model };
+  }
+  const parsed = parseAdvice(raw, profile, gate);
+  let reply = officialAnswer ? enforceOfficialExam(parsed.reply, officialAnswer) : parsed.reply;
+  if (parsed.lane === "study" && !hasStudySections(reply) && reply !== STUDY_RETRY) {
+    try {
+      const deepRaw = await writeStudy(ai, model, parts, studyInstruction(examNote));
+      const deepened = parseAdvice(deepRaw, profile, gate);
+      const deepReply = officialAnswer ? enforceOfficialExam(deepened.reply, officialAnswer) : deepened.reply;
+      if (hasStudySections(deepReply)) {
+        return { ...deepened, reply: deepReply, lane: "study", speech: studySpeech(deepReply, deepened.speech), model };
+      }
+    } catch (error) {
+      console.error("image study deepen failed", error);
+    }
+  }
+  const study = parsed.lane === "study" || hasStudySections(reply);
+  return {
+    ...parsed,
+    reply,
+    lane: study ? "study" : parsed.lane,
+    speech: study ? (reply === STUDY_RETRY ? STUDY_RETRY : studySpeech(reply, parsed.speech)) : parsed.speech,
+    model,
+  };
 }
 
 export async function runAdviceAgent(input: {
@@ -319,9 +411,13 @@ export async function runAdviceAgent(input: {
   if (input.imageBase64 && input.mimeType) parts.push({ inlineData: { mimeType: input.mimeType, data: input.imageBase64 } });
   contents.push({ role: "user", parts });
   const examNote = input.examHit?.sentence;
+  const gate = { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) };
+
+  if (input.imageBase64 && !input.deepStudy) {
+    return answerImage(ai, input.model, parts, profile, gate, examNote, input.examHit?.officialAnswer);
+  }
 
   if (input.deepStudy) {
-    const gate = { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) };
     let raw = "";
     try {
       raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));

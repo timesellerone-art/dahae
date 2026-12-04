@@ -554,6 +554,14 @@ export function AdviceChat() {
         setDots(next);
       }
       const reply = adviceReply(result);
+      const photoTurn = Boolean(image?.base64) || spoken.includes("이 사진이 무엇인지") || spoken.includes("사진을 첨부");
+      if ((photoTurn || isStudyQuestion(spoken)) && /지역이나 찾고 싶은 이름/.test(reply.text)) {
+        reply.text = STUDY_RETRY;
+        reply.lane = "study";
+        reply.quickReplies = [];
+        reply.actionCard = undefined;
+        reply.shop = undefined;
+      }
       if (reply.lane === "study" && image) reply.photo = image;
       reply.shop = reply.lane === "study" ? undefined : shopFor(spoken, image, reply);
       if (!reply.shop && !reply.actionCard) {
@@ -575,7 +583,7 @@ export function AdviceChat() {
       queueAssistant(reply);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
-      const studyTurn = Boolean(image) || isStudyQuestion(spoken);
+      const studyTurn = Boolean(image?.base64) || isStudyQuestion(spoken) || spoken.includes("이 사진이 무엇인지") || spoken.includes("사진을 첨부");
       console.error("solve failed", error);
       if (!UNLIMITED_TEST_MODE && quota) {
         if (adBlocking.current) planAfterAd.current = true;
