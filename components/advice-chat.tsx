@@ -110,7 +110,7 @@ function adviceReply(result: {
 
 function shopFor(spoken: string, image: Shot | null, reply: Bubble): Shop | undefined {
   if (reply.lane !== "product") return undefined;
-  if (/출제 의도|풀이 요점|쿠팡 최저가 보기/.test(reply.text) && /정답|선지|풀이/.test(reply.text)) return undefined;
+  if (/정답 및 출제 의도|전 선지 정밀|풀이 요점/.test(reply.text)) return undefined;
   const coupang = reply.actionCard?.category === "coupang" ? reply.actionCard : undefined;
   const query = (coupang?.query || spoken).trim() || "상품";
   return {

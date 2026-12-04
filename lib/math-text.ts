@@ -158,8 +158,24 @@ function convertExpr(source: string): string {
   return out;
 }
 
+function readable(input: string): string {
+  return input
+    .replace(/```[a-z]*\n?([\s\S]*?)```/gi, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/<\/?[a-zA-Z][^>\n]*>/g, "")
+    .replace(/&nbsp;|&#160;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/__([^_\n]+)__/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\/[^/\n]{1,48}\//g, (chunk) => (/[ˈˌəɪʊɛæɑɔʌθðʃʒŋɜː]/.test(chunk) ? "" : chunk))
+    .replace(/[ˈˌ\uFFFD]/g, "");
+}
+
 export function plainMath(input: string): string {
-  const unwrapped = input
+  const unwrapped = readable(input)
     .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
     .replace(/\\\[([\s\S]*?)\\\]/g, "$1")
     .replace(/\\\(([\s\S]*?)\\\)/g, "$1")
@@ -203,7 +219,7 @@ export function speakMath(input: string): string {
   spoken = spoken.replace(/×/g, " 곱하기 ").replace(/÷/g, " 나누기 ").replace(/·/g, " 곱하기 ");
   spoken = spoken.replace(/(\S+)\s*=\s*(\S+)/g, (_, left: string, right: string) => `${left}${particle(left)} ${right}`);
   return spoken
-    .replace(/[$\\^_{}]/g, " ")
+    .replace(/[$\\^_{}#*`~|]/g, " ")
     .replace(/\b(frac|sqrt|times|cdot|left|right)\b/gi, "")
     .replace(/\s{2,}/g, " ")
     .replace(/\s+([,.])/g, "$1")
@@ -212,6 +228,7 @@ export function speakMath(input: string): string {
 
 export function presentStudy(input: string): string {
   return plainMath(input)
+    .replace(/[#*`~|\\]/g, "")
     .replace(/쿠팡 파트너스[\s\S]*?수수료를 제공받습니다\.?/g, "")
     .replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "")
     .replace(/https?:\/\/(?:[\w.-]+\.)?(?:coupang\.com|link\.coupang\.com)\S*/gi, "")
