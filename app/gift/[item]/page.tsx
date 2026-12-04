@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { GiftJump } from "@/components/gift-jump";
 import { GiftPass } from "@/components/gift-pass";
 import { coupangUrl } from "@/lib/affiliate";
-import { cleanGiftItem, coupangOpenHref, giftMetadata } from "@/lib/gift-route";
+import { cleanGiftItem, coupangOpenHref, giftMetadata, isPreviewCrawler } from "@/lib/gift-route";
 import { isGiftRequestId } from "@/lib/gift-labels";
 import { readGiftRequest } from "@/lib/gift-requests";
 
@@ -40,5 +41,9 @@ export default async function GiftItemPage({ params }: { params: Promise<{ item:
   }
 
   const userAgent = (await headers()).get("user-agent") ?? "";
-  return <GiftJump href={coupangOpenHref(coupangUrl(item), userAgent)} item={item} />;
+  const target = coupangUrl(item);
+  if (isPreviewCrawler(userAgent)) return null;
+  const href = coupangOpenHref(target, userAgent);
+  if (href.startsWith("http://") || href.startsWith("https://")) redirect(href);
+  return <GiftJump href={href} fallback={target} />;
 }
