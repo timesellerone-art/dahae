@@ -14,6 +14,38 @@ export type GiftRequest = {
 
 const memory = new Map<string, GiftRequest>();
 
+export type GiftSupabaseError = {
+  message: string;
+  details: string;
+  hint: string;
+  code: string;
+};
+
+export type GiftCreateResult =
+  | { ok: true; request: GiftRequest }
+  | { ok: false; error: string; supabase: GiftSupabaseError | null };
+
+function requesterUserId(value: string): string {
+  const cleaned = cleanDeviceId(value);
+  if (cleaned) return cleaned;
+  const raw = value.trim();
+  if (raw) return raw.slice(0, 120);
+  return `guest-${crypto.randomUUID()}`;
+}
+
+function supabaseError(error: { message?: string; details?: string; hint?: string; code?: string }): GiftSupabaseError {
+  return {
+    message: error.message ?? "",
+    details: error.details ?? "",
+    hint: error.hint ?? "",
+    code: error.code ?? "",
+  };
+}
+
+function supabaseText(error: GiftSupabaseError): string {
+  return [error.message, error.details, error.hint, error.code].filter(Boolean).join(" · ");
+}
+
 function asRequest(row: {
   id?: string;
   requester_user_id?: string;
@@ -34,9 +66,8 @@ function asRequest(row: {
   };
 }
 
-export async function createGiftRequest(deviceId: string, plan: PaidPlan): Promise<GiftRequest | null> {
-  const requester = cleanDeviceId(deviceId);
-  if (!requester) return null;
+export async function createGiftRequest(deviceId: string, plan: PaidPlan): Promise<GiftCreateResult> {
+  const requester = requesterUserId(deviceId);
   const draft: GiftRequest = {
     id: crypto.randomUUID(),
     requester_user_id: requester,
@@ -47,8 +78,11 @@ export async function createGiftRequest(deviceId: string, plan: PaidPlan): Promi
   };
   const db = getAdminSupabase();
   if (!db) {
-    memory.set(draft.id, draft);
-    return draft;
+    return {
+      ok: false,
+      error: "SUPABASE_SERVICE_ROLE_KEY로 Supabase에 접속하지 못했어요.",
+      supabase: null,
+    };
   }
   const { data, error } = await db
     .from("gift_requests")
@@ -61,10 +95,19 @@ export async function createGiftRequest(deviceId: string, plan: PaidPlan): Promi
     })
     .select("id, requester_user_id, requested_plan, paid_plan, status, created_at")
     .single();
-  if (error || !data) return null;
+  if (error) {
+    const supabase = supabaseError(error);
+    return { ok: false, error: supabaseText(supabase), supabase };
+  }
+  if (!data) {
+    return { ok: false, error: "gift_requests insert 결과가 비어 있어요.", supabase: null };
+  }
   const saved = asRequest(data);
-  if (saved) memory.set(saved.id, saved);
-  return saved;
+  if (!saved) {
+    return { ok: false, error: "gift_requests insert 결과가 비어 있어요.", supabase: null };
+  }
+  memory.set(saved.id, saved);
+  return { ok: true, request: saved };
 }
 
 export async function readGiftRequest(id: string): Promise<GiftRequest | null> {

@@ -4,8 +4,25 @@ export function isGiftRequestId(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
+const PLAN_ALIAS: Record<string, PaidPlan> = {
+  plus: "plus",
+  bronze: "plus",
+  together: "together",
+  silver: "together",
+  unlimited: "unlimited",
+  together_unlimited: "unlimited",
+  togetherunlimited: "unlimited",
+  gold: "unlimited",
+};
+
 export function isPaidPlan(value: unknown): value is PaidPlan {
   return value === "plus" || value === "together" || value === "unlimited";
+}
+
+export function normalizePaidPlan(value: unknown): PaidPlan | null {
+  if (typeof value !== "string") return null;
+  const key = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return PLAN_ALIAS[key] ?? null;
 }
 
 export function metalName(plan: PaidPlan): string {

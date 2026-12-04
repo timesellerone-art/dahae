@@ -222,9 +222,17 @@ export function AdviceChat() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deviceId: getDeviceId(), plan: selectedPlan.id }),
     });
-    const data = (await response.json().catch(() => null)) as { id?: string; error?: string } | null;
+    const data = (await response.json().catch(() => null)) as {
+      id?: string;
+      error?: string;
+      supabase?: { message?: string; details?: string; hint?: string; code?: string } | null;
+    } | null;
     if (!response.ok || !data?.id) {
-      setBegNote(data?.error || "링크를 만들지 못했어요.");
+      const supabase = data?.supabase;
+      const detail = [data?.error, supabase?.message, supabase?.details, supabase?.hint, supabase?.code]
+        .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
+        .join(" · ");
+      setBegNote(detail || `링크를 만들지 못했어요. (${response.status})`);
       return;
     }
     const url = `${window.location.origin}/gift/${data.id}`;
