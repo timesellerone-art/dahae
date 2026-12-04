@@ -10,6 +10,9 @@ export function getAdminSupabase(): SupabaseClient | null {
   if (adminClient) return adminClient;
   adminClient = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+    },
   });
   return adminClient;
 }

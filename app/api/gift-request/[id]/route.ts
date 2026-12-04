@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isGiftRequestId, metalLabel } from "@/lib/gift-labels";
+import { isGiftRequestId, metalLabel, planPrice } from "@/lib/gift-labels";
 import { readGiftRequest } from "@/lib/gift-requests";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
@@ -11,6 +11,8 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     id: row.id,
     requestedPlan: row.requested_plan,
     requestedLabel: metalLabel(row.requested_plan),
+    amount: planPrice(row.requested_plan),
+    requesterUserId: row.requester_user_id,
     paidPlan: row.paid_plan,
     status: row.status,
   });

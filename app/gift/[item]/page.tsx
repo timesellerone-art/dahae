@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { headers } from "next/headers";
 import { GiftJump } from "@/components/gift-jump";
 import { GiftPass } from "@/components/gift-pass";
@@ -18,6 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ item: str
 export default async function GiftItemPage({ params }: { params: Promise<{ item: string }> }) {
   const raw = (await params).item;
   if (isGiftRequestId(raw)) {
+    await connection();
     const request = await readGiftRequest(raw);
     if (!request || request.status !== "pending") {
       return (

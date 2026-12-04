@@ -89,6 +89,7 @@ create table if not exists public.partner_alerts (
 create index if not exists partner_alerts_device_idx
   on public.partner_alerts (device_id, created_at desc);
 
+-- 공유 Supabase에서는 이 테이블 구문만 실행한다. users 등 기존 테이블은 변경하지 않는다.
 create table if not exists public.gift_requests (
   id uuid primary key default gen_random_uuid(),
   requester_user_id text not null,
