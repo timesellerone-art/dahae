@@ -586,14 +586,14 @@ export function AdviceChat() {
                 <Settings aria-hidden className="h-4 w-4" strokeWidth={1.5} />
               </button>
               {menuOpen ? (
-                <div className="absolute top-9 right-0 z-[95] min-w-[11rem] rounded-2xl border border-white/10 bg-[#12161F]/95 p-1 shadow-xl backdrop-blur">
+                <div className="absolute top-9 right-0 z-[95] w-fit rounded-2xl border border-white/10 bg-[#12161F]/95 shadow-xl backdrop-blur">
                   <button
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
                       setProfileOpen(true);
                     }}
-                    className="w-full rounded-xl px-3 py-2 text-left text-[13px] text-[#E5E7EB]"
+                    className="w-fit rounded-xl px-3.5 py-2 text-left text-[13px] font-medium whitespace-nowrap text-[#E5E7EB]"
                   >
                     내 정보
                   </button>
