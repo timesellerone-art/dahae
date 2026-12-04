@@ -1,10 +1,12 @@
-import { FunctionCallingConfigMode, GoogleGenAI, type Content, type Part } from "@google/genai";
+import { FunctionCallingConfigMode, GoogleGenAI, Type, type Content, type GenerateContentResponse, type Part } from "@google/genai";
 import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib/advice-tools";
 import { enforceOfficialExam, type ExamHit } from "@/lib/past-exam";
 import { resolveActionCard } from "@/lib/monetization";
 import { classifyReplyLane } from "@/lib/reply-lane";
+import { looksLikeJson, parseLooseJson, salvageStudyText } from "@/lib/json-repair";
 import { presentStudy } from "@/lib/math-text";
-import { STUDY_DEEP_INSTRUCTION, hasStudySections, studySpeech } from "@/lib/study-answer";
+import { STUDY_DEEP_INSTRUCTION, STUDY_RETRY, hasStudySections, studySpeech } from "@/lib/study-answer";
+import { isStudyQuestion } from "@/lib/study-question";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
 import { REPLY_LANES } from "@/lib/types";
 
@@ -36,7 +38,7 @@ reply는 이번 질문에 대한 문장만 담는다. 학습 문제가 아니면
 speech는 학습 문제일 때만 채운다. 수학, 국어, 영어, 한국사, 사탐, 과탐, 제2외국어를 가리지 않고 한국어 입말 3~5문장이다. $, \\, ^, #, *, \`, frac, sqrt, HTML, 발음 기호를 넣지 마라. 한자와 영어 지문은 한국어로 풀어 말하고, reply 전문을 복사하지 않는다.
 lane은 반드시 product, study, living, general 중 하나다.
 - product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때만. 시험지, 문제집, 교재의 국어·영어·수학·한국사·탐구·제2외국어 문항은 product가 아니다.
-- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신, 교과서의 수학·과학·국어·영어·한국사·사회탐구·과학탐구·제2외국어·한문 문항이면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. study의 reply는 [풀이 요점]이나 3줄 요약을 쓰지 말고, 인식된 문제 핵심 조건 다음에 5단으로 쓴다. [3. 단계별 풀이 및 전 선지 정밀 분석]은 줄글이 아니라 [Step 1], [Step 2] 안내 한 줄과 그 아래 $...$ 수식이다. \\implies 와 \\therefore 로 잇고, 대입·제곱·통분·약분·제곱근·역대입 검산을 빼지 마라. 선지는 ① $값$ (×) : 짧은 이유, 정답만 (○) 한 줄이다. speech에는 수식 기호를 넣지 말고 한국어로만 말한다. 연령, 성별, 정부 지원금, 바우처는 넣지 마라. 쿠팡과 최저가도 넣지 마라.
+- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신, 교과서의 수학·과학·국어·영어·한국사·사회탐구·과학탐구·제2외국어·한문 문항이면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. study의 reply는 [풀이 요점]이나 3줄 요약을 쓰지 말고, 인식된 문제 핵심 조건 다음에 5단으로 쓴다. [3. 단계별 풀이 및 전 선지 정밀 분석]은 줄글이 아니라 [Step 1], [Step 2] 안내 한 줄과 그 아래 $...$ 수식이다. \\implies 와 \\therefore 로 잇고, 대입·제곱·통분·약분·제곱근은 한 줄씩만 쓴다. 검산은 좌변 = 우변 한 줄만 쓰고 같은 전개를 반복하지 마라. 선지는 ① $값$ (×) : 짧은 이유, 정답만 (○) 한 줄이다. speech에는 수식 기호를 넣지 말고 한국어로만 말한다. 연령, 성별, 정부 지원금, 바우처는 넣지 마라. 쿠팡과 최저가도 넣지 마라.
 - living: 강아지·고양이 등 반려동물, 사람, 식물, 풍경, 음식점 간판, 영수증처럼 구매 상품이 아닌 장면일 때.
 - general: 그 외 일반 대화.
 living이나 study에는 actionCard를 null로 둔다. 쿠팡 카드는 product일 때만 넣는다.
@@ -114,64 +116,119 @@ function cleanProfile(value: unknown): Record<string, string> {
   return profile;
 }
 
+const STUDY_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    reply: { type: Type.STRING },
+    speech: { type: Type.STRING },
+    lane: { type: Type.STRING, enum: ["study"] },
+    quickReplies: { type: Type.ARRAY, items: { type: Type.STRING } },
+  },
+  required: ["reply", "speech", "lane", "quickReplies"],
+};
+
+function modelText(response: GenerateContentResponse): string {
+  const direct = response.text?.trim();
+  if (direct) return direct;
+  const parts = response.candidates?.[0]?.content?.parts ?? [];
+  return parts.map((part) => ("text" in part ? part.text ?? "" : "")).join("").trim();
+}
+
+function studyFallback(profile: Record<string, string>): Omit<AdviceAnswer, "model"> {
+  return {
+    reply: STUDY_RETRY,
+    quickReplies: [],
+    actionCard: null,
+    updatedProfile: profile,
+    lane: "study",
+    speech: STUDY_RETRY,
+  };
+}
+
+function shapeAdvice(
+  parsed: {
+    reply?: unknown;
+    lane?: unknown;
+    quickReplies?: unknown;
+    actionCard?: unknown;
+    speech?: unknown;
+    updatedProfile?: unknown;
+  },
+  profile: Record<string, string>,
+  gate: { userText: string; hasImage: boolean },
+): Omit<AdviceAnswer, "model"> | null {
+  const reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
+  if (!reply) return null;
+  const quickReplies = Array.isArray(parsed.quickReplies)
+    ? parsed.quickReplies.flatMap((item) => {
+        const text = typeof item === "string" ? item.trim().slice(0, 48) : "";
+        return text ? [text] : [];
+      }).slice(0, 5)
+    : [];
+  const cleanReply = reply
+    .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
+    .replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const modelLane = typeof parsed.lane === "string" ? parsed.lane : "";
+  const lane = classifyReplyLane({
+    text: gate.userText,
+    reply: cleanReply,
+    hasImage: gate.hasImage,
+    modelLane: REPLY_LANES.find((item) => item === modelLane),
+  });
+  const actionCard =
+    lane === "product"
+      ? resolveActionCard({
+          raw: parsed.actionCard,
+          userText: gate.userText,
+          historyText: "",
+          reply: cleanReply,
+          hasImage: gate.hasImage,
+          asking: quickReplies.length > 0,
+        })
+      : null;
+  const productCard = actionCard?.category === "coupang" ? actionCard : null;
+  return {
+    reply: lane === "study" ? presentStudy(dropFalseLink(cleanReply, null)) : dropFalseLink(cleanReply, productCard),
+    quickReplies,
+    actionCard: productCard,
+    updatedProfile: cleanProfile(parsed.updatedProfile),
+    lane,
+    speech: lane === "study" ? studySpeech(cleanReply, typeof parsed.speech === "string" ? parsed.speech : "") : "",
+  };
+}
+
 function parseAdvice(raw: string, profile: Record<string, string>, gate: { userText: string; historyText: string; hasImage: boolean }): Omit<AdviceAnswer, "model"> {
   const trimmed = raw.trim();
-  const candidates = [trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim()];
-  const brace = trimmed.match(/\{[\s\S]*\}/);
+  const candidates = [trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim()];
+  const brace = trimmed.match(/[\[{][\s\S]*[\]}]/);
   if (brace) candidates.push(brace[0]);
   for (const candidate of candidates) {
     try {
-      const parsed = JSON.parse(candidate) as {
+      const parsed = parseLooseJson(candidate) as {
         reply?: unknown;
         lane?: unknown;
         quickReplies?: unknown;
         actionCard?: unknown;
         speech?: unknown;
-        updatedProfile?: Record<string, unknown>;
+        updatedProfile?: unknown;
       };
-      const reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
-      if (!reply) continue;
-      const quickReplies = Array.isArray(parsed.quickReplies)
-        ? parsed.quickReplies.flatMap((item) => {
-            const text = typeof item === "string" ? item.trim().slice(0, 48) : "";
-            return text ? [text] : [];
-          }).slice(0, 5)
-        : [];
-      const cleanReply = reply
-        .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
-        .replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "")
-        .replace(/\n{3,}/g, "\n\n")
-        .trim();
-      const modelLane = typeof parsed.lane === "string" ? parsed.lane : "";
-      const lane = classifyReplyLane({
-        text: gate.userText,
-        reply: cleanReply,
-        hasImage: gate.hasImage,
-        modelLane: REPLY_LANES.find((item) => item === modelLane),
-      });
-      const actionCard =
-        lane === "product"
-          ? resolveActionCard({
-              raw: parsed.actionCard,
-              userText: gate.userText,
-              historyText: "",
-              reply: cleanReply,
-              hasImage: gate.hasImage,
-              asking: quickReplies.length > 0,
-            })
-          : null;
-      const productCard = actionCard?.category === "coupang" ? actionCard : null;
-      return {
-        reply: lane === "study" ? presentStudy(dropFalseLink(cleanReply, null)) : dropFalseLink(cleanReply, productCard),
-        quickReplies,
-        actionCard: productCard,
-        updatedProfile: cleanProfile(parsed.updatedProfile),
-        lane,
-        speech: lane === "study" ? studySpeech(cleanReply, typeof parsed.speech === "string" ? parsed.speech : "") : "",
-      };
-    } catch {
-      continue;
+      const shaped = shapeAdvice(parsed, profile, gate);
+      if (shaped) return shaped;
+    } catch (error) {
+      console.error("advice json parse failed", error);
     }
+  }
+  const salvaged = salvageStudyText(trimmed);
+  if (salvaged) {
+    const shaped = shapeAdvice({ reply: salvaged, lane: "study", speech: "" }, profile, gate);
+    if (shaped) return shaped;
+  }
+  const studyTurn = gate.hasImage || isStudyQuestion(gate.userText);
+  if (studyTurn && looksLikeJson(trimmed)) {
+    console.error("advice json unrecoverable", trimmed.slice(0, 1200));
+    return studyFallback(profile);
   }
   return {
     reply: trimmed,
@@ -196,27 +253,36 @@ async function writeStudy(
   instruction: string,
 ): Promise<string> {
   const contents: Content[] = [{ role: "user", parts }];
-  const base = {
-    systemInstruction: instruction,
-    temperature: 0.3,
-    maxOutputTokens: 16384,
-    abortSignal: AbortSignal.timeout(40000),
-  };
-  try {
-    const thought = await ai.models.generateContent({
-      model,
-      contents,
-      config: { ...base, thinkingConfig: { thinkingBudget: 8192 } } as never,
-    });
-    const text = thought.text?.trim();
-    if (text) return text;
-  } catch {
-    // thinking 설정을 거부하는 모델은 같은 출력 한도로 다시 받는다.
+  const instructionText = `${instruction}\n\n출력은 {"reply":"...","speech":"...","lane":"study","quickReplies":[]} JSON 하나만 쓴다. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다.`;
+  const passes: Array<{ thinking: boolean; schema: boolean; timeout: number }> = [
+    { thinking: true, schema: true, timeout: 50000 },
+    { thinking: false, schema: false, timeout: 30000 },
+  ];
+  let lastError: unknown = new Error("empty");
+  for (const pass of passes) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          systemInstruction: instructionText,
+          temperature: 0.3,
+          maxOutputTokens: 16384,
+          abortSignal: AbortSignal.timeout(pass.timeout),
+          ...(pass.schema ? { responseMimeType: "application/json", responseSchema: STUDY_RESPONSE_SCHEMA } : {}),
+          ...(pass.thinking ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
+        } as never,
+      });
+      const text = modelText(response);
+      if (text) return text;
+      lastError = new Error("empty");
+      console.error("writeStudy empty", response.candidates?.[0]?.finishReason ?? "none");
+    } catch (error) {
+      lastError = error;
+      console.error("writeStudy failed", error);
+    }
   }
-  const response = await ai.models.generateContent({ model, contents, config: base });
-  const text = response.text?.trim();
-  if (!text) throw new Error("empty");
-  return text;
+  throw lastError;
 }
 
 export async function runAdviceAgent(input: {
@@ -255,23 +321,30 @@ export async function runAdviceAgent(input: {
   const examNote = input.examHit?.sentence;
 
   if (input.deepStudy) {
-    let raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
-    let parsed = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
+    const gate = { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) };
+    let raw = "";
+    try {
+      raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
+    } catch (error) {
+      console.error("deep study failed", error);
+      return { ...studyFallback(profile), model: input.model };
+    }
+    let parsed = parseAdvice(raw, profile, gate);
     let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
-    if (!hasStudySections(reply)) {
+    if (!hasStudySections(reply) && parsed.reply !== STUDY_RETRY) {
       try {
         raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
-        parsed = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
+        parsed = parseAdvice(raw, profile, gate);
         reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
-      } catch {
-        // 한 번 받은 해설을 그대로 보여 준다.
+      } catch (error) {
+        console.error("deep study retry failed", error);
       }
     }
     return {
       ...parsed,
       reply,
       lane: "study",
-      speech: studySpeech(reply, parsed.speech),
+      speech: parsed.reply === STUDY_RETRY ? STUDY_RETRY : studySpeech(reply, parsed.speech),
       model: input.model,
     };
   }
@@ -290,32 +363,37 @@ export async function runAdviceAgent(input: {
           .filter(Boolean)
           .join("\n\n"),
         temperature: 0.4,
-        maxOutputTokens: input.examHit ? 2800 : 1400,
+        maxOutputTokens: input.imageBase64 || input.examHit ? 8192 : 1400,
         tools: [{ functionDeclarations: ADVICE_TOOL_DECLARATIONS }],
         toolConfig: forceText ? { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } : undefined,
-        abortSignal: AbortSignal.timeout(input.examHit ? 25000 : 12000),
+        abortSignal: AbortSignal.timeout(input.imageBase64 || input.examHit ? 45000 : 12000),
       },
     });
     const calls = response.functionCalls ?? [];
     if (!calls.length || forceText) {
-      const text = response.text?.trim();
-      if (!text) throw new Error("empty");
+      const text = modelText(response);
+      if (!text) {
+        console.error("advice empty", response.candidates?.[0]?.finishReason ?? "none");
+        if (input.imageBase64 || isStudyQuestion(input.text)) return { ...studyFallback(profile), model: input.model };
+        throw new Error("empty");
+      }
       let parsed = parseAdvice(text, profile, {
         userText: input.text,
         historyText: "",
         hasImage: Boolean(input.imageBase64),
       });
       let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
-      if (parsed.lane === "study") {
+      if (parsed.lane === "study" && !hasStudySections(reply) && reply !== STUDY_RETRY) {
         try {
           const raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
           const deepened = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
           const deepReply = input.examHit ? enforceOfficialExam(deepened.reply, input.examHit.officialAnswer) : deepened.reply;
           if (hasStudySections(deepReply) || !hasStudySections(reply)) {
-            parsed = { ...deepened, lane: "study", speech: studySpeech(deepReply, deepened.speech) };
+            parsed = { ...deepened, lane: "study", speech: deepReply === STUDY_RETRY ? STUDY_RETRY : studySpeech(deepReply, deepened.speech) };
             reply = deepReply;
           }
-        } catch {
+        } catch (error) {
+          console.error("study deepen failed", error);
           parsed = { ...parsed, speech: studySpeech(reply, parsed.speech) };
         }
       }
@@ -342,5 +420,7 @@ export async function runAdviceAgent(input: {
     }));
     contents.push({ role: "user", parts: responses });
   }
+  console.error("advice stopped before a reply");
+  if (input.imageBase64 || isStudyQuestion(input.text)) return { ...studyFallback(profile), model: input.model };
   throw new Error("empty");
 }

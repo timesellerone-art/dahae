@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { parseLooseJson } from "@/lib/json-repair";
 
 const MODELS = ["gemini-3-flash-preview", "gemini-3-flash", "gemini-2.5-flash", "gemini-2.0-flash"];
 let preferred: string | null = null;
@@ -14,14 +15,7 @@ function statusOf(error: unknown): number | null {
 }
 
 export function parseModelJson(raw: string): unknown {
-  const trimmed = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    const match = trimmed.match(/[\[{][\s\S]*[\]}]/);
-    if (!match) throw new Error("json");
-    return JSON.parse(match[0]);
-  }
+  return parseLooseJson(raw);
 }
 
 export async function generateJson(input: {

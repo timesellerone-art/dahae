@@ -22,7 +22,7 @@ import { isStudyQuestion } from "@/lib/study-question";
 import { hasActiveOnetaPass } from "@/lib/oneta-access";
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { presentStudy, speakMath } from "@/lib/math-text";
-import { studySpeech } from "@/lib/study-answer";
+import { STUDY_RETRY, studySpeech } from "@/lib/study-answer";
 import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { ONETA_LOCK, PRECISE_FALLBACK_NOTICE, preciseMode, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
@@ -485,6 +485,9 @@ export async function POST(request: Request) {
         examHit,
       });
       preferModel(apiKey, answered.model);
+      if ((hasImage || study) && answered.reply === STUDY_RETRY) {
+        console.error("advice returned study retry", { hasImage, study });
+      }
       return deliver({
         intent: "GENERAL_HELP",
         summarySpeech: answered.lane === "study" ? answered.speech || studySpeech(answered.reply) : answered.reply.slice(0, 280),
@@ -502,7 +505,24 @@ export async function POST(request: Request) {
         lane: answered.lane,
         actionCard: answered.lane === "product" ? answered.actionCard ?? undefined : undefined,
       }, answered.model, hasImage);
-    } catch {
+    } catch (error) {
+      console.error("advice solve failed", error);
+      if (hasImage || study) {
+        return NextResponse.json({
+          intent: "GENERAL_HELP",
+          summarySpeech: STUDY_RETRY,
+          ttsSummary: STUDY_RETRY,
+          displayTitle: "풀이",
+          displayBody: STUDY_RETRY,
+          riskLevel: "SAFE",
+          actions: [],
+          source: "guide",
+          category: "general",
+          actionMode: "simple_qa",
+          lane: "study",
+          quickReplies: [],
+        });
+      }
       return NextResponse.json({ error: "방금 말은 이어서 이해하지 못했어요. 한 번만 더 말해 주실래요?" }, { status: 502 });
     }
   }
@@ -567,8 +587,8 @@ export async function POST(request: Request) {
       imageBase64,
       mimeType: hasImage ? mimeType : undefined,
       attempts,
-      timeoutMs: examHit ? 25000 : undefined,
-      maxOutputTokens: examHit ? 2800 : undefined,
+      timeoutMs: hasImage ? 45000 : examHit ? 25000 : undefined,
+      maxOutputTokens: hasImage || examHit ? 8192 : undefined,
       systemInstruction: [
         SYSTEM_PROMPT,
         profileNote,

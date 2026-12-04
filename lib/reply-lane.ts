@@ -22,7 +22,7 @@ export function classifyReplyLane(input: {
   const asked = text.replace(/상품이면\s*최저가와\s*구매\s*정보를\s*알려줘/g, "");
   const buy = BUY.test(asked);
   const model = REPLY_LANES.find((lane) => lane === input.modelLane);
-  const solution = hasStudySections(reply) || /\\frac|\\sqrt|풀이\s*요점/.test(reply) || (/정답/.test(reply) && /선지|풀이|방정식|근호|지문|어휘|문법|사료/.test(reply));
+  const solution = hasStudySections(reply) || /\\frac|\\sqrt|\\sin|\\cos|\\lim|\[Step\s*\d|풀이\s*요점/.test(reply) || (/정답/.test(reply) && /선지|풀이|방정식|근호|지문|어휘|문법|사료/.test(reply));
   if (solution || (!buy && (isStudyQuestion(text) || isStudyQuestion(itemName) || model === "study"))) return "study";
   if (LIVING.test(blob) && !buy) return "living";
   if (buy || GOODS.test(itemName) || (GOODS.test(blob) && (buy || input.hasImage))) return "product";

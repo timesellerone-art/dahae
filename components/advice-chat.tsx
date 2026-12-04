@@ -23,6 +23,7 @@ import { ONETA_LOCK } from "@/lib/precise-quota";
 import { SHOW_TEST_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
+import { STUDY_RETRY } from "@/lib/study-answer";
 import { isStudyQuestion, readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { ProblemPhoto } from "@/components/problem-photo";
 import { StudyBody } from "@/components/study-body";
@@ -538,7 +539,7 @@ export function AdviceChat() {
         imageBase64: image?.base64,
         imageMimeType: image?.mimeType,
         history,
-        timeoutMs: isStudyQuestion(spoken) || image ? 90000 : 45000,
+        timeoutMs: isStudyQuestion(spoken) || image ? 150000 : 45000,
         advice: true,
         location,
         userProfile: readUserProfile() ?? undefined,
@@ -558,7 +559,7 @@ export function AdviceChat() {
       if (!reply.shop && !reply.actionCard) {
         reply.text = dropFalseLink(reply.text) || "이번 질문만 기준으로 답했어요.";
       }
-      if (reply.lane === "study" && !reply.onetaLock && reply.text.trim().length >= 8) {
+      if (reply.lane === "study" && !reply.onetaLock && reply.text.trim() !== STUDY_RETRY && reply.text.trim().length >= 8) {
         let photo: Shot | null = null;
         if (reply.photo) {
           try {
@@ -574,14 +575,17 @@ export function AdviceChat() {
       queueAssistant(reply);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
+      const studyTurn = Boolean(image) || isStudyQuestion(spoken);
+      console.error("solve failed", error);
       if (!UNLIMITED_TEST_MODE && quota) {
         if (adBlocking.current) planAfterAd.current = true;
         else setPlanOpen(true);
       }
       queueAssistant({
         role: "assistant",
-        text: quota || "말씀을 잠깐 놓쳤어요. 지역이나 찾고 싶은 이름을 한 번만 더 적어 주실래요?",
-        lane: "general",
+        text: quota || (studyTurn ? STUDY_RETRY : "말씀을 잠깐 놓쳤어요. 지역이나 찾고 싶은 이름을 한 번만 더 적어 주실래요?"),
+        lane: studyTurn ? "study" : "general",
+        photo: studyTurn && image ? image : undefined,
       });
     } finally {
       setBusy(false);

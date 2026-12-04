@@ -1,4 +1,5 @@
 import { Type } from "@google/genai";
+import { parseLooseJson } from "@/lib/json-repair";
 import { ACTION_MODES, ACTION_TYPES, INTENTS, SOLVE_CATEGORIES, type ActionMode, type ActionType, type Intent, type RiskLevel, type SolveCategory, type SolveResult } from "@/lib/types";
 
 export const SOLVE_RESPONSE_SCHEMA = {
@@ -35,15 +36,9 @@ function clip(value: unknown, max: number): string {
 export function parseSolveResult(raw: string): Omit<SolveResult, "source" | "model"> | null {
   let data: unknown;
   try {
-    data = JSON.parse(raw);
+    data = parseLooseJson(raw);
   } catch {
-    const match = raw.match(/\{[\s\S]*\}/);
-    if (!match) return null;
-    try {
-      data = JSON.parse(match[0]);
-    } catch {
-      return null;
-    }
+    return null;
   }
   if (!data || typeof data !== "object") return null;
   const record = data as Record<string, unknown>;
