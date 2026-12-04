@@ -570,8 +570,8 @@ export function AdviceChat() {
               </button>
               <button
                 type="button"
-                aria-label="대화 초기화"
-                onClick={resetChat}
+                aria-label="구독 요금제"
+                onClick={() => setPlanOpen(true)}
                 className={`ml-3 text-white/45 transition-colors hover:text-white ${flat}`}
               >
                 <Plus aria-hidden className="h-4 w-4" strokeWidth={1.5} />
@@ -595,7 +595,7 @@ export function AdviceChat() {
                     }}
                     className="w-full rounded-xl px-3 py-2 text-left text-[13px] text-[#E5E7EB]"
                   >
-                    내 정보(연령·성별) 변경
+                    내 정보
                   </button>
                 </div>
               ) : null}
