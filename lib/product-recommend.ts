@@ -1,6 +1,6 @@
 import { cleanProductName, productScore } from "@/lib/coupang";
 
-export const ACTION_TYPES = ["shopping", "place", "none"] as const;
+export const ACTION_TYPES = ["shopping", "place", "video", "none"] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
 
 export const PRODUCT_RECOMMEND_RULE = `추천 규칙:
@@ -16,12 +16,13 @@ export const PRODUCT_RECOMMEND_RULE = `추천 규칙:
 장소/카페/식당/병원 추천:
 - "근처 카페가 좋아요"처럼 매장명 없는 말로 끝내지 마라.
 - 질문 목적(카공, 대화, 디저트, 가성비 등)에 맞는 실제 브랜드·매장명 또는 지역 대표 장소 2~3곳을 번호로 적어라. 각 곳은 분위기, 좌석, 대표 메뉴 같은 특징을 한 줄로 적어라.
-- 사용자가 지역명을 말했으면 그 지역 기준으로 적고, action_keyword에 지역명을 포함한다. 예: "아산 배방역 투썸플레이스".
-- 지역명을 말하지 않았으면 기기 위치나 시·도를 붙이지 말고, 전국에서 찾기 쉬운 대표 브랜드를 추천한다. action_keyword는 "스타벅스"나 "투썸플레이스"처럼 브랜드명만 둔다.
+- 사용자가 지역명을 말했거나 서버 조회 JSON에 실제 상호가 있으면 그 이름과 도로명 주소만 적고, action_keyword에 1순위 장소명을 넣는다.
+- 지역명도 좌표도 없으면 동네를 추측하지 마라. 전국 브랜드로 대신 채우지 마라.
 - 마지막 줄은 "1순위: 장소명"이다.
 - action_type은 "place"다. action_keyword는 1순위를 네이버 지도에서 찾을 검색어와 글자 그대로 같다. coupang_keyword는 빈 문자열, actionCard는 null이다.
 본문에 링크, 버튼, 제휴, 지도 안내는 쓰지 마라.
-action_query는 action_keyword와 같은 값이다. shopping이면 1순위 제품명, place면 1순위 장소명, none이면 빈 문자열이다.
+action_query는 action_keyword와 같은 값이다. shopping이면 1순위 제품명, place면 1순위 장소명, video면 영상 검색어, none이면 빈 문자열이다.
+동작 안내(운동 자세, 요리 레시피, 기기 사용법, 수리, 응급처치, 메이크업, 악기 연주)는 긴 절차를 쓰지 말고 핵심 2~3줄만 적는다. action_type은 "video"이고 action_query는 그 동작의 검색어다. 예: "계란말이 레시피", "심폐소생술".
 대충 답변 금지: "상황에 따라 다릅니다", "전문가와 상담하세요", "주변 가게를 찾아보세요"로 끝내지 마라.
 서버 조회 JSON이 있으면 그 상호, 모델명, 가격, 주소, 전화, 거리만 근거로 써라. 없는 숫자는 만들지 마라. 조회가 없으면 그 항목은 확인되지 않았다고 적고, 사진·질문에서 읽힌 이름과 금액·기한은 빼지 마라.
 상황별 형식:
@@ -37,6 +38,7 @@ const FIRST_ITEM = /(?:^|\n)\s*1[.)]\s*([^\n]+)/;
 const PLACE_ASK = /카페|커피숍|커피\s*숍|식당|맛집|병원|의원|한의원|디저트|카공|브런치|공간|데이트/;
 const NOT_PLACE = /강아지|고양이|반려|풍경|노을|영수증/;
 const PLACE_GENERIC = /^(카페|커피|식당|맛집|병원|의원|장소|공간|근처|추천|가게|음식점)$/;
+const VIDEO_ASK = /레시피|요리법|사용법|사용 방법|수리 방법|고치는 법|응급처치|메이크업|화장법|연주|스트레칭|홈트|운동\s*(자세|루틴|방법)/;
 
 export function cleanActionKeyword(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -76,6 +78,10 @@ export function resolveAction(input: {
   const rawType = ACTION_TYPES.find((item) => item === input.type) ?? "";
   const explicit = cleanActionKeyword(input.keyword);
   if (rawType === "none") return { type: "none", keyword: "" };
+  if (rawType === "video" || (rawType !== "shopping" && rawType !== "place" && VIDEO_ASK.test(input.userText))) {
+    const keyword = explicit || cleanActionKeyword(input.userText).slice(0, 40);
+    return keyword ? { type: "video", keyword } : { type: "none", keyword: "" };
+  }
   const placeAsk = PLACE_ASK.test(input.userText) && /추천|어디|갈\s*만|맛집|카공|디저트|가성비/.test(input.userText);
   if (rawType === "place" || (!rawType && placeAsk)) {
     if (NOT_PLACE.test(input.userText) && !PLACE_ASK.test(input.userText)) return { type: "none", keyword: "" };

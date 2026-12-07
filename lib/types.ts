@@ -102,7 +102,7 @@ export interface SolveResult {
   examOffer?: boolean;
   preciseSolve?: boolean;
   coupang_keyword?: string;
-  action_type?: "shopping" | "place" | "none";
+  action_type?: "shopping" | "place" | "video" | "none";
   action_keyword?: string;
   action_query?: string;
 }
@@ -124,8 +124,8 @@ export interface SolveRequestBody {
   text?: string;
   imageBase64?: string;
   imageMimeType?: string;
-  lat?: number;
-  lng?: number;
+  lat?: number | null;
+  lng?: number | null;
   hintIntent?: Intent;
   deviceId?: string;
   photoTitle?: string;

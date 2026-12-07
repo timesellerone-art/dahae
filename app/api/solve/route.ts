@@ -414,7 +414,7 @@ export async function POST(request: Request) {
           });
     const shoppingKeyword = action.type === "shopping" ? action.keyword || pickCoupangKeyword(locked.coupang_keyword, locked.displayBody) : "";
     locked.action_type = shoppingKeyword ? "shopping" : action.type;
-    locked.action_keyword = shoppingKeyword || (action.type === "place" ? action.keyword : "");
+    locked.action_keyword = shoppingKeyword || (action.type === "place" || action.type === "video" ? action.keyword : "");
     locked.action_query = locked.action_keyword;
     if (locked.action_type === "shopping" && locked.action_keyword) {
       locked.coupang_keyword = locked.action_keyword;
@@ -510,6 +510,12 @@ export async function POST(request: Request) {
       ? { lat: body.location.lat, lng: body.location.lng, sido: body.location.sido, sigungu: body.location.sigungu }
       : coords;
     const area = questionNeedsPlace(text) ? await resolveAdviceArea(text, saved) : null;
+    const here = {
+      lat: area?.lat ?? saved?.lat,
+      lng: area?.lng ?? saved?.lng,
+      sido: area?.sido || (saved && "sido" in saved ? saved.sido : undefined),
+      sigungu: area?.sigungu || (saved && "sigungu" in saved ? saved.sigungu : undefined),
+    };
     try {
       const models = await flashModels(apiKey);
       const model = models[0];
@@ -537,7 +543,7 @@ export async function POST(request: Request) {
             : profileNote,
           deepStudy: precise,
           plainPhoto: offerExam,
-          context: { lat: area?.lat, lng: area?.lng, sido: area?.sido, sigungu: area?.sigungu },
+          context: here,
           imageBase64: hasImage ? imageBase64 : undefined,
           mimeType: hasImage ? mimeType : undefined,
           examHit,

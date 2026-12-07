@@ -21,8 +21,8 @@ function tool(name: string, description: string, properties: Record<string, obje
 }
 
 const placeProps = {
-  sido: { ...str, description: "시·도. 예: 충청남도" },
-  sigungu: { ...str, description: "시·군·구. 예: 아산시" },
+  sido: { ...str, description: "사용자가 말한 시·도. 말하지 않았으면 비운다" },
+  sigungu: { ...str, description: "사용자가 말한 시·군·구. 말하지 않았으면 비운다" },
   lat: { ...num, description: "위도. 있으면 지역명보다 우선" },
   lng: { ...num, description: "경도. 있으면 지역명보다 우선" },
 };
@@ -60,7 +60,7 @@ export const ADVICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     age: { ...str, description: "나이. 예: 35" },
   }),
   tool("search_kiosk", "무인민원발급기 위치와 운영시간을 조회한다.", {
-    sigungu: { ...str, description: "시·군·구. 예: 아산시" },
+    sigungu: { ...str, description: "사용자가 말한 시·군·구" },
     certificate: { ...str, description: "제증명 정보가 필요하면 예" },
   }),
   tool("get_real_estate_trade", "아파트 매매 실거래가를 구 이름 또는 법정동코드로 조회한다.", {
@@ -80,7 +80,7 @@ export const ADVICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   tool("get_non_payment_medical", "비급여 진료항목의 병원별 최소·최대 금액을 비교한다. 항목과 지역이 있으면 바로 조회한다.", {
     item: { ...str, description: "진료 항목. 예: 도수치료, 뇌 MRI, 초음파, 임플란트" },
     sido: { ...str, description: "시·도" },
-    sigungu: { ...str, description: "시·군·구. 예: 아산시" },
+    sigungu: { ...str, description: "사용자가 말한 시·군·구" },
   }, ["item"]),
   tool("get_silson_insurance", "실손보험의 연령·성별 기준 보험료를 회사별로 여러 건 비교한다.", {
     age: { ...str, description: "만나이 숫자. 20대면 25, 30대면 35처럼 대표 나이" },
@@ -113,7 +113,7 @@ export const ADVICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   }),
   tool("library_search", "도서관 정보나루에서 주변 도서관을 조회한다. 키가 없어도 호출한다.", {
     region: { ...str, description: "시·도. 예: 서울, 충남" },
-    sigungu: { ...str, description: "시·군·구. 예: 아산시" },
+    sigungu: { ...str, description: "사용자가 말한 시·군·구" },
   }, ["region"]),
   tool("library_holdings", "도서관 정보나루에서 도서 검색과 소장 여부를 조회한다. 키가 없어도 호출한다.", {
     title: { ...str, description: "책 제목" },
@@ -644,7 +644,8 @@ export async function runAdviceTool(name: string, args: Record<string, unknown> 
   }
   if (name === "get_bus_arrival") {
     const station = textArg(args, "station");
-    const city = cityCode(`${textArg(args, "city")} ${ctx.sido ?? ""}`) || "11";
+    const city = cityCode(`${textArg(args, "city")} ${ctx.sido ?? ""}`);
+    if (!city) return { ok: false, error: "도시명이 필요합니다.", rows: [] };
     const stations = await fetchDataGoKr(PUBLIC_ENDPOINTS.busStation, { cityCode: city, nodeNm: station, pageNo: 1, numOfRows: 3, _type: "json" });
     const nodeId = stations.items[0]?.nodeid ?? stations.items[0]?.nodeId;
     if (!nodeId) return { ok: false, error: "정류장을 찾지 못했습니다.", rows: [] };
@@ -654,16 +655,19 @@ export async function runAdviceTool(name: string, args: Record<string, unknown> 
   }
   if (name === "get_weather_air") {
     const here = await locate(args, ctx);
-    const grid = here.lat != null && here.lng != null ? toGrid(here.lat, here.lng) : { nx: 60, ny: 127 };
+    if (here.lat == null || here.lng == null) return { ok: false, error: "좌표가 필요합니다.", rows: [] };
+    const grid = toGrid(here.lat, here.lng);
     const base = forecastBase();
     const forecast = await fetchDataGoKr(PUBLIC_ENDPOINTS.weather, { pageNo: 1, numOfRows: 200, dataType: "JSON", base_date: base.date, base_time: base.time, nx: grid.nx, ny: grid.ny });
     const weatherRows = projectFacts(forecast.items, [{ key: "name", from: ["category"] }, { key: "value", from: ["fcstValue"] }, { key: "date", from: ["fcstDate"] }, { key: "time", from: ["fcstTime"] }], 40)
       .filter((row) => ["TMP", "SKY", "POP", "PTY"].includes(row.name))
       .slice(0, 8);
-    const sidoName = (here.sido || "서울").replace(/특별시|광역시|특별자치시|특별자치도|도/g, "").replace("충청남", "충남").replace("충청북", "충북").replace("전라남", "전남").replace("전라북", "전북").replace("경상남", "경남").replace("경상북", "경북");
-    const air = await fetchDataGoKr(PUBLIC_ENDPOINTS.air, { sidoName: sidoName || "서울", pageNo: 1, numOfRows: 8, returnType: "json", ver: "1.0" });
-    const airItems = here.sigungu ? inArea(air.items, here.sigungu) : air.items;
-    return { area: `${here.sido} ${here.sigungu}`.trim(), forecast: weatherRows, air: projectFacts(airItems.length ? airItems : air.items.slice(0, 3), [{ key: "name", from: ["stationName"] }, { key: "pm10", from: ["pm10Value"] }, { key: "pm25", from: ["pm25Value"] }], 3) };
+    const sidoName = here.sido.replace(/특별시|광역시|특별자치시|특별자치도|도/g, "").replace("충청남", "충남").replace("충청북", "충북").replace("전라남", "전남").replace("전라북", "전북").replace("경상남", "경남").replace("경상북", "경북");
+    const air = sidoName
+      ? await fetchDataGoKr(PUBLIC_ENDPOINTS.air, { sidoName, pageNo: 1, numOfRows: 8, returnType: "json", ver: "1.0" })
+      : null;
+    const airItems = air ? (here.sigungu ? inArea(air.items, here.sigungu) : air.items) : [];
+    return { area: `${here.sido} ${here.sigungu}`.trim(), forecast: weatherRows, air: projectFacts(airItems, [{ key: "name", from: ["stationName"] }, { key: "pm10", from: ["pm10Value"] }, { key: "pm25", from: ["pm25Value"] }], 3) };
   }
   if (name === "search_subsidy") {
     const keyword = textArg(args, "keyword");

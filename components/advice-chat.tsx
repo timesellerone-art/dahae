@@ -73,7 +73,7 @@ type Bubble = {
   examOffer?: boolean;
   lane?: "product" | "study" | "living" | "general";
   coupangKeyword?: string;
-  actionType?: "shopping" | "place" | "none";
+  actionType?: "shopping" | "place" | "video" | "none";
   actionKeyword?: string;
   speech?: string;
   photo?: Shot;
@@ -101,7 +101,7 @@ function adviceReply(result: {
   actionCard?: AdviceActionCard;
   lane?: Bubble["lane"];
   coupang_keyword?: string;
-  action_type?: "shopping" | "place" | "none";
+  action_type?: "shopping" | "place" | "video" | "none";
   action_keyword?: string;
   action_query?: string;
 }): Bubble {
@@ -659,7 +659,7 @@ export function AdviceChat() {
     setShot(null);
     setBusy(true);
     try {
-      const location = placeRef.current ?? (await locate()) ?? undefined;
+      const gps = await getCurrentPosition().catch(() => null);
       const result = await requestSolve({
         text: spoken,
         imageBase64: image?.base64,
@@ -667,7 +667,9 @@ export function AdviceChat() {
         history,
         timeoutMs: forceExam || isStudyQuestion(spoken) || image ? 150000 : 45000,
         advice: true,
-        location,
+        lat: gps?.lat ?? null,
+        lng: gps?.lng ?? null,
+        location: gps ? { lat: gps.lat, lng: gps.lng } : undefined,
         userProfile: readUserProfile() ?? undefined,
         forceExam,
       });
@@ -1025,6 +1027,18 @@ export function AdviceChat() {
                         className="text-[15px] font-medium text-[#2DD4BF]"
                       >
                         📍 {latest.actionKeyword} 네이버 지도로 보기
+                      </a>
+                    </div>
+                  ) : null}
+                  {latest.actionType === "video" && latest.actionKeyword ? (
+                    <div className="mt-5">
+                      <a
+                        href={`https://www.youtube.com/results?search_query=${encodeURIComponent(latest.actionKeyword)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[15px] font-medium text-[#2DD4BF]"
+                      >
+                        ▶ {latest.actionKeyword} 영상으로 보기
                       </a>
                     </div>
                   ) : null}

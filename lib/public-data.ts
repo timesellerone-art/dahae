@@ -553,7 +553,14 @@ async function nutrition(text: string): Promise<SolveResult | null> {
 }
 
 async function ev(text: string, coords: Coords): Promise<SolveResult | null> {
-  const zcode = cityCode(text, BUS_CITY, coords ? "" : "11");
+  const zcode = cityCode(text, BUS_CITY, "");
+  if (!coords && !zcode) {
+    return answered({
+      title: "전기차 충전소",
+      speech: "현재 위치를 확인하지 못했어요.",
+      body: "현재 위치 확인을 위해 브라우저 위치 권한을 허용해 주시거나, 찾으시는 동네 이름(예: OO동 근처 약국)을 말씀해 주세요",
+    });
+  }
   const fetched = await fetchDataGoKr(PUBLIC_ENDPOINTS.evCharger, {
     pageNo: 1,
     numOfRows: 30,
@@ -654,7 +661,14 @@ async function parking(text: string, coords: Coords): Promise<SolveResult | null
 }
 
 async function bus(text: string): Promise<SolveResult | null> {
-  const city = cityCode(text, BUS_CITY, "11");
+  const city = cityCode(text, BUS_CITY, "");
+  if (!city) {
+    return answered({
+      title: "버스 도착",
+      speech: "도시 이름을 함께 말해 주세요.",
+      body: "예: 부산 해운대역 버스 언제 와.",
+    });
+  }
   const station = keyword(text, /버스|도착|언제|몇분|정류장|알려줘|어디/g);
   if (station.length < 2) {
     return answered({
@@ -706,7 +720,14 @@ async function bus(text: string): Promise<SolveResult | null> {
 }
 
 async function air(text: string): Promise<SolveResult | null> {
-  const sido = AIR_SIDO.find((name) => text.includes(name)) ?? "서울";
+  const sido = AIR_SIDO.find((name) => text.includes(name));
+  if (!sido) {
+    return answered({
+      title: "대기질",
+      speech: "현재 위치를 확인하지 못했어요.",
+      body: "현재 위치 확인을 위해 브라우저 위치 권한을 허용해 주시거나, 찾으시는 동네 이름(예: OO동 근처 약국)을 말씀해 주세요",
+    });
+  }
   const fetched = await fetchDataGoKr(PUBLIC_ENDPOINTS.air, {
     sidoName: sido,
     pageNo: 1,
@@ -743,7 +764,14 @@ async function weather(text: string, coords: Coords): Promise<SolveResult | null
   const slots = [2, 5, 8, 11, 14, 17, 20, 23];
   const slot = [...slots].reverse().find((value) => value <= hour) ?? 23;
   const baseDate = shiftYmd(seoulDay(), dayShift).replace(/-/g, "");
-  const grid = coords ? toGrid(coords.lat, coords.lng) : { nx: 60, ny: 127 };
+  if (!coords) {
+    return answered({
+      title: "날씨",
+      speech: "현재 위치를 확인하지 못했어요.",
+      body: "현재 위치 확인을 위해 브라우저 위치 권한을 허용해 주시거나, 찾으시는 동네 이름(예: OO동 근처 약국)을 말씀해 주세요",
+    });
+  }
+  const grid = toGrid(coords.lat, coords.lng);
   const fetched = await fetchDataGoKr(PUBLIC_ENDPOINTS.weather, {
     pageNo: 1,
     numOfRows: 250,
@@ -787,7 +815,7 @@ async function weather(text: string, coords: Coords): Promise<SolveResult | null
   return answered({
     title: "단기 예보",
     speech: `${items[0]?.badge ?? "날씨"} 예보예요. ${items[0]?.detail ?? ""}`.trim(),
-    body: "기상청 단기예보예요. 위치 허용이 없으면 서울 기준으로 보여 드려요.",
+    body: "기상청 단기예보예요.",
     items,
   });
 }
@@ -940,7 +968,7 @@ function yearMonth(offset: number): string {
 
 async function nonpay(text: string): Promise<SolveResult | null> {
   const name = keyword(text, /비급여|병원비|진료비|비교|알려줘|맞춤|정부|지원금|보험료|내/g);
-  const sido = cityCode(text, HIRA_SIDO, "110000");
+  const sido = cityCode(text, HIRA_SIDO, "");
   const codes = await fetchDataGoKr(
     PUBLIC_ENDPOINTS.nonpayCode,
     { pageNo: 1, numOfRows: 20 },
@@ -953,7 +981,7 @@ async function nonpay(text: string): Promise<SolveResult | null> {
   const hospitals = itemCd
     ? await fetchDataGoKr(
         PUBLIC_ENDPOINTS.nonpayHosp,
-        { pageNo: 1, numOfRows: 5, itemCd, sidoCd: sido, searchWrd: name || undefined },
+        { pageNo: 1, numOfRows: 5, itemCd, sidoCd: sido || undefined, searchWrd: name || undefined },
         { keyName: "ServiceKey" },
       )
     : codes;

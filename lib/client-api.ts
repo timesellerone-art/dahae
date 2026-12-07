@@ -20,8 +20,8 @@ export async function requestSolve(input: {
   text?: string;
   imageBase64?: string;
   imageMimeType?: string;
-  lat?: number;
-  lng?: number;
+  lat?: number | null;
+  lng?: number | null;
   hintIntent?: Intent;
   history?: ChatTurn[];
   timeoutMs?: number;
@@ -35,8 +35,8 @@ export async function requestSolve(input: {
     message: input.text,
     imageBase64: input.imageBase64,
     imageMimeType: input.imageMimeType,
-    lat: input.location?.lat ?? input.lat,
-    lng: input.location?.lng ?? input.lng,
+    lat: input.location?.lat ?? input.lat ?? null,
+    lng: input.location?.lng ?? input.lng ?? null,
     hintIntent: input.hintIntent,
     deviceId: getDeviceId(),
     history: input.history,
@@ -96,7 +96,7 @@ export function getCurrentPosition(): Promise<{ lat: number; lng: number }> {
           reject(new Error("위치를 가져오지 못했어요. 잠시 후 다시 눌러 주세요."));
         }
       },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
+      { enableHighAccuracy: false, timeout: 4000, maximumAge: 5_000 },
     );
   });
 }

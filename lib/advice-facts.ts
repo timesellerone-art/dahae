@@ -450,25 +450,11 @@ async function parking(text: string, coords: Coords): Promise<AdviceBrief> {
 
 async function bus(text: string): Promise<AdviceBrief> {
   const spoken = words(text, /버스|도착|언제|몇분|정류장|알려줘|어디/g);
-  const station = spoken.length >= 2 ? spoken : "서울역";
-  const assumedStop = spoken.length < 2;
-  const city = codeOf(text, BUS_CITY, "11");
+  const station = spoken.length >= 2 ? spoken : "";
+  const city = codeOf(text, BUS_CITY, "");
+  if (!station || !city) return { tool: "버스 도착", rows: [], note: "도시와 정류장 이름을 함께 말해 주세요." };
   const stations = await load(PUBLIC_ENDPOINTS.busStation, { cityCode: city, nodeNm: station, pageNo: 1, numOfRows: 3, _type: "json" });
   const nodeId = cleanFactValue(stations.items[0]?.nodeid ?? stations.items[0]?.nodeId);
-  if (!nodeId && station !== "서울역") {
-    const again = await load(PUBLIC_ENDPOINTS.busStation, { cityCode: city, nodeNm: "서울역", pageNo: 1, numOfRows: 3, _type: "json" });
-    const fallbackId = cleanFactValue(again.items[0]?.nodeid ?? again.items[0]?.nodeId);
-    if (fallbackId) {
-      const arrivals = await load(PUBLIC_ENDPOINTS.busArrival, { cityCode: city, nodeId: fallbackId, pageNo: 1, numOfRows: 5, _type: "json" });
-      const packed = rowsOrGap(arrivals, [{ key: "route", from: ["routeno", "routeNo"] }, { key: "seconds", from: ["arrtime"] }, { key: "stops", from: ["arrprevstationcnt"] }], "지금 도착 예정 버스가 안 보여요.");
-      const stop = cleanFactValue(again.items[0]?.nodenm ?? again.items[0]?.nodeNm) || "서울역";
-      return {
-        tool: "버스 도착",
-        rows: Array.isArray(packed) ? packed.map((row) => ({ ...row, name: row.route, stop })) : [],
-        note: `${station} 정류장은 집계 전이라 서울역 도착 정보를 먼저 안내해 드립니다.`,
-      };
-    }
-  }
   if (!nodeId) return { tool: "버스 도착", rows: [], note: "정류장 도착 정보가 비어 있어요." };
   const arrivals = await load(PUBLIC_ENDPOINTS.busArrival, { cityCode: city, nodeId, pageNo: 1, numOfRows: 5, _type: "json" });
   const stop = cleanFactValue(stations.items[0]?.nodenm ?? stations.items[0]?.nodeNm) || station;
@@ -477,21 +463,20 @@ async function bus(text: string): Promise<AdviceBrief> {
     return {
       tool: "버스 도착",
       rows: packed.map((row) => ({ ...row, name: row.route, stop })),
-      note: assumedStop ? "정류장을 지정하지 않아 서울역 도착 정보를 먼저 보여드려요." : undefined,
     };
   }
   return { tool: "버스 도착", rows: [], note: packed.gap };
 }
 
 async function air(text: string): Promise<AdviceBrief> {
-  const sido = AIR_SIDO.find((name) => text.includes(name)) ?? "서울";
-  const assumedSido = !AIR_SIDO.some((name) => text.includes(name));
+  const sido = AIR_SIDO.find((name) => text.includes(name));
+  if (!sido) return { tool: "대기질", rows: [], note: "시·도 이름이 없어 측정값을 조회하지 않았어요." };
   const fetched = await load(PUBLIC_ENDPOINTS.air, { sidoName: sido, pageNo: 1, numOfRows: 5, returnType: "json", ver: "1.0" });
   const brief = asBrief(
     "대기질",
     rowsOrGap(fetched, [{ key: "name", from: ["stationName"] }, { key: "pm10", from: ["pm10Value"] }, { key: "pm25", from: ["pm25Value"] }, { key: "sido", from: ["sidoName"] }], `${sido} 측정값이 지금 비어 있어요.`),
   );
-  return assumedSido ? { ...brief, note: "시·도를 지정하지 않아 서울 측정값을 먼저 보여드려요." } : brief;
+  return brief;
 }
 
 function toGrid(lat: number, lng: number): { nx: number; ny: number } {
@@ -583,7 +568,7 @@ async function nonpay(text: string, coords: Coords): Promise<AdviceBrief> {
   }
   const hospitals = await load(
     PUBLIC_ENDPOINTS.nonpayHosp,
-    { pageNo: 1, numOfRows: 15, itemCd, sidoCd: hiraCode(coords?.sido ?? "") || codeOf(text, HIRA, coords?.sido ? "" : "110000") || undefined, searchWrd: name || coords?.sigungu || undefined },
+    { pageNo: 1, numOfRows: 15, itemCd, sidoCd: hiraCode(coords?.sido ?? "") || codeOf(text, HIRA, "") || undefined, searchWrd: name || coords?.sigungu || undefined },
     { keyName: "ServiceKey" },
   );
   const items = coords?.sigungu ? hospitals.items.filter((item) => matchesArea(JSON.stringify(item), coords.sigungu)) : hospitals.items;
