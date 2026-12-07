@@ -68,7 +68,7 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
 
   return (
     <main className="min-h-[100lvh] bg-[#020504] px-5 py-8 text-[#F3F4F6]">
-      <p className="text-[13px] tracking-[0.2em] text-[#7CE0C3]">ORBA</p>
+      <p className="text-[13px] tracking-[0.2em] text-[#7CE0C3]">OBRA</p>
       <h1 className="mt-3 text-[22px] leading-snug font-semibold">
         친구분이 [{metalLabel(requestedPlan)}] 이용권을 조르셨어요! 원하시는 이용권을 선택해 선물할 수 있습니다.
       </h1>

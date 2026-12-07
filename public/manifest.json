@@ -1,15 +1,15 @@
 {
-  "name": "ORBA",
-  "short_name": "ORBA",
-  "description": "ORBA. 말하거나 찍으면 바로 도와주는 생활 비서",
+  "name": "OBRA",
+  "short_name": "OBRA",
+  "description": "OBRA. 말하거나 찍으면 바로 도와주는 생활 비서",
   "lang": "ko",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#020504",
-  "theme_color": "#020504",
+  "background_color": "#0A0D0C",
+  "theme_color": "#0A0D0C",
   "icons": [
     { "src": "/icon-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

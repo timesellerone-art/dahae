@@ -18,7 +18,7 @@ function bridgeHtml(payload: SharePayload): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ORBA</title>
+  <title>OBRA</title>
 </head>
 <body>
   <p>받은 내용을 열고 있어요.</p>
@@ -33,10 +33,10 @@ function bridgeHtml(payload: SharePayload): string {
 function messageHtml(message: string): string {
   return `<!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8" /><title>ORBA</title></head>
+<head><meta charset="utf-8" /><title>OBRA</title></head>
 <body>
   <p>${message}</p>
-  <p><a href="/">ORBA 열기</a></p>
+  <p><a href="/">OBRA 열기</a></p>
 </body>
 </html>`;
 }

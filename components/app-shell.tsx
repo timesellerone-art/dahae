@@ -28,7 +28,7 @@ export function AppShell({
                   />
                 </svg>
               </span>
-              <span className="text-[20px] font-black tracking-[-0.04em] whitespace-nowrap text-[#1B4332]">ORBA</span>
+              <span className="text-[20px] font-black tracking-[-0.04em] whitespace-nowrap text-[#1B4332]">OBRA</span>
             </Link>
             <span
               className="inline-flex min-h-[36px] items-center rounded-full bg-white px-2.5 text-[13px] font-bold tracking-tight whitespace-nowrap text-[#1B4332]"

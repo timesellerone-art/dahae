@@ -40,7 +40,7 @@ export function SplashScreen({ children }: { children: ReactNode }) {
               transition={{ delay: 0.45, duration: 1.8, ease: EASE }}
               className="orba-splash-word text-[40px] font-semibold sm:text-[48px]"
             >
-              ORBA
+              OBRA
             </motion.p>
             <motion.div
               aria-hidden

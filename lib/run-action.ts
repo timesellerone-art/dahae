@@ -53,7 +53,7 @@ function scheduleAlarm(payload: string): string {
   const delay = target.getTime() - Date.now();
   window.setTimeout(() => {
     if (Notification.permission === "granted") {
-      new Notification("ORBA", { body: label });
+      new Notification("OBRA", { body: label });
     }
     speak(label);
   }, delay);

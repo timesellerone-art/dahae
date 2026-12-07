@@ -84,7 +84,7 @@ function providerOf(user: User): AccountProviderName {
 
 export function accountFromUser(user: User): OrbaAccount {
   const meta = user.user_metadata ?? {};
-  const name = typeof meta.name === "string" && meta.name.trim() ? meta.name.trim() : "ORBA 회원";
+  const name = typeof meta.name === "string" && meta.name.trim() ? meta.name.trim() : "OBRA 회원";
   return {
     userId: user.id,
     provider: providerOf(user),

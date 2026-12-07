@@ -13,7 +13,7 @@ export const instant = false;
 
 export async function generateMetadata({ params }: { params: Promise<{ item: string }> }): Promise<Metadata> {
   const item = (await params).item;
-  if (isGiftRequestId(item)) return { title: "ORBA 이용권" };
+  if (isGiftRequestId(item)) return { title: "OBRA 이용권" };
   return giftMetadata(cleanGiftItem(item));
 }
 

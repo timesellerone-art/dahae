@@ -9,7 +9,7 @@ import { studyShareBlurb } from "@/lib/study-share-text";
 
 export const instant = false;
 
-const TITLE = "ORBA 1타 AI 정밀 풀이";
+const TITLE = "OBRA 1타 AI 정밀 풀이";
 
 function pageOrigin(host: string | null, proto: string | null): string {
   if (host) return `${proto === "http" ? "http" : "https"}://${host}`;
@@ -30,9 +30,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
       title: TITLE,
       description,
       type: "article",
-      siteName: "ORBA",
+      siteName: "OBRA",
       url: `${origin}/share/${id}`,
-      images: [{ url: `${origin}/og.png`, width: 1200, height: 630, alt: "ORBA" }],
+      images: [{ url: `${origin}/og.png`, width: 1200, height: 630, alt: "OBRA" }],
     },
   };
 }

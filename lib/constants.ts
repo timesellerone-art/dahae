@@ -11,12 +11,12 @@ export const UNLIMITED_PRICE = TOGETHER_UNLIMITED_PRICE;
 export const ONETA_PRICE = 39900;
 export const ONETA_DAILY_PRECISE = 60;
 export const PLUS_DAYS = 30;
-export const PLUS_ORDER_NAME = "ORBA 플러스 30일";
-export const TOGETHER_ORDER_NAME = "ORBA 투게더 30일";
-export const TOGETHER_UNLIMITED_ORDER_NAME = "ORBA 투게더 무제한 30일";
+export const PLUS_ORDER_NAME = "OBRA 플러스 30일";
+export const TOGETHER_ORDER_NAME = "OBRA 투게더 30일";
+export const TOGETHER_UNLIMITED_ORDER_NAME = "OBRA 투게더 무제한 30일";
 export const UNLIMITED_ORDER_NAME = TOGETHER_UNLIMITED_ORDER_NAME;
-export const ONETA_ORDER_NAME = "ORBA 1타 스터디 패스 30일";
-export const APP_NAME = "ORBA";
+export const ONETA_ORDER_NAME = "OBRA 1타 스터디 패스 30일";
+export const APP_NAME = "OBRA";
 
 export type PaidPlan = "plus" | "together" | "together_unlimited" | "oneta_pass";
 
@@ -47,4 +47,4 @@ export const PHOTO_HINTS = [
 
 export const WELCOME_LINE = "무엇이든 말하거나 비춰보세요";
 
-export const WELCOME_SPEECH = "ORBA예요. 무엇이든 말하거나, 사진을 비춰 주세요.";
+export const WELCOME_SPEECH = "OBRA예요. 무엇이든 말하거나, 사진을 비춰 주세요.";

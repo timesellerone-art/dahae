@@ -7,17 +7,17 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "ORBA",
-    template: "%s · ORBA",
+    default: "OBRA",
+    template: "%s · OBRA",
   },
-  description: "ORBA. 말하거나 찍으면 바로 도와주는 생활 비서",
+  description: "OBRA. 말하거나 찍으면 바로 도와주는 생활 비서",
   openGraph: {
-    title: "ORBA",
-    description: "ORBA. 말하거나 찍으면 바로 도와주는 생활 비서",
-    siteName: "ORBA",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "ORBA" }],
+    title: "OBRA",
+    description: "OBRA. 말하거나 찍으면 바로 도와주는 생활 비서",
+    siteName: "OBRA",
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "OBRA" }],
   },
-  applicationName: "ORBA",
+  applicationName: "OBRA",
   manifest: "/manifest.json",
   icons: {
     icon: [
@@ -29,14 +29,14 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: "ORBA",
+    title: "OBRA",
     statusBarStyle: "default",
   },
   formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#020504",
+  themeColor: "#0A0D0C",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

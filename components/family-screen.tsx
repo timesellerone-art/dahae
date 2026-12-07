@@ -119,7 +119,7 @@ export function FamilyScreen() {
   function shareCode() {
     if (!link) return;
     void shareKakaoText(
-      `ORBA 함께 쓰기 코드예요. 코드 ${link.invite_code}`,
+      `OBRA 함께 쓰기 코드예요. 코드 ${link.invite_code}`,
       `${window.location.origin}/connect/${link.invite_code}`,
     );
   }

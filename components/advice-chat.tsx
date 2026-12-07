@@ -323,7 +323,7 @@ export function AdviceChat() {
       return;
     }
     const url = `${window.location.origin}/gift/${data.id}`;
-    const text = `ORBA ${metalLabel(planId)} 이용권을 부탁해요.`;
+    const text = `OBRA ${metalLabel(planId)} 이용권을 부탁해요.`;
     try {
       await navigator.clipboard.writeText(url);
       setBegNote("링크를 복사했어요.");
@@ -334,7 +334,7 @@ export function AdviceChat() {
     }
     if (navigator.share) {
       try {
-        await navigator.share({ title: "ORBA 이용권", text, url });
+        await navigator.share({ title: "OBRA 이용권", text, url });
       } catch {
         // 공유 시트를 닫아도 복사된 링크는 남긴다.
       }
@@ -647,7 +647,7 @@ export function AdviceChat() {
     let opened = false;
     if (typeof navigator.share === "function") {
       try {
-        await navigator.share({ title: "ORBA 1타 AI 정밀 풀이", text: preview || "1타 강사 정밀 풀이", url });
+        await navigator.share({ title: "OBRA 1타 AI 정밀 풀이", text: preview || "1타 강사 정밀 풀이", url });
         opened = true;
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
@@ -706,11 +706,11 @@ export function AdviceChat() {
         <main
           className="orba-hud fixed inset-0 z-[80] flex flex-col bg-[#07090E] pt-[env(safe-area-inset-top)] text-[#F3F4F6]"
           style={{ colorScheme: "dark", height: "var(--dahae-h, 100lvh)" }}
-          aria-label="ORBA"
+          aria-label="OBRA"
         >
           <header className="flex h-[48px] shrink-0 items-center justify-between px-4">
             <span className="inline-block bg-gradient-to-r from-white via-white/90 to-[#7CE0C3] bg-clip-text text-[15px] font-medium tracking-[0.28em] text-transparent">
-              ORBA
+              OBRA
             </span>
             <div className="relative flex shrink-0 items-center">
               <button type="button" onClick={() => setPlanOpen(true)} aria-label="구독 결제" className={`flex items-center gap-1.5 ${flat}`}>
@@ -788,7 +788,7 @@ export function AdviceChat() {
                 <span aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
                 <span className="pointer-events-none relative z-10 inline-block pl-[0.28em] drop-shadow-[0_1px_1px_rgba(6,28,24,0.45)]">
                   <span className="inline-block select-none bg-[linear-gradient(90deg,#ffffff_0%,#ffffff_52%,#d7e6e0_74%,#9CE2CC_100%)] bg-clip-text text-[22px] font-medium tracking-[0.28em] text-transparent">
-                    ORBA
+                    OBRA
                   </span>
                 </span>
               </button>
@@ -937,7 +937,7 @@ export function AdviceChat() {
               >
                 <div className="flex items-center justify-between">
                   <h3 id="plan-sheet-title" className="text-[16px] font-semibold tracking-tight text-[#F3F4F6]">
-                    ORBA
+                    OBRA
                   </h3>
                   <button type="button" aria-label="닫기" onClick={() => setPlanOpen(false)} className="text-[#9CA3AF]">
                     <X aria-hidden size={18} strokeWidth={1.5} />

@@ -185,7 +185,7 @@ export async function shareKakaoFeed(input: {
   const giftUrl = `https://dahae-omega.vercel.app/gift?item=${encodeURIComponent(cleanItem)}`;
   const photoId = input.photo?.base64 ? await uploadGiftPhoto(input.photo) : null;
   const shareUrl = photoId ? `${giftUrl}&pid=${photoId}` : giftUrl;
-  const shareTitle = "ORBA";
+  const shareTitle = "OBRA";
   const shareText = `${cleanItem} 사주세요!`;
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
@@ -213,10 +213,10 @@ export async function shareKakaoFeed(input: {
 }
 
 export async function shareKakaoText(text: string, linkUrl?: string): Promise<"kakao" | "share" | "copy"> {
-  const sentence = plainSentence(text).slice(0, 80) || "ORBA에서 확인해요.";
+  const sentence = plainSentence(text).slice(0, 80) || "OBRA에서 확인해요.";
   const registered = linkUrl && /^https:\/\/[^/\s]*vercel\.app(?:\/|$)/.test(linkUrl) ? linkUrl : "";
   const url = registered || "https://dahae-omega.vercel.app";
   const body = registered ? `${sentence}\n${registered}` : sentence;
-  return sendKakaoText(body.slice(0, 200), url, "ORBA");
+  return sendKakaoText(body.slice(0, 200), url, "OBRA");
 }
 
