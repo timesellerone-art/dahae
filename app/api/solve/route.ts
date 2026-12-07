@@ -29,7 +29,8 @@ import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { PRECISE_FALLBACK_NOTICE, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
-import { applyExactProductKeyword } from "@/lib/coupang";
+import { applyExactProductKeyword, coupangPartnersUrl } from "@/lib/coupang";
+import { pickCoupangKeyword, resolveAction } from "@/lib/product-recommend";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
 import { assertQuota, describeQuota, logUsage } from "@/lib/quota";
@@ -401,11 +402,42 @@ export async function POST(request: Request) {
     const markedModel = preciseKind && !UNLIMITED_TEST_MODE ? `${model}|oneta-precise` : model;
     if (!precise) await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
     if (preciseKind && !UNLIMITED_TEST_MODE) rememberPrecise(deviceId);
-    if (lane !== "product") {
-      locked.actionCard = undefined;
-      locked.actions = locked.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
+    const action =
+      lane === "study"
+        ? { type: "none" as const, keyword: "" }
+        : resolveAction({
+            type: locked.action_type,
+            keyword: locked.action_keyword || locked.coupang_keyword,
+            reply: locked.displayBody,
+            lane,
+            userText: text,
+          });
+    const shoppingKeyword = action.type === "shopping" ? action.keyword || pickCoupangKeyword(locked.coupang_keyword, locked.displayBody) : "";
+    locked.action_type = shoppingKeyword ? "shopping" : action.type;
+    locked.action_keyword = shoppingKeyword || (action.type === "place" ? action.keyword : "");
+    if (locked.action_type === "shopping" && locked.action_keyword) {
+      locked.coupang_keyword = locked.action_keyword;
+      locked.actionCard = {
+        category: "coupang",
+        title: `${locked.action_keyword} 최저가`,
+        description: locked.actionCard?.description || "같은 상품의 판매가를 쿠팡에서 이어서 볼 수 있어요.",
+        ctaLabel: "쿠팡 최저가 보기",
+        url: coupangPartnersUrl(locked.action_keyword),
+        disclosureText: locked.actionCard?.disclosureText || "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.",
+        query: locked.action_keyword,
+      };
+      locked.actions = locked.actions.map((actionItem) =>
+        actionItem.type === "COUPANG_SEARCH" ? { ...actionItem, payload: locked.action_keyword || actionItem.payload } : actionItem,
+      );
+    } else {
+      locked.coupang_keyword = undefined;
+      if (locked.actionCard?.category === "coupang") locked.actionCard = undefined;
+      locked.actions = locked.actions.filter((actionItem) => actionItem.type !== "COUPANG_SEARCH" && actionItem.type !== "ITEM_BEG_SHARE");
     }
     if (lane === "study") {
+      locked.action_type = "none";
+      locked.action_keyword = "";
+      locked.coupang_keyword = undefined;
       locked.actionCard = undefined;
       locked.actions = [];
       locked.displayBody = presentStudy(locked.displayBody);
@@ -554,7 +586,10 @@ export async function POST(request: Request) {
         quickReplies: answered.quickReplies,
         updatedProfile: answered.updatedProfile,
         lane: answered.lane,
-        actionCard: answered.lane === "product" ? answered.actionCard ?? undefined : undefined,
+        actionCard: answered.actionType === "shopping" ? answered.actionCard ?? undefined : undefined,
+        coupang_keyword: answered.coupangKeyword || undefined,
+        action_type: answered.actionType,
+        action_keyword: answered.actionKeyword,
       }, answered.model, hasImage);
     } catch (error) {
       console.error("advice solve failed", error);

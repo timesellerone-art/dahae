@@ -72,6 +72,9 @@ type Bubble = {
   onetaLock?: boolean;
   examOffer?: boolean;
   lane?: "product" | "study" | "living" | "general";
+  coupangKeyword?: string;
+  actionType?: "shopping" | "place" | "none";
+  actionKeyword?: string;
   speech?: string;
   photo?: Shot;
   noteSaved?: boolean;
@@ -97,6 +100,9 @@ function adviceReply(result: {
   quickReplies?: string[];
   actionCard?: AdviceActionCard;
   lane?: Bubble["lane"];
+  coupang_keyword?: string;
+  action_type?: "shopping" | "place" | "none";
+  action_keyword?: string;
 }): Bubble {
   const lane = result.lane ?? "general";
   const text = lane === "study" ? presentStudy(result.displayBody || result.summarySpeech) : plainAnswer(result.displayBody || result.summarySpeech);
@@ -112,18 +118,22 @@ function adviceReply(result: {
     quickReplies,
     actionCard: card,
     lane,
+    coupangKeyword: result.coupang_keyword?.trim() || undefined,
+    actionType: result.action_type,
+    actionKeyword: result.action_keyword?.trim() || undefined,
     speech: lane === "study" ? spoken : undefined,
   };
 }
 
-function shopFor(spoken: string, image: Shot | null, reply: Bubble): Shop | undefined {
-  if (reply.lane !== "product") return undefined;
+function shopFor(image: Shot | null, reply: Bubble): Shop | undefined {
+  if (reply.actionType !== "shopping") return undefined;
   if (/정답 및 출제 의도|전 선지 정밀|풀이 요점/.test(reply.text)) return undefined;
   const coupang = reply.actionCard?.category === "coupang" ? reply.actionCard : undefined;
-  const query = (coupang?.query || spoken).trim() || "상품";
+  const query = (reply.actionKeyword || reply.coupangKeyword || coupang?.query || "").trim();
+  if (!query) return undefined;
   return {
     query,
-    url: coupang?.url || coupangPartnersUrl(query),
+    url: coupangPartnersUrl(query),
     disclosureText: coupang?.disclosureText || COUPANG_DISCLOSURE,
     photo: image ?? undefined,
   };
@@ -682,7 +692,13 @@ export function AdviceChat() {
       }
       if (image && (reply.lane === "study" || result.examOffer)) reply.photo = image;
       if (result.examOffer) reply.examOffer = true;
-      reply.shop = reply.lane === "study" ? undefined : shopFor(spoken, image, reply);
+      if (reply.lane === "study" || /정답 및 출제 의도|전 선지 정밀|풀이 요점/.test(reply.text)) {
+        reply.actionType = "none";
+        reply.actionKeyword = "";
+        reply.shop = undefined;
+      } else {
+        reply.shop = shopFor(image, reply);
+      }
       if (!reply.shop && !reply.actionCard) {
         reply.text = dropFalseLink(reply.text) || "이번 질문만 기준으로 답했어요.";
       }
@@ -977,10 +993,10 @@ export function AdviceChat() {
                       </button>
                     </div>
                   ) : null}
-                  {latest.lane === "product" && latest.shop ? (
+                  {latest.actionType === "shopping" && latest.shop ? (
                     <div className="mt-5">
                       <a href={latest.shop.url} target="_blank" rel="noopener noreferrer" className="text-[15px] font-medium text-[#2DD4BF]">
-                        → 쿠팡 최저가 보기
+                        → {latest.shop.query} 쿠팡 최저가 보기
                       </a>
                       <button
                         type="button"
@@ -997,6 +1013,18 @@ export function AdviceChat() {
                         💛 카카오톡 조르기
                       </button>
                       <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{latest.shop.disclosureText}</p>
+                    </div>
+                  ) : null}
+                  {latest.actionType === "place" && latest.actionKeyword ? (
+                    <div className="mt-5">
+                      <a
+                        href={`https://m.map.naver.com/search2/search.naver?query=${encodeURIComponent(latest.actionKeyword)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[15px] font-medium text-[#2DD4BF]"
+                      >
+                        📍 {latest.actionKeyword} 네이버 지도로 보기
+                      </a>
                     </div>
                   ) : null}
                 </div>

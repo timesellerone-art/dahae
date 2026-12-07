@@ -7,6 +7,8 @@ import { looksLikeJson, parseLooseJson, salvageStudyText } from "@/lib/json-repa
 import { presentStudy } from "@/lib/math-text";
 import { STUDY_DEEP_INSTRUCTION, STUDY_RETRY, hasStudySections, studySpeech } from "@/lib/study-answer";
 import { isStudyQuestion } from "@/lib/study-question";
+import { coupangPartnersUrl } from "@/lib/coupang";
+import { PRODUCT_RECOMMEND_RULE, resolveAction, type ActionType } from "@/lib/product-recommend";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
 import { REPLY_LANES } from "@/lib/types";
 
@@ -20,6 +22,9 @@ export type AdviceAnswer = {
   lane: ReplyLane;
   speech: string;
   model: string;
+  coupangKeyword: string;
+  actionType: ActionType;
+  actionKeyword: string;
 };
 
 const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽고 친근하게 대화하는 스마트 어시스턴트 OBRA다. 쉬운 한국어 해요체로 답한다.
@@ -33,8 +38,10 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 주변 도서관은 library_search, 책 소장 여부는 library_holdings를 호출한다.
 도구 결과에 fallback이 gemini이면 그 안내대로 기본 지식으로 답한다. 확인되지 않은 숫자, 날짜, 도서관 이름, 합격선, 급식 메뉴는 만들지 않는다.
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
-{"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{}}
-reply는 이번 질문에 대한 문장만 담는다. 학습 문제가 아니면 짧게 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
+{"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{},"action_type":"none","action_keyword":"","coupang_keyword":""}
+reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·장소 추천이 아니면 짧게 답한다. 상품 추천, 사물 사진, 카페·식당·장소 추천은 도구를 호출하지 말고 바로 JSON으로 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
+action_type은 shopping, place, none 중 하나다. action_keyword는 shopping이면 1순위 제품명, place면 네이버 지도 검색어, none이면 빈 문자열이다. shopping일 때만 coupang_keyword를 action_keyword와 같게 둔다.
+${PRODUCT_RECOMMEND_RULE}
 speech는 학습 문제일 때만 채운다. 수학, 국어, 영어, 한국사, 사탐, 과탐, 제2외국어를 가리지 않고 한국어 입말 3~5문장이다. $, \\, ^, #, *, \`, frac, sqrt, HTML, 발음 기호를 넣지 마라. 한자와 영어 지문은 한국어로 풀어 말하고, reply 전문을 복사하지 않는다.
 lane은 반드시 product, study, living, general 중 하나다.
 - product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때만. 시험지, 문제집, 교재의 국어·영어·수학·한국사·탐구·제2외국어 문항은 product가 아니다.
@@ -47,7 +54,7 @@ reply 본문에는 링크, 카드, 버튼, 제휴 페이지를 안내하지 않�
 
 광고 노출:
 1. 약국, 응급실, 주차장, 충전소, 날씨, 버스, 지원금, 단순 시세처럼 정보를 안내하는 답에는 actionCard를 null로 둔다.
-2. 이번 질문에 상품 사진이 있거나, 구매·최저가·렌탈·보험 가입 비교·장기렌트·카드 혜택을 찾은 경우에만 카드 하나를 고른다. coupang, rental, auto_lease, insurance, card 중 이번 질문에 맞는 하나만.
+2. 물건 추천이거나 이번 질문에 상품 사진이 있거나, 구매·최저가·렌탈·보험 가입 비교·장기렌트·카드 혜택을 찾은 경우에만 카드 하나를 고른다. coupang, rental, auto_lease, insurance, card 중 이번 질문에 맞는 하나만. 상품 추천의 쿠팡 query는 action_keyword와 같은 1순위 제품명이다. 카페·식당·장소 추천은 actionCard를 null로 둔다.
 3. 아직 조건을 고르는 중이면 카드를 붙이지 않는다. quickReplies가 있으면 actionCard는 null이다.
 4. 보험과 카드는 특정 상품이 좋다고 말하지 않는다. 숫자와 조건을 객관적으로 말한 뒤, 카드 데이터만 둔다. 본문에서 링크를 열라고 말하지 않는다.
 
@@ -142,6 +149,9 @@ const IMAGE_RESPONSE_SCHEMA = {
       },
       required: ["category", "query"],
     },
+    coupang_keyword: { type: Type.STRING },
+    action_type: { type: Type.STRING, enum: ["shopping", "place", "none"] },
+    action_keyword: { type: Type.STRING },
   },
   required: ["reply", "speech", "lane", "quickReplies"],
 };
@@ -161,6 +171,9 @@ function studyFallback(profile: Record<string, string>): Omit<AdviceAnswer, "mod
     updatedProfile: profile,
     lane: "study",
     speech: STUDY_RETRY,
+    coupangKeyword: "",
+    actionType: "none",
+    actionKeyword: "",
   };
 }
 
@@ -172,6 +185,9 @@ function shapeAdvice(
     actionCard?: unknown;
     speech?: unknown;
     updatedProfile?: unknown;
+    coupang_keyword?: unknown;
+    action_type?: unknown;
+    action_keyword?: unknown;
   },
   profile: Record<string, string>,
   gate: { userText: string; hasImage: boolean },
@@ -190,24 +206,49 @@ function shapeAdvice(
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   const modelLane = typeof parsed.lane === "string" ? parsed.lane : "";
-  const lane = classifyReplyLane({
+  let lane = classifyReplyLane({
     text: gate.userText,
     reply: cleanReply,
     hasImage: gate.hasImage,
     modelLane: REPLY_LANES.find((item) => item === modelLane),
   });
+  const action = resolveAction({
+    type: parsed.action_type,
+    keyword: parsed.action_keyword || parsed.coupang_keyword,
+    reply: cleanReply,
+    lane,
+    userText: gate.userText,
+  });
+  if (action.type === "shopping" && lane === "general") lane = "product";
+  const rawCard =
+    action.type === "shopping" &&
+    (!parsed.actionCard || typeof parsed.actionCard !== "object" || (parsed.actionCard as { category?: unknown }).category === "coupang")
+      ? { category: "coupang", query: action.keyword }
+      : parsed.actionCard;
   const actionCard =
-    lane === "product"
+    action.type === "shopping"
       ? resolveActionCard({
-          raw: parsed.actionCard,
+          raw: rawCard,
           userText: gate.userText,
           historyText: "",
           reply: cleanReply,
           hasImage: gate.hasImage,
-          asking: quickReplies.length > 0,
+          asking: quickReplies.length > 0 && !action.keyword,
         })
       : null;
-  const productCard = actionCard?.category === "coupang" ? actionCard : null;
+  const linked = actionCard?.category === "coupang" ? actionCard : null;
+  const productCard =
+    action.type === "shopping"
+      ? {
+          category: "coupang" as const,
+          title: `${action.keyword} 최저가`,
+          description: linked?.description ?? "같은 상품의 판매가를 쿠팡에서 이어서 볼 수 있어요.",
+          ctaLabel: linked?.ctaLabel ?? "쿠팡 최저가 보기",
+          url: coupangPartnersUrl(action.keyword),
+          disclosureText: linked?.disclosureText ?? "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.",
+          query: action.keyword,
+        }
+      : null;
   return {
     reply: lane === "study" ? presentStudy(dropFalseLink(cleanReply, null)) : dropFalseLink(cleanReply, productCard),
     quickReplies,
@@ -215,6 +256,9 @@ function shapeAdvice(
     updatedProfile: cleanProfile(parsed.updatedProfile),
     lane,
     speech: lane === "study" ? studySpeech(cleanReply, typeof parsed.speech === "string" ? parsed.speech : "") : "",
+    coupangKeyword: action.type === "shopping" ? action.keyword : "",
+    actionType: lane === "study" ? "none" : action.type,
+    actionKeyword: lane === "study" ? "" : action.keyword,
   };
 }
 
@@ -249,13 +293,29 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
     console.error("advice json unrecoverable", trimmed.slice(0, 1200));
     return studyFallback(profile);
   }
+  const lane = classifyReplyLane({ text: gate.userText, reply: trimmed, hasImage: gate.hasImage });
+  const action = resolveAction({ type: "", keyword: "", reply: trimmed, lane, userText: gate.userText });
   return {
     reply: trimmed,
     quickReplies: [],
-    actionCard: null,
+    actionCard:
+      action.type === "shopping"
+        ? {
+            category: "coupang",
+            title: `${action.keyword} 최저가`,
+            description: "같은 상품의 판매가를 쿠팡에서 이어서 볼 수 있어요.",
+            ctaLabel: "쿠팡 최저가 보기",
+            url: coupangPartnersUrl(action.keyword),
+            disclosureText: "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.",
+            query: action.keyword,
+          }
+        : null,
     updatedProfile: profile,
-    lane: classifyReplyLane({ text: gate.userText, reply: trimmed, hasImage: gate.hasImage }),
+    lane: action.type === "shopping" ? "product" : lane,
     speech: "",
+    coupangKeyword: action.type === "shopping" ? action.keyword : "",
+    actionType: action.type,
+    actionKeyword: action.keyword,
   };
 }
 
@@ -316,11 +376,12 @@ async function answerImage(
 ): Promise<AdviceAnswer> {
   const instruction = [
     plainPhoto
-      ? "판별 결과 이 사진은 시험·문제집 문항이 아니다. 5단 풀이, 정답 맞히기, lane study를 하지 마라. 보이는 내용을 요약·번역·설명만 한다."
+      ? "판별 결과 이 사진은 시험·문제집 문항이 아니다. 5단 풀이, 정답 맞히기, lane study를 하지 마라. 살 수 있는 사물이면 상품 추천 규칙을 따르고, 아니면 보이는 내용만 요약·번역·설명한다."
       : "",
     studyInstruction(examNote),
     "위 5단과 lane study는 사진이 시험지, 문제집, 교과서 문항일 때만 적용한다. 문장에 최저가나 상품이 있어도 사진 속 문항이 우선이다.",
-    "문항이 아니면 5단을 쓰지 마라. 포장 상품이면 lane은 product이고 reply는 상품명과 특징 두 문장이다. actionCard는 {\"category\":\"coupang\",\"query\":\"정확한 상품명\"} 만 넣는다. 동물, 사람, 풍경, 영수증이면 living이다.",
+    "문항이 아니면 5단을 쓰지 마라. 동물, 사람, 풍경, 영수증이면 lane은 living이고 action_type은 none이다. 살 수 있는 사물이면 shopping, 가게·장소가 보이면 place로 추천 규칙을 따른다.",
+    PRODUCT_RECOMMEND_RULE,
     "출력은 JSON 객체 하나만. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다. 도구 호출은 하지 마라.",
   ]
     .filter(Boolean)
@@ -363,6 +424,9 @@ async function answerImage(
           updatedProfile: profile,
           lane: "general",
           speech: "",
+          coupangKeyword: "",
+          actionType: "none",
+          actionKeyword: "",
           model,
         }
       : { ...studyFallback(profile), model };
@@ -483,7 +547,7 @@ export async function runAdviceAgent(input: {
           .filter(Boolean)
           .join("\n\n"),
         temperature: 0.4,
-        maxOutputTokens: input.imageBase64 || input.examHit ? 8192 : 1400,
+        maxOutputTokens: input.imageBase64 || input.examHit ? 8192 : 3072,
         tools: [{ functionDeclarations: ADVICE_TOOL_DECLARATIONS }],
         toolConfig: forceText ? { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } : undefined,
         abortSignal: AbortSignal.timeout(input.imageBase64 || input.examHit ? 45000 : 12000),

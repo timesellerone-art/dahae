@@ -1,4 +1,4 @@
-import { coupangPartnersUrl } from "@/lib/coupang";
+import { coupangPartnersUrl, productScore } from "@/lib/coupang";
 import { AFFILIATE_CATEGORIES, type AdviceActionCard, type AffiliateCategory } from "@/lib/types";
 
 type Offer = {
@@ -70,10 +70,11 @@ function categoryOf(value: unknown): AffiliateCategory | null {
   return AFFILIATE_CATEGORIES.find((category) => category === name) ?? null;
 }
 
-function allows(category: AffiliateCategory, blob: string, reply: string, hasImage: boolean): boolean {
+function allows(category: AffiliateCategory, blob: string, reply: string, hasImage: boolean, query: string): boolean {
   if (category === "coupang") {
+    if (productScore(query) >= 4) return true;
     if (/약|효능|처방|각인|응급실|약국/.test(reply) && !/구매|최저가|사\s*줘/.test(blob)) return false;
-    return hasImage || /구매|최저가|사\s*줘|쇼핑|장바구니/.test(blob);
+    return hasImage || /구매|최저가|사\s*줘|쇼핑|장바구니|추천|가성비/.test(blob);
   }
   if (category === "rental") return /렌탈|정수기|공기청정|가전|인터넷\s*가입/.test(blob);
   if (category === "auto_lease") return /장기\s*렌트|리스|신차/.test(blob);
@@ -96,7 +97,7 @@ export function resolveActionCard(input: {
   const querySource = typeof record.query === "string" ? record.query : typeof record.title === "string" ? record.title : "";
   const query = querySource.trim().slice(0, 80);
   const blob = `${input.userText}\n${input.historyText}`;
-  if (!allows(category, blob, input.reply, input.hasImage)) return null;
+  if (!allows(category, blob, input.reply, input.hasImage, query)) return null;
   const offer = OFFERS[category];
   const keyword = query || offer.title;
   return {

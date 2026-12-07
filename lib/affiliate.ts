@@ -31,7 +31,9 @@ export const BLURRY_COPY = "글씨가 흐려서 잘 안 보여요. 밝은 곳에
 
 const EXPLAIN_TAIL = /약사|의사|안내|참고용|이에요|제품이에요/;
 
-export function productSearchQuery(result: { itemName?: string; displayTitle?: string; title?: string }): string {
+export function productSearchQuery(result: { itemName?: string; displayTitle?: string; title?: string; coupang_keyword?: string }): string {
+  const named = result.coupang_keyword?.replace(/\s+/g, " ").trim();
+  if (named) return named;
   const titleSource = result.displayTitle || result.title || "";
   const titleLine = titleSource.split("\n")[0]?.replace(/\s+/g, " ").trim() ?? "";
   const productQuery = (result.itemName || titleSource).replace(/\s+/g, " ").trim();

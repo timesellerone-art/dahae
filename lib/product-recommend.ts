@@ -1,0 +1,81 @@
+import { cleanProductName, productScore } from "@/lib/coupang";
+
+export const ACTION_TYPES = ["shopping", "place", "none"] as const;
+export type ActionType = (typeof ACTION_TYPES)[number];
+
+export const PRODUCT_RECOMMEND_RULE = `추천 규칙:
+시험 문제 풀이, 반려동물·사람·풍경·영수증 설명, 날씨·버스·영업 중인 약국 찾기, 개념·번역·문서 요약에는 이 규칙을 적용하지 마라. action_type은 "none", action_keyword는 빈 문자열이다.
+카페·식당·병원·장소 추천과 상품 추천은 도구를 호출하지 마라. 유료 지도 검색도 하지 마라. 알고 있는 실제 이름만 적어라.
+쇼핑/물건 질문·사물 촬영:
+- "이런 성분이 좋습니다", "가성비를 비교해 보세요"처럼 제품명이 없는 말로 끝내지 마라.
+- 한국에서 널리 팔리는 실제 브랜드와 제품명을 2~3개 번호로 적어라. 모델명이나 용량을 포함한다.
+- 각 제품은 핵심 스펙(함량, 주요 기능, 용량)과 추천 이유를 한 줄로 비교해라.
+- 마지막 줄은 "1순위: 제품명"이다.
+- action_type은 "shopping"이다. action_keyword와 coupang_keyword는 그 1순위 제품명과 글자 그대로 같다. 영양제, 화장품, 책처럼 범주만 넣지 마라.
+- lane은 product다. actionCard는 {"category":"coupang","query":"1순위 제품명"}만 넣는다.
+장소/카페/식당/병원 추천:
+- "근처 카페가 좋아요"처럼 매장명 없는 말로 끝내지 마라.
+- 질문 목적(카공, 대화, 디저트, 가성비 등)에 맞는 실제 브랜드·매장명 또는 지역 대표 장소 2~3곳을 번호로 적어라. 각 곳은 분위기, 좌석, 대표 메뉴 같은 특징을 한 줄로 적어라.
+- 사용자가 지역명을 말했으면 그 지역 기준으로 적고, action_keyword에 지역명을 포함한다. 예: "아산 배방역 투썸플레이스".
+- 지역명을 말하지 않았으면 기기 위치나 시·도를 붙이지 말고, 전국에서 찾기 쉬운 대표 브랜드를 추천한다. action_keyword는 "스타벅스"나 "투썸플레이스"처럼 브랜드명만 둔다.
+- 마지막 줄은 "1순위: 장소명"이다.
+- action_type은 "place"다. action_keyword는 1순위를 네이버 지도에서 찾을 검색어와 글자 그대로 같다. coupang_keyword는 빈 문자열, actionCard는 null이다.
+본문에 링크, 버튼, 제휴, 지도 안내는 쓰지 마라.`;
+
+const RANK_LINE = /1\s*순위\s*[:：]\s*([^\n]+)/;
+const FIRST_ITEM = /(?:^|\n)\s*1[.)]\s*([^\n]+)/;
+const PLACE_ASK = /카페|커피숍|커피\s*숍|식당|맛집|병원|의원|한의원|디저트|카공|브런치|공간|데이트/;
+const NOT_PLACE = /강아지|고양이|반려|풍경|노을|영수증/;
+const PLACE_GENERIC = /^(카페|커피|식당|맛집|병원|의원|장소|공간|근처|추천|가게|음식점)$/;
+
+export function cleanActionKeyword(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const head = value.replace(/\s*[(\[].*$/, "").split(/[:：—–]| - /)[0] ?? "";
+  return cleanProductName(head);
+}
+
+function namedProduct(value: string): string {
+  const name = cleanActionKeyword(value);
+  return productScore(name) >= 4 ? name : "";
+}
+
+export function pickCoupangKeyword(explicit: unknown, reply: string): string {
+  const direct = namedProduct(typeof explicit === "string" ? explicit : "");
+  if (direct) return direct;
+  const rank = reply.match(RANK_LINE);
+  if (rank) {
+    const fromRank = namedProduct(rank[1]);
+    if (fromRank) return fromRank;
+  }
+  const first = reply.match(FIRST_ITEM);
+  if (first) {
+    const fromList = namedProduct(first[1]);
+    if (fromList) return fromList;
+  }
+  return "";
+}
+
+export function resolveAction(input: {
+  type: unknown;
+  keyword: unknown;
+  reply: string;
+  lane: string;
+  userText: string;
+}): { type: ActionType; keyword: string } {
+  if (input.lane === "study") return { type: "none", keyword: "" };
+  const rawType = ACTION_TYPES.find((item) => item === input.type) ?? "";
+  const explicit = cleanActionKeyword(input.keyword);
+  if (rawType === "none") return { type: "none", keyword: "" };
+  const placeAsk = PLACE_ASK.test(input.userText) && /추천|어디|갈\s*만|맛집|카공|디저트|가성비/.test(input.userText);
+  if (rawType === "place" || (!rawType && placeAsk)) {
+    if (NOT_PLACE.test(input.userText) && !PLACE_ASK.test(input.userText)) return { type: "none", keyword: "" };
+    const ranked = cleanActionKeyword(input.reply.match(RANK_LINE)?.[1] ?? "");
+    const keyword = explicit || ranked;
+    if (!keyword || PLACE_GENERIC.test(keyword)) return { type: "none", keyword: "" };
+    return { type: "place", keyword };
+  }
+  const product = pickCoupangKeyword(explicit, input.reply);
+  if ((rawType === "shopping" || input.lane === "product") && product) return { type: "shopping", keyword: product };
+  if (!rawType && product) return { type: "shopping", keyword: product };
+  return { type: "none", keyword: "" };
+}

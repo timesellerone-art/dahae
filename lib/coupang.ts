@@ -72,7 +72,13 @@ export function applyExactProductKeyword(result: SolveResult, hasImage: boolean)
     result.intent === "PRICE_CHECK" ||
     result.intent === "SOCIAL_REQUEST" ||
     result.actions.some((action) => action.type === "COUPANG_SEARCH" || action.type === "ITEM_BEG_SHARE");
-  const keyword = specificProductName(current, result.displayTitle, ...result.displayBody.split("\n"));
+  const explicit = cleanProductName(result.coupang_keyword ?? "");
+  const rank = result.displayBody.match(/1\s*순위\s*[:：]\s*([^\n]+)/);
+  const ranked = cleanProductName((rank?.[1] ?? "").split(/[:：]/)[0] ?? "");
+  const keyword =
+    (productScore(explicit) >= 4 ? explicit : "") ||
+    (productScore(ranked) >= 4 ? ranked : "") ||
+    specificProductName(current, result.displayTitle, ...result.displayBody.split("\n"));
   const packaged = /\d+\s?(g|mg|kg|ml|l|팩|개입|개|포|입)\b/i.test(keyword) || keyword.split(" ").filter(Boolean).length >= 3;
   if (!keyword || (!asked && !packaged)) return result;
   const title = cleanProductName(result.displayTitle);

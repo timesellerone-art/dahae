@@ -101,6 +101,9 @@ export interface SolveResult {
   studyCredits?: number;
   examOffer?: boolean;
   preciseSolve?: boolean;
+  coupang_keyword?: string;
+  action_type?: "shopping" | "place" | "none";
+  action_keyword?: string;
 }
 
 export interface ChatTurn {
