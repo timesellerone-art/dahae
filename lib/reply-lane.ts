@@ -1,5 +1,3 @@
-import { hasStudySections } from "@/lib/study-answer";
-import { isStudyQuestion } from "@/lib/study-question";
 import { REPLY_LANES, type ReplyLane } from "@/lib/types";
 
 const BUY = /구매|최저가|사\s*줘|쇼핑|장바구니|쿠팡/;
@@ -22,12 +20,10 @@ export function classifyReplyLane(input: {
   const asked = text.replace(/상품이면\s*최저가와\s*구매\s*정보를\s*알려줘/g, "");
   const buy = BUY.test(asked);
   const model = REPLY_LANES.find((lane) => lane === input.modelLane);
-  const solution = hasStudySections(reply) || /\\frac|\\sqrt|\\sin|\\cos|\\lim|\[Step\s*\d|풀이\s*요점/.test(reply) || (/정답/.test(reply) && /선지|풀이|방정식|근호|지문|어휘|문법|사료/.test(reply));
-  if (solution || (!buy && (isStudyQuestion(text) || isStudyQuestion(itemName) || model === "study"))) return "study";
   if (LIVING.test(blob) && !buy) return "living";
   if (buy || GOODS.test(itemName) || (GOODS.test(blob) && (buy || input.hasImage))) return "product";
   if (model === "product" && !LIVING.test(blob)) return "product";
-  if (model === "study") return "study";
+  if (model === "study") return "general";
   if (model === "living") return "living";
   if (model === "general") return "general";
   return input.hasImage ? "living" : "general";

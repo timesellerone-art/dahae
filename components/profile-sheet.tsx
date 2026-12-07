@@ -6,13 +6,11 @@ import { AGE_GROUPS, GENDERS, type UserProfile } from "@/lib/user-profile";
 export function ProfileSheet({
   initial,
   required,
-  credits = null,
   onSave,
   onClose,
 }: {
   initial: UserProfile | null;
   required: boolean;
-  credits?: number | null;
   onSave: (profile: UserProfile) => void;
   onClose?: () => void;
 }) {
@@ -38,7 +36,6 @@ export function ProfileSheet({
           {required ? "맞춤 답변을 위해 한 번만 알려 주세요" : "내 정보(연령·성별)"}
         </h2>
         <p className="mt-1 text-[13px] leading-snug text-[#9CA3AF]">이 기기에 저장되고, 저장한 뒤에는 다시 묻지 않아요.</p>
-        <p className="mt-3 text-[14px] font-medium text-[#E5E7EB]">잔여 문제 풀이권: {credits ?? 0}회</p>
         <p className="mt-4 text-[13px] text-[#D1D5DB]">연령대</p>
         <div className="mt-2 grid grid-cols-3 gap-2">
           {AGE_GROUPS.map((item) => (

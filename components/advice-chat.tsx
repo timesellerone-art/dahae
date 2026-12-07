@@ -8,7 +8,6 @@ import { readPendingShare, sharedText } from "@/lib/share-client";
 import { getDeviceId } from "@/lib/device";
 import { FREE_DAILY_LIMIT, type PaidPlan } from "@/lib/constants";
 import { PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
-import { STUDY_PACKS, studyPackById } from "@/lib/study-packs";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
@@ -23,15 +22,9 @@ import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 import { ENABLE_INTERSTITIAL_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
-import { STUDY_RETRY } from "@/lib/study-answer";
-import { isStudyQuestion, readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
-import { ProblemPhoto } from "@/components/problem-photo";
-import { StudyBody } from "@/components/study-body";
-import { WrongNotesSheet } from "@/components/wrong-notes-sheet";
-import { studyShareBlurb } from "@/lib/study-share-text";
-import { buildWrongNote, pushWrongNote, rememberWrongNote, shrinkNotePhoto, subscribeWrongNotes, syncWrongNotes, wrongNoteCount } from "@/lib/wrong-notes";
+import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { InAppCameraModal } from "@/components/InAppCameraModal";
-import { presentStudy, speakMath } from "@/lib/math-text";
+import { speakMath } from "@/lib/math-text";
 
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
 const COUPANG_DISCLOSURE = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
@@ -110,9 +103,9 @@ function adviceReply(result: {
   secondary_action_type?: "shopping" | "place" | "none" | null;
   secondary_action_query?: string | null;
 }): Bubble {
-  const lane = result.lane ?? "general";
-  const text = lane === "study" ? presentStudy(result.displayBody || result.summarySpeech) : plainAnswer(result.displayBody || result.summarySpeech);
-  const quickReplies = lane === "study" ? [] : (result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
+  const lane = result.lane === "study" ? "general" : result.lane ?? "general";
+  const text = plainAnswer(result.displayBody || result.summarySpeech);
+  const quickReplies = (result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
   const card =
     lane === "product" && result.actionCard?.category === "coupang" && /^https:\/\//i.test(result.actionCard.url)
       ? result.actionCard
@@ -130,7 +123,7 @@ function adviceReply(result: {
     actionQuery: (result.action_type === "place" ? result.action_query : result.action_query || result.action_keyword)?.trim() || undefined,
     secondaryType: result.secondary_action_type === "shopping" || result.secondary_action_type === "place" ? result.secondary_action_type : undefined,
     secondaryQuery: result.secondary_action_query?.trim() || undefined,
-    speech: lane === "study" ? spoken : undefined,
+    speech: spoken,
   };
 }
 
@@ -160,8 +153,6 @@ export function AdviceChat() {
   const [planOpen, setPlanOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(PLAN_CARDS[1]);
   const [begNote, setBegNote] = useState("");
-  const [shareNote, setShareNote] = useState("");
-  const [shareBusy, setShareBusy] = useState(false);
   const [lockNote, setLockNote] = useState("");
   const [adOpen, setAdOpen] = useState(false);
   const [adultOk, setAdultOk] = useState(false);
@@ -170,30 +161,16 @@ export function AdviceChat() {
   const pendingReply = useRef<Bubble | null>(null);
   const planAfterAd = useRef(false);
   const { account, requestAccount } = useAccount();
-  const [notesOpen, setNotesOpen] = useState(false);
-  const [noteCount, setNoteCount] = useState(0);
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const resumePay = useCallback((pending: AuthPending) => {
     if (pending.kind !== "pay" || pending.returnTo !== "/") return;
     const monthly = PLAN_CARDS.find((item) => item.id === pending.planId);
-    const pack = studyPackById(pending.planId);
     const plan = monthly
       ? { id: monthly.id, amount: monthly.amount, orderName: monthly.orderName, label: monthly.label }
-      : pack
-        ? { id: pack.id, amount: pack.amount, orderName: pack.orderName, label: pack.label }
-        : null;
+      : null;
     if (plan) void payRef.current(plan);
   }, []);
   useAuthResume(resumePay);
-  useEffect(() => {
-    const read = () => setNoteCount(wrongNoteCount());
-    read();
-    return subscribeWrongNotes(read);
-  }, []);
-  useEffect(() => {
-    if (!account?.userId) return;
-    void syncWrongNotes();
-  }, [account?.userId]);
   function payPlan(plan: CheckoutPlan) {
     if (!adultOk) {
       setPayNote("미성년자 결제 안내에 동의해 주세요.");
@@ -204,10 +181,6 @@ export function AdviceChat() {
     void payRef.current(plan);
   }
   function queueAssistant(bubble: Bubble) {
-    if (bubble.lane === "study") {
-      window.speechSynthesis?.cancel();
-      setIsSpeaking(false);
-    }
     if (adBlocking.current) {
       pendingReply.current = bubble;
       return;
@@ -240,21 +213,7 @@ export function AdviceChat() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [savedProfile, setSavedProfile] = useState<UserProfile | null>(null);
-  const pendingProfileSend = useRef<{ raw: string; image?: Shot | null; forceExam?: boolean } | null>(null);
-  const [creditOpen, setCreditOpen] = useState(false);
-  const [studyCredits, setStudyCredits] = useState<number | null>(null);
-  useEffect(() => {
-    let active = true;
-    void fetch(`/api/study-credits?deviceId=${encodeURIComponent(getDeviceId())}`)
-      .then((response) => response.json())
-      .then((data: { credits?: number }) => {
-        if (active && typeof data.credits === "number") setStudyCredits(data.credits);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [profileOpen, creditOpen]);
+  const pendingProfileSend = useRef<{ raw: string; image?: Shot | null } | null>(null);
   const orbPress = useRef({ timer: 0, start: 0, long: false, handled: false });
   const recRef = useRef<SpeechRec | null>(null);
   const silenceTimer = useRef(0);
@@ -388,42 +347,13 @@ export function AdviceChat() {
     }
   }
 
-  async function begStudy() {
-    setBegNote("");
-    const response = await fetch("/api/gift-request", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deviceId: getDeviceId(), plan: "study_1" }),
-    });
-    const data = (await response.json().catch(() => null)) as { id?: string; error?: string } | null;
-    if (!response.ok || !data?.id) {
-      setBegNote(data?.error || "링크를 만들지 못했어요.");
-      return;
-    }
-    const url = `${window.location.origin}/gift/${data.id}`;
-    const text = "OBRA 문제 풀이권을 부탁해요.";
-    try {
-      await navigator.clipboard.writeText(url);
-      setBegNote("링크를 복사했어요.");
-    } catch {
-      setBegNote(url);
-    }
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: "OBRA 문제 풀이권", text, url });
-      } catch {
-        // 공유 시트를 닫아도 복사된 링크는 남긴다.
-      }
-    }
-  }
-
   function commitProfile(next: UserProfile) {
     setSavedProfile(next);
     setProfileOpen(false);
     void syncUserProfile(next);
     const pending = pendingProfileSend.current;
     pendingProfileSend.current = null;
-    if (pending) void send(pending.raw, pending.image, { forceExam: pending.forceExam });
+    if (pending) void send(pending.raw, pending.image);
   }
 
   function paidPlan() {
@@ -633,18 +563,16 @@ export function AdviceChat() {
     openCamera();
   }
 
-  async function send(raw: string, imageOverride?: Shot | null, options?: { forceExam?: boolean }) {
+  async function send(raw: string, imageOverride?: Shot | null) {
     const spoken = raw.trim();
     const image = imageOverride === undefined ? shot : imageOverride;
-    const forceExam = options?.forceExam === true;
     if ((!spoken && !image) || busy) return;
     if (!readUserProfile()) {
-      pendingProfileSend.current = { raw: spoken, image, forceExam };
+      pendingProfileSend.current = { raw: spoken, image };
       setProfileOpen(true);
       return;
     }
-    const studyIntent = forceExam || isStudyQuestion(spoken);
-    if (!image && !studyIntent && !UNLIMITED_TEST_MODE && !paidPlan() && adFreeLeft() <= 0) {
+    if (!image && !UNLIMITED_TEST_MODE && !paidPlan() && adFreeLeft() <= 0) {
       if (spoken) setDraft(spoken);
       setPlanOpen(true);
       return;
@@ -673,66 +601,27 @@ export function AdviceChat() {
         imageBase64: image?.base64,
         imageMimeType: image?.mimeType,
         history,
-        timeoutMs: forceExam || isStudyQuestion(spoken) || image ? 150000 : 45000,
+        timeoutMs: image ? 90000 : 45000,
         advice: true,
         lat: gps?.lat ?? null,
         lng: gps?.lng ?? null,
         location: gps ? { lat: gps.lat, lng: gps.lng } : undefined,
         userProfile: readUserProfile() ?? undefined,
-        forceExam,
       });
-      if (typeof result.studyCredits === "number") setStudyCredits(result.studyCredits);
-      if (result.requires_study_credit) {
-        setStudyCredits(0);
-        setCreditOpen(true);
-        return;
-      }
       if (!result.preciseSolve && !UNLIMITED_TEST_MODE && !paidPlan()) {
         const next = Math.max(0, adFreeLeft() - 1);
         applyFreeRemaining(next);
         setDots(next);
       }
       const reply = adviceReply(result);
-      const studyTurn = forceExam || isStudyQuestion(spoken);
-      if (studyTurn && /지역이나 찾고 싶은 이름/.test(reply.text)) {
-        reply.text = STUDY_RETRY;
-        reply.lane = "study";
-        reply.quickReplies = [];
-        reply.actionCard = undefined;
-        reply.shop = undefined;
-      }
-      if (image && (reply.lane === "study" || result.examOffer)) reply.photo = image;
-      if (result.examOffer) reply.examOffer = true;
-      if (reply.lane === "study" || /정답 및 출제 의도|전 선지 정밀|풀이 요점/.test(reply.text)) {
-        reply.actionType = "none";
-        reply.actionKeyword = "";
-        reply.actionQuery = "";
-        reply.secondaryType = undefined;
-        reply.secondaryQuery = undefined;
-        reply.shop = undefined;
-      } else {
-        reply.shop = shopFor(image, reply);
-      }
+      reply.lane = "general";
+      reply.shop = shopFor(image, reply);
       if (!reply.shop && !reply.actionCard) {
         reply.text = dropFalseLink(reply.text) || "이번 질문만 기준으로 답했어요.";
-      }
-      if (reply.lane === "study" && !reply.onetaLock && reply.text.trim() !== STUDY_RETRY && reply.text.trim().length >= 8) {
-        let photo: Shot | null = null;
-        if (reply.photo) {
-          try {
-            photo = await shrinkNotePhoto(reply.photo);
-          } catch {
-            photo = null;
-          }
-        }
-        const note = buildWrongNote({ question: shown, answer: reply.text, photo });
-        reply.noteSaved = rememberWrongNote(note);
-        if (reply.noteSaved) void pushWrongNote(note);
       }
       queueAssistant(reply);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
-      const studyTurn = forceExam || isStudyQuestion(spoken);
       console.error("solve failed", error);
       if (!UNLIMITED_TEST_MODE && quota) {
         if (adBlocking.current) planAfterAd.current = true;
@@ -740,9 +629,8 @@ export function AdviceChat() {
       }
       queueAssistant({
         role: "assistant",
-        text: quota || (studyTurn ? STUDY_RETRY : "말씀을 잠깐 놓쳤어요. 지역이나 찾고 싶은 이름을 한 번만 더 적어 주실래요?"),
-        lane: studyTurn ? "study" : "general",
-        photo: studyTurn && image ? image : undefined,
+        text: quota || "말씀을 잠깐 놓쳤어요. 한 번만 더 말씀해 주실래요?",
+        lane: "general",
       });
     } finally {
       setBusy(false);
@@ -753,58 +641,6 @@ export function AdviceChat() {
 
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
 
-  async function shareStudy() {
-    if (!latest || latest.lane !== "study" || latest.onetaLock || shareBusy) return;
-    const index = messages.lastIndexOf(latest);
-    let question = "";
-    for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-      const message = messages[cursor];
-      if (message?.role === "user") {
-        question = message.text;
-        break;
-      }
-    }
-    const id = crypto.randomUUID();
-    const url = `${window.location.origin}/share/${id}`;
-    const preview = studyShareBlurb(question, latest.text);
-    setShareNote("");
-    setShareBusy(true);
-    const photoPromise = latest.photo ? shrinkNotePhoto(latest.photo).catch(() => null) : Promise.resolve(null);
-    const pending = photoPromise.then((photo) =>
-      fetch("/api/study-share", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, question, answer: latest.text, photo }),
-      }),
-    );
-    let opened = false;
-    if (typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: "OBRA 정밀 풀이", text: preview || "정밀 풀이", url });
-        opened = true;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          setShareBusy(false);
-          void pending.catch(() => undefined);
-          return;
-        }
-      }
-    }
-    const response = await pending.catch(() => null);
-    const data = (await response?.json().catch(() => null)) as { id?: string; error?: string } | null;
-    setShareBusy(false);
-    if (!response?.ok || !data?.id) {
-      setShareNote(data?.error || "공유 링크를 만들지 못했어요.");
-      return;
-    }
-    if (opened) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      setShareNote("공유 링크가 복사되었습니다");
-    } catch {
-      setShareNote(url);
-    }
-  }
   const chips = latest && !busy ? (latest.quickReplies ?? []).slice(0, 3) : [];
   const statusText = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : busy ? "답변을 준비하고 있어요..." : "");
   const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
@@ -813,7 +649,7 @@ export function AdviceChat() {
   const flat = "border-none bg-transparent shadow-none ring-0 outline-none focus:border-none focus:bg-transparent focus:shadow-none focus:ring-0 focus:outline-none focus-visible:outline-none";
 
   function handleToggleSpeak() {
-    const spoken = latest?.lane === "study" ? speakMath(latest.speech || "") : latest?.text;
+    const spoken = latest?.speech || latest?.text;
     if (typeof window === "undefined" || !window.speechSynthesis || !spoken) return;
     if (isSpeaking) {
       window.speechSynthesis.cancel();
@@ -884,16 +720,6 @@ export function AdviceChat() {
                   >
                     내 정보
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setNotesOpen(true);
-                    }}
-                    className="w-fit rounded-xl px-3.5 py-2 text-left text-[13px] font-medium whitespace-nowrap text-[#E5E7EB]"
-                  >
-                    📚 내 오답노트
-                  </button>
                   <a
                     href="/subscription"
                     className="block w-fit rounded-xl px-3.5 py-2 text-left text-[13px] font-medium whitespace-nowrap text-[#E5E7EB]"
@@ -938,15 +764,7 @@ export function AdviceChat() {
               {latest ? (
                 <div className="mt-10 w-full max-w-[420px]">
                   <div className="flex items-start gap-3">
-                    {latest.lane === "study" ? (
-                      <div className="min-w-0 flex-1">
-                        {latest.noteSaved ? <p className="mb-3 inline-flex rounded-full bg-[#10211C] px-2.5 py-1 text-[12px] font-medium text-[#7CE0C3]">✓ 오답노트에 자동 저장됨</p> : null}
-                        {latest.photo ? <ProblemPhoto photo={latest.photo} /> : null}
-                        <StudyBody text={latest.text} />
-                      </div>
-                    ) : (
-                      <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>
-                    )}
+                    <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>
                     <button
                       type="button"
                       onClick={handleToggleSpeak}
@@ -959,15 +777,6 @@ export function AdviceChat() {
                       />
                     </button>
                   </div>
-                  {latest.examOffer && latest.photo ? (
-                    <button
-                      type="button"
-                      onClick={() => void send(PHOTO_PROMPT, latest.photo, { forceExam: true })}
-                      className="mt-3 block text-left text-[11px] font-medium text-white/35"
-                    >
-                      혹시 시험 문제인가요? 정밀 풀이로 보기
-                    </button>
-                  ) : null}
                   {chips.length ? (
                     <div className="mt-5 flex flex-wrap gap-2">
                       {chips.map((chip) => (
@@ -980,31 +789,6 @@ export function AdviceChat() {
                           {chip}
                         </button>
                       ))}
-                    </div>
-                  ) : null}
-                  {latest.lane === "study" ? (
-                    <div className="mt-5">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void shareStudy()}
-                          disabled={shareBusy}
-                          className="rounded-full bg-[rgba(226,232,240,0.08)] px-2 py-3 text-[13px] font-medium text-[#E2E8F0] disabled:opacity-60"
-                        >
-                          풀이 공유하기
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setNotesOpen(true)}
-                          className="rounded-full bg-[rgba(226,232,240,0.08)] px-2 py-3 text-[13px] font-medium text-[#E2E8F0]"
-                        >
-                          📚 내 오답노트 ({noteCount})
-                        </button>
-                      </div>
-                      {shareNote ? <p className="mt-2 text-center text-[13px] break-all text-[#7CE0C3]">{shareNote}</p> : null}
-                      <button type="button" onClick={() => void begStudy()} className="mt-4 text-[13px] font-medium text-white/45">
-                        친구·부모님께 풀이권 조르기
-                      </button>
                     </div>
                   ) : null}
                   {latest.actionType === "shopping" && latest.shop ? (
@@ -1069,12 +853,10 @@ export function AdviceChat() {
             <ProfileSheet
               initial={readUserProfile()}
               required={!readUserProfile()}
-              credits={studyCredits}
               onSave={commitProfile}
               onClose={() => setProfileOpen(false)}
             />
           ) : null}
-          <WrongNotesSheet open={notesOpen} onClose={() => setNotesOpen(false)} />
           {cameraOpen ? (
             <InAppCameraModal
               onClose={() => setCameraOpen(false)}
@@ -1084,50 +866,6 @@ export function AdviceChat() {
               }}
             />
           ) : null}
-      {creditOpen ? (
-        <div className="fixed inset-0 z-[95] flex items-end bg-black/50" onClick={() => setCreditOpen(false)}>
-          <div
-            className="flex max-h-[88%] w-full flex-col overflow-y-auto rounded-t-3xl bg-[rgba(7,9,14,0.94)] px-5 pt-4 pb-[max(20px,env(safe-area-inset-bottom))]"
-            onClick={(event) => event.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="credit-sheet-title"
-          >
-            <div className="flex items-center justify-between">
-              <h3 id="credit-sheet-title" className="text-[16px] font-semibold text-[#F3F4F6]">
-                문제 풀이권
-              </h3>
-              <button type="button" aria-label="닫기" onClick={() => setCreditOpen(false)} className="text-[#9CA3AF]">
-                <X aria-hidden size={18} strokeWidth={1.5} />
-              </button>
-            </div>
-            <div className="mt-4 flex flex-col gap-2">
-              {STUDY_PACKS.map((pack) => (
-                <button
-                  key={pack.id}
-                  type="button"
-                  onClick={() => {
-                    setCreditOpen(false);
-                    payPlan({ id: pack.id, amount: pack.amount, orderName: pack.orderName, label: pack.label });
-                  }}
-                  className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-left"
-                >
-                  <p className="text-[15px] font-semibold text-[#F3F4F6]">
-                    {pack.label}
-                    {pack.badge ? <span className="ml-2 text-[11px] font-medium text-[#F5D061]">{pack.badge}</span> : null}
-                  </p>
-                  <p className="mt-1 text-[18px] font-semibold text-[#7CE0C3]">{pack.amount.toLocaleString("ko-KR")}원</p>
-                  <p className="mt-1 text-[12px] text-[#9CA3AF]">+{pack.credits}회 · 구매일로부터 180일</p>
-                </button>
-              ))}
-            </div>
-            <button type="button" onClick={() => void begStudy()} className="mt-4 text-[14px] font-medium text-[#2DD4BF]">
-              친구·부모님께 풀이권 조르기
-            </button>
-            {begNote ? <p className="mt-2 text-[12px] break-all text-[#9CA3AF]">{begNote}</p> : null}
-          </div>
-        </div>
-      ) : null}
       {planOpen ? (
             <div className="fixed inset-0 z-[90] flex items-end bg-black/50" onClick={() => setPlanOpen(false)}>
               <div

@@ -14,17 +14,10 @@ import {
 } from "@/lib/pharmacy";
 import { lookupPublicData } from "@/lib/public-data";
 import { questionNeedsPlace, runAdviceAgent } from "@/lib/advice-agent";
-import { enforceOfficialExam, matchVerifiedExam } from "@/lib/past-exam";
 import { resolveAdviceArea } from "@/lib/geo";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
-import { isStudyQuestion } from "@/lib/study-question";
-import { classifyExamImage } from "@/lib/exam-gate";
-import { consumeStudyCredit, studyBalance } from "@/lib/study-credits";
-import { hasActiveOnetaPass } from "@/lib/oneta-access";
 import { classifyReplyLane } from "@/lib/reply-lane";
-import { presentStudy, speakMath } from "@/lib/math-text";
-import { STUDY_RETRY, studySpeech } from "@/lib/study-answer";
 import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { PRECISE_FALLBACK_NOTICE, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
@@ -39,7 +32,6 @@ import { parseSolveResult, SOLVE_RESPONSE_SCHEMA, stripDangerousCalls } from "@/
 import { cleanDeviceId } from "@/lib/device";
 import type { ActionMode, SolveCategory, SolveRequestBody, SolveResult } from "@/lib/types";
 
-const PRECISE_MODELS = ["gemini-3.1-pro-preview", "gemini-pro-latest"];
 const MODEL_LIST = "https://generativelanguage.googleapis.com/v1beta/models";
 const LIST_CACHE_MS = 60 * 60 * 1000;
 const GEMINI_TIMEOUT_MS = 3500;
@@ -309,34 +301,7 @@ export async function POST(request: Request) {
 
   const deviceId = cleanDeviceId(body.deviceId || request.headers.get("x-device-id"));
   const claimedPlan = request.headers.get("x-dahae-plan");
-  const onetaActive = await hasActiveOnetaPass(deviceId);
-  const forceExam = body.forceExam === true;
-  const textStudy = !imageBase64 && isStudyQuestion(text);
-  let imageExam = false;
-  if (imageBase64 && !forceExam && process.env.GEMINI_API_KEY) {
-    imageExam = await classifyExamImage(process.env.GEMINI_API_KEY, imageBase64, mimeType || "image/jpeg");
-  }
-  const precise = Boolean(forceExam || imageExam || textStudy);
-  const offerExam = Boolean(imageBase64) && !precise;
-  if (precise && !UNLIMITED_TEST_MODE) {
-    const left = deviceId ? await studyBalance(deviceId) : 0;
-    if (left < 1) {
-      return NextResponse.json({
-        requires_study_credit: true,
-        studyCredits: 0,
-        intent: "GENERAL_HELP",
-        summarySpeech: "",
-        displayTitle: "문제 풀이권",
-        displayBody: "",
-        riskLevel: "SAFE",
-        actions: [],
-        source: "guide",
-        category: "general",
-        lane: "study",
-        actionMode: "simple_qa",
-      });
-    }
-  }
+  const precise = false;
   if (!precise) {
     const quota = await assertQuota(deviceId, claimedPlan);
     if (!quota.ok) {
@@ -388,12 +353,12 @@ export async function POST(request: Request) {
         itemName: locked.itemName,
         hasImage: usedImage,
       });
-    const lane = offerExam && classified === "study" ? "general" : classified;
+    const lane = classified === "study" ? "general" : classified;
     if (preciseFast) {
       if (!locked.displayBody.startsWith(PRECISE_FALLBACK_NOTICE)) {
         locked.displayBody = `${PRECISE_FALLBACK_NOTICE}\n\n${locked.displayBody}`;
       }
-      if (lane !== "study" && !locked.summarySpeech.startsWith(PRECISE_FALLBACK_NOTICE)) {
+      if (!locked.summarySpeech.startsWith(PRECISE_FALLBACK_NOTICE)) {
         locked.summarySpeech = `${PRECISE_FALLBACK_NOTICE} ${locked.summarySpeech}`;
       }
     }
@@ -402,18 +367,15 @@ export async function POST(request: Request) {
     const markedModel = preciseKind && !UNLIMITED_TEST_MODE ? `${model}|oneta-precise` : model;
     if (!precise) await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
     if (preciseKind && !UNLIMITED_TEST_MODE) rememberPrecise(deviceId);
-    const action =
-      lane === "study"
-        ? { type: "none" as const, keyword: "", secondaryType: "none" as const, secondaryQuery: "" }
-        : resolveButtons({
-            type: locked.action_type,
-            keyword: locked.action_type === "place" ? locked.action_keyword || locked.action_query : locked.action_keyword || locked.action_query || locked.coupang_keyword,
-            secondaryType: locked.secondary_action_type,
-            secondaryQuery: locked.secondary_action_query,
-            reply: locked.displayBody,
-            lane,
-            userText: text,
-          });
+    const action = resolveButtons({
+      type: locked.action_type,
+      keyword: locked.action_type === "place" ? locked.action_keyword || locked.action_query : locked.action_keyword || locked.action_query || locked.coupang_keyword,
+      secondaryType: locked.secondary_action_type,
+      secondaryQuery: locked.secondary_action_query,
+      reply: locked.displayBody,
+      lane,
+      userText: text,
+    });
     const shoppingKeyword = action.type === "shopping" ? action.keyword || pickCoupangKeyword(locked.coupang_keyword, locked.displayBody) : "";
     const incomingQuery = locked.action_query?.trim() || "";
     const incomingName = locked.action_keyword?.trim() || action.keyword;
@@ -444,28 +406,11 @@ export async function POST(request: Request) {
       if (locked.actionCard?.category === "coupang") locked.actionCard = undefined;
       locked.actions = locked.actions.filter((actionItem) => actionItem.type !== "COUPANG_SEARCH" && actionItem.type !== "ITEM_BEG_SHARE");
     }
-    if (lane === "study") {
-      locked.action_type = "none";
-      locked.action_keyword = "";
-      locked.action_query = "";
-      locked.secondary_action_type = "none";
-      locked.secondary_action_query = "";
-      locked.coupang_keyword = undefined;
-      locked.actionCard = undefined;
-      locked.actions = [];
-      locked.displayBody = presentStudy(locked.displayBody);
-      locked.summarySpeech = speakMath(locked.summarySpeech);
-      locked.ttsSummary = locked.summarySpeech;
-    }
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
-    const creditsLeft = precise && deviceId ? await studyBalance(deviceId) : undefined;
     return NextResponse.json({
       ...locked,
       lane,
       remaining: quotaAfter.remaining,
-      examOffer: offerExam || undefined,
-      preciseSolve: precise || undefined,
-      studyCredits: creditsLeft,
     });
   };
 
@@ -503,13 +448,7 @@ export async function POST(request: Request) {
     : [];
   const advice = body.advice === true;
   const userProfile = parseUserProfile(body.userProfile);
-  const study = isStudyQuestion(text) || precise;
-  let solveMode: "precise" | "fast" | "normal" = precise ? "precise" : "normal";
-  const profileNote = userProfile
-    ? profileInstruction(userProfile, text, solveMode === "normal" ? "normal" : solveMode)
-    : study
-      ? "이번은 학습 문제다. 기출 DB에 없어도 5단 심층 해설로 풀고, 3~4줄 요약으로 줄이지 마라."
-      : "";
+  const profileNote = userProfile ? profileInstruction(userProfile, text, "normal") : "";
   const places = !advice && placeKind && placeKinds.length === 1 && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
 
   if (advice) {
@@ -533,15 +472,6 @@ export async function POST(request: Request) {
       if (!model) {
         return NextResponse.json({ error: "잠시 후 다시 말씀해 주세요." }, { status: 503 });
       }
-      const examHit =
-        solveMode === "precise"
-          ? await matchVerifiedExam({
-              apiKey,
-              text,
-              imageBase64: hasImage ? imageBase64 : undefined,
-              mimeType: hasImage ? mimeType : undefined,
-            })
-          : null;
       const ask = (chosen: string) =>
         runAdviceAgent({
           apiKey,
@@ -549,50 +479,18 @@ export async function POST(request: Request) {
           text,
           history,
           profile: userProfile ? { ageGroup: userProfile.ageGroup, gender: userProfile.gender } : {},
-          profileNote: offerExam
-            ? "이 사진은 시험 문제가 아니다. 요약, 번역, 설명만 하고 5단 풀이는 하지 마라."
-            : profileNote,
-          deepStudy: precise,
-          plainPhoto: offerExam,
+          profileNote,
+          deepStudy: false,
+          plainPhoto: hasImage,
           context: here,
           imageBase64: hasImage ? imageBase64 : undefined,
           mimeType: hasImage ? mimeType : undefined,
-          examHit,
         });
-      let answered = precise ? null : await ask(model);
-      if (!answered) {
-        for (const chosen of PRECISE_MODELS) {
-          answered = await ask(chosen);
-          if (answered.reply !== STUDY_RETRY) break;
-        }
-      }
-      if (!answered || (precise && answered.reply === STUDY_RETRY)) answered = await ask(model);
-      if (precise && !UNLIMITED_TEST_MODE && answered.reply !== STUDY_RETRY) {
-        const spent = deviceId ? await consumeStudyCredit(deviceId) : false;
-        if (!spent) {
-          return NextResponse.json({
-            requires_study_credit: true,
-            studyCredits: 0,
-            intent: "GENERAL_HELP",
-            summarySpeech: "",
-            displayTitle: "문제 풀이권",
-            displayBody: "",
-            riskLevel: "SAFE",
-            actions: [],
-            source: "guide",
-            category: "general",
-            lane: "study",
-            actionMode: "simple_qa",
-          });
-        }
-      }
+      const answered = await ask(model);
       preferModel(apiKey, answered.model);
-      if ((hasImage || study) && answered.reply === STUDY_RETRY) {
-        console.error("advice returned study retry", { hasImage, study });
-      }
       return deliver({
         intent: "GENERAL_HELP",
-        summarySpeech: answered.lane === "study" ? answered.speech || studySpeech(answered.reply) : answered.reply.slice(0, 280),
+        summarySpeech: answered.reply.slice(0, 280),
         displayTitle: "AI 생활 상담",
         displayBody: answered.reply,
         riskLevel: "SAFE",
@@ -604,7 +502,7 @@ export async function POST(request: Request) {
         items: undefined,
         quickReplies: answered.quickReplies,
         updatedProfile: answered.updatedProfile,
-        lane: answered.lane,
+        lane: answered.lane === "study" ? "general" : answered.lane,
         actionCard: answered.actionType === "shopping" ? answered.actionCard ?? undefined : undefined,
         coupang_keyword: answered.coupangKeyword || undefined,
         action_type: answered.actionType,
@@ -615,21 +513,8 @@ export async function POST(request: Request) {
       }, answered.model, hasImage);
     } catch (error) {
       console.error("advice solve failed", error);
-      if (hasImage || study) {
-        return NextResponse.json({
-          intent: "GENERAL_HELP",
-          summarySpeech: STUDY_RETRY,
-          ttsSummary: STUDY_RETRY,
-          displayTitle: "풀이",
-          displayBody: STUDY_RETRY,
-          riskLevel: "SAFE",
-          actions: [],
-          source: "guide",
-          category: "general",
-          actionMode: "simple_qa",
-          lane: "study",
-          quickReplies: [],
-        });
+      if (hasImage) {
+        return NextResponse.json({ error: "사진은 핵심만 다시 찍어 주세요." }, { status: 502 });
       }
       return NextResponse.json({ error: "방금 말은 이어서 이해하지 못했어요. 한 번만 더 말해 주실래요?" }, { status: 502 });
     }
@@ -672,15 +557,6 @@ export async function POST(request: Request) {
       attempts.push({ model: "(none)", status: null, body: "generateContent를 지원하는 flash 모델이 없어요." });
       throw new Error("generateContent를 지원하는 flash 모델이 없어요.");
     }
-    const examHit =
-      onetaActive && solveMode === "precise"
-        ? await matchVerifiedExam({
-            apiKey,
-            text,
-            imageBase64: hasImage ? imageBase64 : undefined,
-            mimeType: hasImage ? mimeType : undefined,
-          })
-        : null;
     const { text: raw, model } = await callGemini({
       apiKey,
       models,
@@ -695,15 +571,9 @@ export async function POST(request: Request) {
       imageBase64,
       mimeType: hasImage ? mimeType : undefined,
       attempts,
-      timeoutMs: hasImage ? 45000 : examHit ? 25000 : undefined,
-      maxOutputTokens: hasImage || examHit ? 8192 : undefined,
-      systemInstruction: [
-        SYSTEM_PROMPT,
-        profileNote,
-        examHit ? `${examHit.sentence}\n이 문장을 displayBody 첫 줄에 그대로 쓰고, 다른 정답을 말하지 마라.` : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
+      timeoutMs: hasImage ? 45000 : undefined,
+      maxOutputTokens: hasImage ? 8192 : undefined,
+      systemInstruction: [SYSTEM_PROMPT, profileNote].filter(Boolean).join("\n\n"),
     });
     const parsed = parseSolveResult(raw);
     if (!parsed) {
@@ -712,13 +582,6 @@ export async function POST(request: Request) {
     }
     preferModel(apiKey, model);
     let result: SolveResult = stripDangerousCalls({ ...parsed, source: "gemini", model }, text);
-    if (examHit) {
-      result = {
-        ...result,
-        displayBody: enforceOfficialExam(result.displayBody, examHit.officialAnswer),
-        summarySpeech: enforceOfficialExam(result.summarySpeech, examHit.officialAnswer),
-      };
-    }
     if (result.intent === "COPYWRITING" && looksLikeScam(text)) {
       result = buildScamGuide(text, true);
     } else if (placeKind && places) {

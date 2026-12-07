@@ -1,5 +1,5 @@
 import { fetchDataGoKr, PUBLIC_ENDPOINTS } from "@/lib/data-go-kr";
-import { spokenArea } from "@/lib/geo";
+import { reverseGeocode, spokenArea } from "@/lib/geo";
 import { runAdviceTool, type ToolContext } from "@/lib/advice-tools";
 
 export const LOCATION_GUIDE =
@@ -22,6 +22,9 @@ export type AssistantFacts = {
   guide: string;
   lockButtons: boolean;
   placeMiss: boolean;
+  placeFailed: boolean;
+  askedDistrict: string;
+  deviceDistrict: string;
 };
 
 export const NO_STORE = "조회된 매장 정보가 없습니다";
@@ -196,6 +199,7 @@ async function kakaoPlaces(query: string, ctx: ToolContext, biasToDevice: boolea
       headers: { Authorization: `KakaoAK ${key}` },
       signal: AbortSignal.timeout(6000),
     });
+    if (!response.ok) return { source: "kakao-local", status: "ERROR", rows: [] };
     const data = (await response.json()) as {
       documents?: { place_name?: string; road_address_name?: string; address_name?: string; phone?: string; distance?: string }[];
     };
@@ -222,6 +226,7 @@ async function kakaoCategory(code: string, ctx: ToolContext): Promise<FactPack> 
       headers: { Authorization: `KakaoAK ${key}` },
       signal: AbortSignal.timeout(6000),
     });
+    if (!response.ok) return { source: "kakao-local", status: "ERROR", rows: [] };
     const data = (await response.json()) as {
       documents?: { place_name?: string; road_address_name?: string; address_name?: string; phone?: string; distance?: string }[];
     };
@@ -363,7 +368,10 @@ async function gasStations(ctx: ToolContext, hint: string): Promise<FactPack> {
     };
     return next.name ? [next] : [];
   });
-  if (!rows.length) return nearby.rows.length ? nearby : priced.rows.length ? priced : empty;
+  if (!rows.length) {
+    if (nearby.status === "ERROR" && !priced.rows.length) return { source: "kakao-local", status: "ERROR", rows: [] };
+    return nearby.rows.length ? nearby : priced.rows.length ? priced : empty;
+  }
   return { source: nearby.rows.length ? "kakao-local" : "opinet", status: "OK", rows };
 }
 
@@ -411,11 +419,16 @@ export async function gatherAssistantFacts(input: {
   const named = namedPlace(raw);
   const spoken = spokenArea(raw);
   const region = point ? await kakaoRegion(point.lat, point.lng) : null;
+  const backup = point && !region ? await reverseGeocode(point.lat, point.lng).catch(() => null) : null;
+  const deviceSido = region?.sido || backup?.sido || input.sido || "";
+  const deviceSigungu = region?.sigungu || backup?.sigungu || input.sigungu || "";
+  const askedDistrict = spoken?.sigungu || raw.match(/([가-힣0-9]{2,16}역)/)?.[1] || "";
+  const deviceDistrict = districtFrom(`${deviceSido} ${deviceSigungu}`) || deviceSigungu;
   const ctx: ToolContext = {
     lat: spoken ? undefined : point?.lat,
     lng: spoken ? undefined : point?.lng,
-    sido: spoken?.sido || region?.sido || input.sido || "",
-    sigungu: spoken?.sigungu || region?.sigungu || input.sigungu || "",
+    sido: spoken?.sido || deviceSido,
+    sigungu: spoken?.sigungu || deviceSigungu,
   };
   const dong = spoken ? "" : region?.dong || "";
   const empty: AssistantFacts = {
@@ -427,6 +440,9 @@ export async function gatherAssistantFacts(input: {
     guide: "",
     lockButtons: Boolean(input.lockButtons),
     placeMiss: false,
+    placeFailed: false,
+    askedDistrict,
+    deviceDistrict,
   };
   if (!point && !named && asksNearby(text)) {
     return { ...empty, locationNeeded: true, guide: LOCATION_GUIDE };
@@ -469,9 +485,11 @@ export async function gatherAssistantFacts(input: {
   const howtoBuy = /레시피|요리|베이킹|홈트|웨이트|덤벨|필터|메이크업|네일|캠핑|낚시|인테리어|공구|청소|수리/.test(text) && !/응급|화상|심폐|맨몸|와이파이|운지/.test(text);
   if ((picked.includes("shop") || howtoBuy) && text) jobs.push(naverShop(text));
   const ran = await Promise.all(jobs.slice(0, 8));
-  const placeMiss = ran.some((pack) => STORE_SOURCES.has(pack.source)) && !ran.some((pack) => STORE_SOURCES.has(pack.source) && pack.rows.length > 0);
+  const stores = ran.filter((pack) => STORE_SOURCES.has(pack.source));
+  const placeMiss = stores.length > 0 && stores.every((pack) => pack.status === "EMPTY");
+  const placeFailed = stores.length > 0 && !stores.some((pack) => pack.rows.length > 0) && !placeMiss;
   const packs = ran.filter((pack) => pack.rows.length > 0 || pack.status === "NO_KEY").slice(0, 4);
-  return { ...empty, packs, placeMiss };
+  return { ...empty, packs, placeMiss, placeFailed };
 }
 
 export function bindPlaceAction(name: string, facts: AssistantFacts | null): { label: string; query: string } {
@@ -487,8 +505,13 @@ export function bindPlaceAction(name: string, facts: AssistantFacts | null): { l
     ? rows.find((row) => raw === row.name || raw.includes(row.name) || row.name.includes(raw))
     : undefined;
   const row = hit || rows[0];
-  if (!row?.district || !row.name) return { label: "", query: "" };
-  return { label: row.name.replace(/\s+/g, " ").trim(), query: `${row.district} ${row.name}`.replace(/\s+/g, " ").trim() };
+  if (row?.district && row.name) {
+    return { label: row.name.replace(/\s+/g, " ").trim(), query: `${row.district} ${row.name}`.replace(/\s+/g, " ").trim() };
+  }
+  const district = facts?.askedDistrict || facts?.deviceDistrict || "";
+  const label = raw.replace(/\s+/g, " ").trim();
+  if (!district || !label) return { label: "", query: "" };
+  return { label, query: `${district} ${label}`.replace(/\s+/g, " ").trim() };
 }
 
 export function formatFactNote(facts: AssistantFacts | null): string {
@@ -496,12 +519,17 @@ export function formatFactNote(facts: AssistantFacts | null): string {
   if (facts.locationNeeded) {
     return `위치 좌표와 질문 속 지역명이 없다. 동네를 추측하지 말고 reply에 이 문장만 써라: ${facts.guide}`;
   }
-  if (facts.packs.length === 0 && !facts.placeMiss) return "";
-  const where = facts.area || "좌표만 확인됨";
+  if (facts.packs.length === 0 && !facts.placeMiss && !facts.placeFailed && !facts.askedDistrict && !facts.deviceDistrict) return "";
+  const where = facts.askedDistrict ? `질문 지역 ${facts.askedDistrict}` : facts.deviceDistrict ? `기기 위치 ${facts.deviceDistrict}` : facts.area || "좌표만 확인됨";
+  const placeLine = facts.placeMiss
+    ? `장소 조회 결과가 비었다. reply는 이 문장만 써라: ${NO_STORE}`
+    : facts.placeFailed
+      ? `장소 API가 응답하지 않았다. 매장이 없다고 쓰지 마라. 지도 지역은 ${facts.askedDistrict || facts.deviceDistrict}만 쓴다. 다른 지역 GPS를 붙이지 마라. 전화번호와 유가처럼 응답에 없는 숫자는 만들지 마라.`
+      : "장소의 지도 검색 지역은 각 매장 row의 district다. 사용자 GPS의 시·도를 다른 지역 매장에 붙이지 마라. 본문에 1순위: 라는 문구를 쓰지 마라.";
   return [
-    `서버 조회 위치: ${where}. 아래 JSON은 카카오 역지오코딩·공공데이터·네이버 쇼핑·카카오 로컬·오피넷에서 방금 받은 값이다.`,
-    "장소의 지도 검색 지역은 각 매장 row의 district다. 사용자 GPS의 시·도를 다른 지역 매장에 붙이지 마라. 본문에 1순위: 라는 문구를 쓰지 마라.",
-    facts.placeMiss ? `장소 조회 결과가 비었다. reply는 이 문장만 써라: ${NO_STORE}` : "이 값에 없는 가격, 전화번호, 영업시간, 리콜 여부, 주소, 동네는 만들지 마라. 조회가 비었으면 그 항목은 확인되지 않았다고 적고, 있는 상호·모델·금액만 써라.",
+    `서버 조회 위치: ${where}. 아래 JSON은 방금 받은 값이다.`,
+    placeLine,
+    "이 값에 없는 가격, 전화번호, 영업시간, 주소는 만들지 마라.",
     JSON.stringify(facts),
   ].join("\n");
 }

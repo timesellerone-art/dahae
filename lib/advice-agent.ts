@@ -1,12 +1,9 @@
 import { FunctionCallingConfigMode, GoogleGenAI, Type, type Content, type GenerateContentResponse, type Part } from "@google/genai";
 import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib/advice-tools";
-import { enforceOfficialExam, type ExamHit } from "@/lib/past-exam";
+import type { ExamHit } from "@/lib/past-exam";
 import { resolveActionCard } from "@/lib/monetization";
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { looksLikeJson, parseLooseJson, salvageStudyText } from "@/lib/json-repair";
-import { presentStudy } from "@/lib/math-text";
-import { STUDY_DEEP_INSTRUCTION, STUDY_RETRY, hasStudySections, studySpeech } from "@/lib/study-answer";
-import { isStudyQuestion } from "@/lib/study-question";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { PRODUCT_RECOMMEND_RULE, resolveButtons, type ActionType, type SecondaryType } from "@/lib/product-recommend";
 import { bindPlaceAction, formatFactNote, gatherAssistantFacts, LOCATION_GUIDE, NO_STORE, type AssistantFacts } from "@/lib/assistant-facts";
@@ -46,10 +43,9 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·장소 추천이 아니면 짧게 답한다. 상품 추천, 사물 사진, 카페·식당·장소 추천은 도구를 호출하지 말고 바로 JSON으로 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
 action_type은 shopping, place, video, none 중 하나다. shopping이면 action_query와 action_keyword는 1순위 제품명이다. place면 action_keyword는 상호명만, action_query는 그 매장 주소에서 뽑은 시·군·구와 상호명이다. 사용자 GPS 시·도를 붙이지 마라. 본문에 1순위: 를 쓰지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. shopping일 때만 coupang_keyword도 그 제품명으로 둔다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
 ${PRODUCT_RECOMMEND_RULE}
-speech는 학습 문제일 때만 채운다. 수학, 국어, 영어, 한국사, 사탐, 과탐, 제2외국어를 가리지 않고 한국어 입말 3~5문장이다. $, \\, ^, #, *, \`, frac, sqrt, HTML, 발음 기호를 넣지 마라. 한자와 영어 지문은 한국어로 풀어 말하고, reply 전문을 복사하지 않는다.
-lane은 반드시 product, study, living, general 중 하나다.
-- product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때만. 시험지, 문제집, 교재의 국어·영어·수학·한국사·탐구·제2외국어 문항은 product가 아니다.
-- study: 평가원 기출이 아니어도 시중 문제집, 학교 내신, 교과서의 수학·과학·국어·영어·한국사·사회탐구·과학탐구·제2외국어·한문 문항이면 study다. 상품, 강아지, 사람, 식물, 풍경, 간판, 영수증은 study가 아니다. study의 reply는 [풀이 요점]이나 3줄 요약을 쓰지 말고, 인식된 문제 핵심 조건 다음에 5단으로 쓴다. [3. 단계별 풀이 및 전 선지 정밀 분석]은 안내 한 줄 아래에 계산만 $$...$$ 독립 줄로 쓴다. 조건 대입, 통분과 분배, 양변에 분모, 이항과 약분, 인수분해 또는 근의 공식을 중간 식 없이 건너뛰지 마라. 식 줄에 한글 조사를 붙이지 마라. 선지는 ① $값$ (×) : 짧은 이유, 정답만 (○) 한 줄이다. 보기가 없는 지문은 번역·요약으로 둔다. speech에는 수식 기호를 넣지 말고 한국어로만 말한다. 연령, 성별, 정부 지원금, 바우처는 넣지 마라. 쿠팡과 최저가도 넣지 마라.
+speech는 빈 문자열로 둔다.
+lane은 product, living, general 중 하나다. study는 쓰지 마라. 시험 5단 풀이, 수식 Step, 오답노트는 하지 마라.
+- product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때.
 - living: 강아지·고양이 등 반려동물, 사람, 식물, 풍경, 음식점 간판, 영수증처럼 구매 상품이 아닌 장면일 때.
 - general: 그 외 일반 대화.
 living이나 study에는 actionCard를 null로 둔다. 쿠팡 카드는 product일 때만 넣는다.
@@ -127,17 +123,6 @@ function cleanProfile(value: unknown): Record<string, string> {
   return profile;
 }
 
-const STUDY_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    reply: { type: Type.STRING },
-    speech: { type: Type.STRING },
-    lane: { type: Type.STRING, enum: ["study"] },
-    quickReplies: { type: Type.ARRAY, items: { type: Type.STRING } },
-  },
-  required: ["reply", "speech", "lane", "quickReplies"],
-};
-
 const IMAGE_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -168,23 +153,6 @@ function modelText(response: GenerateContentResponse): string {
   if (direct) return direct;
   const parts = response.candidates?.[0]?.content?.parts ?? [];
   return parts.map((part) => ("text" in part ? part.text ?? "" : "")).join("").trim();
-}
-
-function studyFallback(profile: Record<string, string>): Omit<AdviceAnswer, "model"> {
-  return {
-    reply: STUDY_RETRY,
-    quickReplies: [],
-    actionCard: null,
-    updatedProfile: profile,
-    lane: "study",
-    speech: STUDY_RETRY,
-    coupangKeyword: "",
-    actionType: "none",
-    actionKeyword: "",
-    actionQuery: "",
-    secondaryType: "none",
-    secondaryQuery: "",
-  };
 }
 
 function shapeAdvice(
@@ -226,6 +194,7 @@ function shapeAdvice(
     hasImage: gate.hasImage,
     modelLane: REPLY_LANES.find((item) => item === modelLane),
   });
+  if (lane === "study") lane = "general";
   const shopHint = facts?.packs.find((pack) => pack.source === "naver-shop")?.rows.find((row) => row.name)?.name ?? "";
   const action = resolveButtons({
     type: parsed.action_type,
@@ -255,8 +224,8 @@ function shapeAdvice(
         })
       : null;
   const place = action.type === "place" ? bindPlaceAction(action.keyword, facts) : null;
-  const actionType = lane === "study" ? "none" : place ? (place.query ? "place" : "none") : action.type;
-  const actionKeyword = actionType === "place" ? place?.label || "" : actionType === "none" || lane === "study" ? "" : action.keyword;
+  const actionType = place ? (place.query ? "place" : "none") : action.type;
+  const actionKeyword = actionType === "place" ? place?.label || "" : actionType === "none" ? "" : action.keyword;
   const actionQuery = actionType === "place" ? place?.query || "" : actionKeyword;
   const linked = actionCard?.category === "coupang" ? actionCard : null;
   const productCard =
@@ -273,12 +242,12 @@ function shapeAdvice(
       : null;
   return guardActions(
     {
-      reply: lane === "study" ? presentStudy(dropFalseLink(cleanReply, null)) : dropFalseLink(cleanReply, productCard),
+      reply: dropFalseLink(cleanReply, productCard),
       quickReplies,
       actionCard: productCard,
       updatedProfile: cleanProfile(parsed.updatedProfile),
       lane,
-      speech: lane === "study" ? studySpeech(cleanReply, typeof parsed.speech === "string" ? parsed.speech : "") : "",
+      speech: "",
       coupangKeyword: actionType === "shopping" ? action.keyword : "",
       actionType,
       actionKeyword,
@@ -309,10 +278,12 @@ function guardActions(
     secondaryQuery: "",
   };
   if (!facts) return answer;
-  if (facts.lockButtons || answer.lane === "study") return clear;
+  if (facts.lockButtons) return clear;
   if (facts.placeMiss && STORE_ASK.test(gate.userText)) return { ...clear, reply: NO_STORE };
   if (STORE_ASK.test(gate.userText)) {
-    const place = bindPlaceAction(answer.actionKeyword, facts);
+    const fallback = /주유/.test(gate.userText) ? "주유소" : /카페/.test(gate.userText) ? "카페" : /약국/.test(gate.userText) ? "약국" : /동물병원/.test(gate.userText) ? "동물병원" : /병원|의원/.test(gate.userText) ? "병원" : /맛집|식당/.test(gate.userText) ? "맛집" : "";
+    const listed = answer.reply.match(/(?:^|\n)\s*1[.)]\s*([^\n(]{2,24})/)?.[1]?.replace(/\s*[:(：].*$/, "").trim() || "";
+    const place = bindPlaceAction(answer.actionKeyword || listed || fallback, facts);
     if (place.query) {
       return {
         ...answer,
@@ -357,13 +328,25 @@ function parseAdvice(
   }
   const salvaged = salvageStudyText(trimmed);
   if (salvaged) {
-    const shaped = shapeAdvice({ reply: salvaged, lane: "study", speech: "" }, profile, gate, facts);
+    const shaped = shapeAdvice({ reply: salvaged, lane: "general", speech: "" }, profile, gate, facts);
     if (shaped) return shaped;
   }
-  const studyTurn = gate.hasImage || isStudyQuestion(gate.userText);
-  if (studyTurn && looksLikeJson(trimmed)) {
+  if (looksLikeJson(trimmed)) {
     console.error("advice json unrecoverable", trimmed.slice(0, 1200));
-    return studyFallback(profile);
+    return {
+      reply: "이번 답은 다시 정리해서 말씀해 주세요.",
+      quickReplies: [],
+      actionCard: null,
+      updatedProfile: profile,
+      lane: "general",
+      speech: "",
+      coupangKeyword: "",
+      actionType: "none",
+      actionKeyword: "",
+      actionQuery: "",
+      secondaryType: "none",
+      secondaryQuery: "",
+    };
   }
   const lane = classifyReplyLane({ text: gate.userText, reply: trimmed, hasImage: gate.hasImage });
   return guardActions(
@@ -386,49 +369,11 @@ function parseAdvice(
   );
 }
 
-function studyInstruction(examSentence?: string): string {
-  return [STUDY_DEEP_INSTRUCTION, examSentence ? `${examSentence}\n이 문장의 정답을 [1. 정답 및 출제 의도]에 그대로 쓰고, 다른 정답을 말하지 마라.` : ""]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-async function writeStudy(
-  ai: GoogleGenAI,
-  model: string,
-  parts: Part[],
-  instruction: string,
-): Promise<string> {
-  const contents: Content[] = [{ role: "user", parts }];
-  const instructionText = `${instruction}\n\n출력은 {"reply":"...","speech":"...","lane":"study","quickReplies":[]} JSON 하나만 쓴다. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다.`;
-  const passes: Array<{ thinking: boolean; schema: boolean; timeout: number }> = [
-    { thinking: false, schema: true, timeout: 55000 },
-    { thinking: false, schema: false, timeout: 35000 },
-  ];
-  let lastError: unknown = new Error("empty");
-  for (const pass of passes) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config: {
-          systemInstruction: instructionText,
-          temperature: 0.3,
-          maxOutputTokens: 16384,
-          abortSignal: AbortSignal.timeout(pass.timeout),
-          ...(pass.schema ? { responseMimeType: "application/json", responseSchema: STUDY_RESPONSE_SCHEMA } : {}),
-          ...(pass.thinking ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
-        } as never,
-      });
-      const text = modelText(response);
-      if (text) return text;
-      lastError = new Error("empty");
-      console.error("writeStudy empty", response.candidates?.[0]?.finishReason ?? "none");
-    } catch (error) {
-      lastError = error;
-      console.error("writeStudy failed", error);
-    }
+function photoBrief(kind: string): string {
+  if (kind === "document" || kind === "book" || kind === "food") {
+    return "이 사진은 생활·비즈니스 서류다. 시험 풀이는 하지 마라. 약봉투, 처방전, 공문, 고지서, 계약서, 견적서, 명함, 약관, 영수증, 영양성분표, 책 표지면 ① 핵심 요약 ② 주의·금기·독소조항 ③ 조회 JSON에 있는 공공데이터·식약처·국세청·보조금·도서관 결과만 ④ 당장 할 일 1, 2, 3으로 적는다. 조회에 없는 항목은 확인되지 않음이라고 적고 쇼핑 버튼은 붙이지 마라.";
   }
-  throw lastError;
+  return "이 사진은 생활 속 사물이나 제품 상자다. 시험 풀이는 하지 마라. 무엇인지 식별하고 특징을 요약한 뒤, 한국에서 파는 실제 모델 2~3개를 비교하고 마지막 줄에 1순위: 제품명을 적어라. action_type은 shopping, action_keyword는 그 1순위 제품명이다. 보조금·무인민원·도서관 문구는 쓰지 마라. 약봉투·처방전·공문·고지서·계약서·영수증·영양성분표·책 표지일 때만 ①부터 ④ 서류 형식을 쓴다.";
 }
 
 async function answerImage(
@@ -442,14 +387,11 @@ async function answerImage(
   plainPhoto = false,
   factNote = "",
   facts: AssistantFacts | null = null,
+  photoKind = "",
 ): Promise<AdviceAnswer> {
   const instruction = [
-    plainPhoto
-      ? "판별 결과 이 사진은 시험·문제집 문항이 아니다. 5단 풀이와 lane study를 하지 마라. 질문 문장이 없거나 사진만 보낸 경우에도 사진 속 글과 사물을 직접 읽는다. 약봉투, 처방전, 관공서 공문, 세금 고지서, 사업자번호가 있는 견적서·명함, 보험약관, 병원 영수증, 식품 영양성분표, 책 표지면 ① 핵심 요약(목적·대상·금액·기한·제품명·각인) ② 주의·금기·독소조항 ③ 조회 JSON의 사업자 상태·보조금·무인민원발급기·도서관 소장·약품·영양만 검증 ④ 당장 할 일 1, 2, 3을 모두 적어라. 조회 JSON에 없는 항목은 확인되지 않음이라고 적어라. 서류·고지서·약관·영수증·영양성분표에는 버튼을 붙이지 마라. 살 수 있는 사물과 책이면 이어서 실제 모델 비교와 shopping을 붙여라."
-      : "",
-    studyInstruction(examNote),
-    "위 5단과 lane study는 사진이 시험지, 문제집, 교과서 문항일 때만 적용한다. 문장에 최저가나 상품이 있어도 사진 속 문항이 우선이다.",
-    "문항이 아니면 5단을 쓰지 마라. 동물, 사람, 풍경, 영수증이면 lane은 living이고 action_type은 none이다. 살 수 있는 사물이면 shopping, 가게·장소가 보이면 place로 추천 규칙을 따른다.",
+    photoBrief(photoKind),
+    "동물, 사람, 풍경이면 lane은 living이고 action_type은 none이다. 살 수 있는 사물이면 shopping, 가게·장소가 보이면 place로 추천 규칙을 따른다. 시험 5단 풀이는 하지 마라.",
     PRODUCT_RECOMMEND_RULE,
     factNote,
     "출력은 JSON 객체 하나만. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다. 도구 호출은 하지 마라.",
@@ -486,53 +428,26 @@ async function answerImage(
   }
   if (!raw) {
     console.error("image answer gave up", lastError);
-    return plainPhoto
-      ? {
-          reply: "이 사진은 핵심만 다시 찍어 주시면 이어서 설명할게요.",
-          quickReplies: [],
-          actionCard: null,
-          updatedProfile: profile,
-          lane: "general",
-          speech: "",
-          coupangKeyword: "",
-          actionType: "none",
-          actionKeyword: "",
-          actionQuery: "",
-          secondaryType: "none",
-          secondaryQuery: "",
-          model,
-        }
-      : { ...studyFallback(profile), model };
-  }
-  const parsed = parseAdvice(raw, profile, gate, facts);
-  let reply = officialAnswer ? enforceOfficialExam(parsed.reply, officialAnswer) : parsed.reply;
-  if (plainPhoto) {
     return {
-      ...parsed,
-      reply,
-      lane: parsed.lane === "study" ? "general" : parsed.lane,
-      speech: parsed.speech,
+      reply: "이 사진은 핵심만 다시 찍어 주시면 이어서 설명할게요.",
+      quickReplies: [],
+      actionCard: null,
+      updatedProfile: profile,
+      lane: "general",
+      speech: "",
+      coupangKeyword: "",
+      actionType: "none",
+      actionKeyword: "",
+      actionQuery: "",
+      secondaryType: "none",
+      secondaryQuery: "",
       model,
     };
   }
-  if (parsed.lane === "study" && !hasStudySections(reply) && reply !== STUDY_RETRY) {
-    try {
-      const deepRaw = await writeStudy(ai, model, parts, studyInstruction(examNote));
-      const deepened = parseAdvice(deepRaw, profile, gate, facts);
-      const deepReply = officialAnswer ? enforceOfficialExam(deepened.reply, officialAnswer) : deepened.reply;
-      if (hasStudySections(deepReply)) {
-        return { ...deepened, reply: deepReply, lane: "study", speech: studySpeech(deepReply, deepened.speech), model };
-      }
-    } catch (error) {
-      console.error("image study deepen failed", error);
-    }
-  }
-  const study = parsed.lane === "study" || hasStudySections(reply);
+  const parsed = parseAdvice(raw, profile, gate, facts);
   return {
     ...parsed,
-    reply,
-    lane: study ? "study" : parsed.lane,
-    speech: study ? (reply === STUDY_RETRY ? STUDY_RETRY : studySpeech(reply, parsed.speech)) : parsed.speech,
+    lane: parsed.lane === "study" ? "general" : parsed.lane,
     model,
   };
 }
@@ -542,35 +457,37 @@ async function readPhotoClues(
   model: string,
   imageBase64: string,
   mimeType: string,
-): Promise<{ extra: string; lockButtons: boolean }> {
+): Promise<{ extra: string; lockButtons: boolean; kind: string }> {
   try {
     const response = await ai.models.generateContent({
       model,
       contents: [{ role: "user", parts: [{ text: "이 사진에서 조회에 필요한 값만 읽어라." }, { inlineData: { mimeType, data: imageBase64 } }] }],
       config: {
         systemInstruction:
-          '사진에 실제로 인쇄된 값만 JSON으로 적는다. 추측하지 마라. {"kind":"document|book|food|product|other","bizNo":"","book":"","drug":"","food":"","school":""} kind=document는 약봉투·처방전·공문·세금 고지서·견적서·명함·보험약관·병원 영수증이다. book은 책 표지, food는 영양성분표, product는 판매 상품이다. bizNo는 숫자만. 없으면 빈 문자열.',
+          '사진에 인쇄된 값만 JSON으로 적는다. 추측하지 마라. {"kind":"document|book|food|product|other","bizNo":"","book":"","drug":"","food":"","product":"","school":""} 인공눈물·점안액·영양제·화장품 상자는 product다. document는 처방전 용지, 약국 조제 봉투, 공문, 고지서, 약관, 영수증, 견적서, 명함만이다. product에는 상자 제품명을 넣는다. bizNo는 숫자만.',
         temperature: 0,
         maxOutputTokens: 180,
         responseMimeType: "application/json",
         abortSignal: AbortSignal.timeout(12000),
       },
     });
-    const parsed = JSON.parse(modelText(response) || "{}") as { kind?: string; bizNo?: string; book?: string; drug?: string; food?: string; school?: string };
+    const parsed = JSON.parse(modelText(response) || "{}") as { kind?: string; bizNo?: string; book?: string; drug?: string; food?: string; product?: string; school?: string };
+    const kind = parsed.kind || "";
     const biz = (parsed.bizNo ?? "").replace(/\D/g, "");
     const extra = [
-      parsed.kind === "document" ? "공문 고지서 보조금 사업자 무인민원발급" : "",
+      kind === "document" ? "공문 고지서 보조금 사업자 무인민원발급" : "",
       biz.length === 10 ? `사업자번호 ${biz}` : "",
       parsed.book?.trim() ? `도서관소장 ${parsed.book.trim().slice(0, 40)}` : "",
-      parsed.drug?.trim() ? `약품명 ${parsed.drug.trim().slice(0, 40)}` : "",
+      kind !== "product" && parsed.drug?.trim() ? `약품명 ${parsed.drug.trim().slice(0, 40)}` : "",
       parsed.food?.trim() ? `식품명 ${parsed.food.trim().slice(0, 40)}` : "",
+      parsed.product?.trim() ? `제품명 ${parsed.product.trim().slice(0, 40)}` : "",
       parsed.school?.trim() ? `${parsed.school.trim().slice(0, 30)} 급식` : "",
     ]
       .filter(Boolean)
       .join(" ");
-    return { extra, lockButtons: parsed.kind === "document" || parsed.kind === "food" };
+    return { extra, lockButtons: kind === "document" || kind === "food", kind };
   } catch {
-    return { extra: "", lockButtons: false };
+    return { extra: "", lockButtons: false, kind: "" };
   }
 }
 
@@ -608,12 +525,11 @@ export async function runAdviceAgent(input: {
   const parts: Part[] = [{ text: contextText(input.text, input.context) }];
   if (input.imageBase64 && input.mimeType) parts.push({ inlineData: { mimeType: input.mimeType, data: input.imageBase64 } });
   contents.push({ role: "user", parts });
-  const examNote = input.examHit?.sentence;
   const gate = { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) };
   const clues =
     input.plainPhoto && input.imageBase64 && input.mimeType
       ? await readPhotoClues(ai, input.model, input.imageBase64, input.mimeType)
-      : { extra: "", lockButtons: false };
+      : { extra: "", lockButtons: false, kind: "" };
   const facts = input.deepStudy
     ? null
     : await gatherAssistantFacts({
@@ -644,36 +560,8 @@ export async function runAdviceAgent(input: {
     };
   }
 
-  if (input.imageBase64 && !input.deepStudy) {
-    return answerImage(ai, input.model, parts, profile, gate, examNote, input.examHit?.officialAnswer, input.plainPhoto, factNote, facts);
-  }
-
-  if (input.deepStudy) {
-    let raw = "";
-    try {
-      raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
-    } catch (error) {
-      console.error("deep study failed", error);
-      return { ...studyFallback(profile), model: input.model };
-    }
-    let parsed = parseAdvice(raw, profile, gate);
-    let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
-    if (!hasStudySections(reply) && parsed.reply !== STUDY_RETRY) {
-      try {
-        raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
-        parsed = parseAdvice(raw, profile, gate);
-        reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
-      } catch (error) {
-        console.error("deep study retry failed", error);
-      }
-    }
-    return {
-      ...parsed,
-      reply,
-      lane: "study",
-      speech: parsed.reply === STUDY_RETRY ? STUDY_RETRY : studySpeech(reply, parsed.speech),
-      model: input.model,
-    };
+  if (input.imageBase64) {
+    return answerImage(ai, input.model, parts, profile, gate, undefined, undefined, true, factNote, facts, clues.kind);
   }
 
   for (let step = 0; step < 4; step += 1) {
@@ -682,19 +570,12 @@ export async function runAdviceAgent(input: {
       model: input.model,
       contents,
       config: {
-        systemInstruction: [
-          SYSTEM,
-          factNote,
-          input.imageBase64 ? "사진이 학습 문제면 연령, 성별, 인사, 정부 지원금, 바우처, 장학금, 복지, 보험을 말하지 말고 정밀 풀이로만 풀어라." : input.profileNote,
-          input.examHit ? `${input.examHit.sentence}\n이 문장을 reply 첫 문장에 그대로 쓰고, 다른 정답을 말하지 마라.` : "",
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        systemInstruction: [SYSTEM, factNote, input.profileNote].filter(Boolean).join("\n\n"),
         temperature: 0.4,
-        maxOutputTokens: input.imageBase64 || input.examHit ? 8192 : 3072,
+        maxOutputTokens: input.imageBase64 ? 8192 : 3072,
         tools: [{ functionDeclarations: ADVICE_TOOL_DECLARATIONS }],
         toolConfig: forceText ? { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } : undefined,
-        abortSignal: AbortSignal.timeout(input.imageBase64 || input.examHit ? 45000 : 12000),
+        abortSignal: AbortSignal.timeout(input.imageBase64 ? 45000 : 12000),
       },
     });
     const calls = response.functionCalls ?? [];
@@ -702,10 +583,9 @@ export async function runAdviceAgent(input: {
       const text = modelText(response);
       if (!text) {
         console.error("advice empty", response.candidates?.[0]?.finishReason ?? "none");
-        if (input.imageBase64 || isStudyQuestion(input.text)) return { ...studyFallback(profile), model: input.model };
         throw new Error("empty");
       }
-      let parsed = parseAdvice(
+      const parsed = parseAdvice(
         text,
         profile,
         {
@@ -715,25 +595,9 @@ export async function runAdviceAgent(input: {
         },
         facts,
       );
-      let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
-      if (parsed.lane === "study" && !hasStudySections(reply) && reply !== STUDY_RETRY) {
-        try {
-          const raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
-          const deepened = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) }, facts);
-          const deepReply = input.examHit ? enforceOfficialExam(deepened.reply, input.examHit.officialAnswer) : deepened.reply;
-          if (hasStudySections(deepReply) || !hasStudySections(reply)) {
-            parsed = { ...deepened, lane: "study", speech: deepReply === STUDY_RETRY ? STUDY_RETRY : studySpeech(deepReply, deepened.speech) };
-            reply = deepReply;
-          }
-        } catch (error) {
-          console.error("study deepen failed", error);
-          parsed = { ...parsed, speech: studySpeech(reply, parsed.speech) };
-        }
-      }
       return {
         ...parsed,
-        reply,
-        speech: parsed.lane === "study" ? studySpeech(reply, parsed.speech) : parsed.speech,
+        lane: parsed.lane === "study" ? "general" : parsed.lane,
         model: input.model,
       };
     }
@@ -754,6 +618,5 @@ export async function runAdviceAgent(input: {
     contents.push({ role: "user", parts: responses });
   }
   console.error("advice stopped before a reply");
-  if (input.imageBase64 || isStudyQuestion(input.text)) return { ...studyFallback(profile), model: input.model };
   throw new Error("empty");
 }

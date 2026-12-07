@@ -8,7 +8,7 @@ import { MinorConsent } from "@/components/minor-consent";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 import { type PaidPlan } from "@/lib/constants";
 import { metalLabel } from "@/lib/gift-labels";
-import { ONETA_COMPARE, PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
+import { PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
 import { STUDY_PACKS, studyPackById } from "@/lib/study-packs";
 import { readUserProfile } from "@/lib/user-profile";
 
@@ -79,15 +79,24 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: str
     void pay(selected);
   }
 
+  if (studyPack) {
+    return (
+      <main className="min-h-[100lvh] bg-[#020504] px-5 py-8 text-[#F3F4F6]">
+        <p className="text-[13px] tracking-[0.2em] text-[#7CE0C3]">OBRA</p>
+        <h1 className="mt-3 text-[22px] leading-snug font-semibold">문제 풀이권은 더 이상 제공하지 않아요.</h1>
+        <a href="/" className="mt-6 inline-block text-[15px] font-medium text-[#2DD4BF]">
+          생활 비서로 돌아가기
+        </a>
+      </main>
+    );
+  }
+
   return (
     <main className="min-h-[100lvh] bg-[#020504] px-5 py-8 text-[#F3F4F6]">
       <p className="text-[13px] tracking-[0.2em] text-[#7CE0C3]">OBRA</p>
       <h1 className="mt-3 text-[22px] leading-snug font-semibold">
-        {studyPack
-          ? "친구분이 문제 풀이권을 조르셨어요. 원하시는 풀이권을 골라 선물할 수 있어요."
-          : `친구분이 [${metalLabel(requestedPlan as PaidPlan)}] 이용권을 조르셨어요! 원하시는 이용권을 선택해 선물할 수 있습니다.`}
+        {`친구분이 [${metalLabel(requestedPlan as PaidPlan)}] 이용권을 조르셨어요! 원하시는 이용권을 선택해 선물할 수 있습니다.`}
       </h1>
-      {teen && !studyPack ? <p className="mt-4 text-[14px] leading-snug text-[#F5D061]">{ONETA_COMPARE}</p> : null}
       <div className="mt-6 flex flex-col gap-2">
         {plans.map((plan) => {
           const picked = selected.id === plan.id;

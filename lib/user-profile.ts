@@ -64,9 +64,6 @@ export async function restoreUserProfile(): Promise<UserProfile | null> {
 
 export function profileInstruction(profile: UserProfile, text: string, _mode: "precise" | "fast" | "normal" = "normal"): string {
   const fixed = `고정된 사용자 정보는 연령대 ${profile.ageGroup}, 성별 ${profile.gender}이다. 이 값을 최우선 컨텍스트로 삼아라. 나이를 추정하지 말라는 규칙은 이 저장된 값을 무시하라는 뜻이 아니다. 다시 묻지 말고, 다른 연령대나 성별로 바꾸지 마라. 보험·지원금 선택지로 연령이나 성별을 다시 고르라고 하지 마라. 말투는 쉬운 해요체로 유지하라.`;
-  if (isStudyQuestion(text)) {
-    return "이번은 학습 문제다. 연령, 성별, 인사말, 정부 지원금, 바우처, 장학금, 복지, 보험은 넣지 마라. 정밀 풀이로 이 문제만 풀어라.";
-  }
   if (profile.ageGroup === "10대") {
     return `${fixed}\n이번 질문은 10대의 일상 질문이다. 급식, 학사일정, 청소년 장학금을 우선해서 답하라. 필요하면 학교·일정·장학금 도구를 호출하라.`;
   }

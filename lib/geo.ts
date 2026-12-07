@@ -155,7 +155,7 @@ function mentions(text: string, key: string): boolean {
     const before = index === 0 ? "" : text[index - 1];
     const after = text.slice(index + key.length);
     const leftOk = !before || !/[가-힣]/.test(before);
-    const rightOk = after.length === 0 || /^(?:인데|으로|에서|이야|야|쪽|지역|기준|시|군|구|[^가-힣])/.test(after);
+    const rightOk = after.length === 0 || /^(?:역|인데|으로|에서|이야|야|쪽|지역|기준|시|군|구|[^가-힣])/.test(after);
     if (leftOk && rightOk) return true;
     from = index + key.length;
   }

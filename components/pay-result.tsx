@@ -39,9 +39,7 @@ function confirmPayment(paymentKey: string, orderId: string, amount: string, gif
       return {
         ok: true,
         connectCode: null,
-        message: giftRequestId
-          ? "문제 풀이권을 선물했어요. 구매일로부터 180일 동안 쓸 수 있어요."
-          : "문제 풀이권을 넣었어요. 구매일로부터 180일 동안 쓸 수 있어요.",
+        message: "결제를 확인했어요. 문제 풀이권은 더 이상 제공하지 않아요.",
       };
     }
     const active =
@@ -53,7 +51,7 @@ function confirmPayment(paymentKey: string, orderId: string, amount: string, gif
       message: giftRequestId
         ? "선물 결제를 완료했어요. 요청하신 분의 이용권이 결제된 등급으로 켜졌어요."
         : active === "oneta_pass"
-          ? "정밀 풀이 패스를 켰어요."
+          ? "이용권을 확인했어요."
           : active === "together_unlimited"
             ? "투게더 무제한을 켰어요. 광고 없이 횟수 제한 없이 쓸 수 있어요."
             : active === "together"

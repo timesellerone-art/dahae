@@ -60,5 +60,5 @@ export function studyShareTitle(question: string, answer: string): string {
 }
 
 export function studyShareBlurb(question: string, answer: string): string {
-  return `OBRA 정밀 풀이 - ${studyShareTitle(question, answer)}`;
+  return `OBRA - ${studyShareTitle(question, answer)}`;
 }
