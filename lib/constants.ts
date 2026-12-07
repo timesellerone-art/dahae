@@ -15,7 +15,7 @@ export const PLUS_ORDER_NAME = "OBRA 플러스 30일";
 export const TOGETHER_ORDER_NAME = "OBRA 투게더 30일";
 export const TOGETHER_UNLIMITED_ORDER_NAME = "OBRA 투게더 무제한 30일";
 export const UNLIMITED_ORDER_NAME = TOGETHER_UNLIMITED_ORDER_NAME;
-export const ONETA_ORDER_NAME = "OBRA 1타 스터디 패스 30일";
+export const ONETA_ORDER_NAME = "OBRA 정밀 풀이 패스 30일";
 export const APP_NAME = "OBRA";
 
 export type PaidPlan = "plus" | "together" | "together_unlimited" | "oneta_pass";

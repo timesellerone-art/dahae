@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import type { PaidPlan } from "@/lib/constants";
 import { isGiftRequestId, metalLabel, planPrice } from "@/lib/gift-labels";
 import { readGiftRequest } from "@/lib/gift-requests";
+import { studyPackById } from "@/lib/study-packs";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const id = (await context.params).id;
@@ -10,8 +12,8 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   return NextResponse.json({
     id: row.id,
     requestedPlan: row.requested_plan,
-    requestedLabel: metalLabel(row.requested_plan),
-    amount: planPrice(row.requested_plan),
+    requestedLabel: studyPackById(row.requested_plan)?.label ?? metalLabel(row.requested_plan as PaidPlan),
+    amount: studyPackById(row.requested_plan)?.amount ?? planPrice(row.requested_plan as PaidPlan),
     requesterUserId: row.requester_user_id,
     paidPlan: row.paid_plan,
     status: row.status,

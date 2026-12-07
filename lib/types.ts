@@ -97,6 +97,10 @@ export interface SolveResult {
   actionCard?: AdviceActionCard;
   remaining?: number;
   requires_oneta_pass?: boolean;
+  requires_study_credit?: boolean;
+  studyCredits?: number;
+  examOffer?: boolean;
+  preciseSolve?: boolean;
 }
 
 export interface ChatTurn {
@@ -127,4 +131,5 @@ export interface SolveRequestBody {
   message?: string;
   location?: AdviceLocation;
   userProfile?: { ageGroup?: string; gender?: string };
+  forceExam?: boolean;
 }

@@ -4,9 +4,9 @@ import { seoulDay } from "@/lib/seoul-time";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 
 export const PRECISE_FALLBACK_NOTICE =
-  "오늘의 1타 정밀 풀이(60회)를 모두 사용했어요. 빠른 기본 풀이 모드로 자동 전환됩니다.";
+  "오늘의 정밀 풀이(60회)를 모두 사용했어요. 빠른 기본 풀이 모드로 자동 전환됩니다.";
 export const ONETA_LOCK =
-  "전 과목 1타 강사 정밀 풀이는 「1타 스터디 패스(월 39,900원)」 구독자 전용 기능입니다. 월평균 학원비 100만 원 대신 월 39,900원으로 시작해 보세요!";
+  "정밀 풀이는 문제 풀이권이 있을 때 이어집니다.";
 
 const preciseMemory = new Map<string, number>();
 

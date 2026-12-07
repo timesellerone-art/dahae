@@ -9,6 +9,7 @@ import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
 import { type PaidPlan } from "@/lib/constants";
 import { metalLabel } from "@/lib/gift-labels";
 import { ONETA_COMPARE, PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
+import { STUDY_PACKS, studyPackById } from "@/lib/study-packs";
 import { readUserProfile } from "@/lib/user-profile";
 
 const FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = {
@@ -34,13 +35,25 @@ const FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = 
   },
 };
 
-export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: PaidPlan }) {
+export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: string }) {
+  const studyPack = studyPackById(requestedPlan);
   const [teen, setTeen] = useState(false);
   useEffect(() => {
     setTeen(readUserProfile()?.ageGroup === "10대");
   }, []);
-  const plans = plansForAge(teen ? "10대" : null);
-  const initial = plans.find((plan) => plan.id === requestedPlan) ?? PLAN_CARDS.find((plan) => plan.id === requestedPlan) ?? PLAN_CARDS[1];
+  const monthly = plansForAge(teen ? "10대" : null);
+  const studyChoices: CheckoutPlan[] = STUDY_PACKS.map((pack) => ({
+    id: pack.id,
+    amount: pack.amount,
+    orderName: pack.orderName,
+    label: pack.label,
+  }));
+  const plans = studyPack ? studyChoices : monthly;
+  const initial =
+    plans.find((plan) => plan.id === requestedPlan) ??
+    PLAN_CARDS.find((plan) => plan.id === requestedPlan) ??
+    plans[1] ??
+    plans[0];
   const [selected, setSelected] = useState<CheckoutPlan>(initial);
   const path = usePathname() || "/";
   const { requestAccount } = useAccount();
@@ -70,13 +83,15 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
     <main className="min-h-[100lvh] bg-[#020504] px-5 py-8 text-[#F3F4F6]">
       <p className="text-[13px] tracking-[0.2em] text-[#7CE0C3]">OBRA</p>
       <h1 className="mt-3 text-[22px] leading-snug font-semibold">
-        친구분이 [{metalLabel(requestedPlan)}] 이용권을 조르셨어요! 원하시는 이용권을 선택해 선물할 수 있습니다.
+        {studyPack
+          ? "친구분이 문제 풀이권을 조르셨어요. 원하시는 풀이권을 골라 선물할 수 있어요."
+          : `친구분이 [${metalLabel(requestedPlan as PaidPlan)}] 이용권을 조르셨어요! 원하시는 이용권을 선택해 선물할 수 있습니다.`}
       </h1>
-      {teen ? <p className="mt-4 text-[14px] leading-snug text-[#F5D061]">{ONETA_COMPARE}</p> : null}
+      {teen && !studyPack ? <p className="mt-4 text-[14px] leading-snug text-[#F5D061]">{ONETA_COMPARE}</p> : null}
       <div className="mt-6 flex flex-col gap-2">
         {plans.map((plan) => {
           const picked = selected.id === plan.id;
-          const face = FACE[plan.id];
+          const face = FACE[plan.id as PaidPlan] ?? FACE.plus;
           return (
             <button
               key={plan.id}
@@ -85,8 +100,19 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
               className={`rounded-2xl px-4 py-3 text-left ${picked ? face.active : face.idle}`}
             >
               <p className="text-[15px] font-semibold">{plan.label}</p>
-              <p className={`mt-1 text-[18px] font-semibold ${face.price}`}>월 {plan.amount.toLocaleString("ko-KR")}원</p>
-              {"detail" in plan ? <p className="mt-1 text-[12px] text-[#9CA3AF]">{plan.detail}</p> : null}
+              <p className={`mt-1 text-[18px] font-semibold ${face.price}`}>
+                {studyPack ? "" : "월 "}
+                {plan.amount.toLocaleString("ko-KR")}원
+              </p>
+              {studyPack ? (
+                <p className="mt-1 text-[12px] text-[#9CA3AF]">
+                  {STUDY_PACKS.find((pack) => pack.id === plan.id)?.badge
+                    ? `${STUDY_PACKS.find((pack) => pack.id === plan.id)?.badge} · `
+                    : ""}
+                  +{STUDY_PACKS.find((pack) => pack.id === plan.id)?.credits}회 · 구매일로부터 180일
+                </p>
+              ) : null}
+              {"detail" in plan && typeof plan.detail === "string" ? <p className="mt-1 text-[12px] text-[#9CA3AF]">{plan.detail}</p> : null}
             </button>
           );
         })}
@@ -98,7 +124,7 @@ export function GiftPass({ id, requestedPlan }: { id: string; requestedPlan: Pai
         onClick={paySelected}
         className="mt-4 w-full rounded-full bg-[#2DD4BF] py-3 text-[16px] font-semibold text-[#07090E]"
       >
-        {metalLabel(selected.id)} 선물 결제하기
+        {studyPack ? `${selected.label} ${selected.amount.toLocaleString("ko-KR")}원` : metalLabel(selected.id as PaidPlan)} 선물 결제하기
       </button>
       <div className="mt-4">
         <TossCheckout

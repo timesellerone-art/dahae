@@ -1,4 +1,3 @@
-import type { PaidPlan } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
 import { sanitizeKakaoAuthorizeUrl } from "@/lib/kakao-oauth";
 import { readUserProfile } from "@/lib/user-profile";
@@ -19,7 +18,7 @@ export type OrbaAccount = {
 };
 
 export type AuthPending =
-  | { kind: "pay"; planId: PaidPlan; returnTo: string }
+  | { kind: "pay"; planId: string; returnTo: string }
   | { kind: "join"; code: string; returnTo: string };
 
 const listeners = new Set<() => void>();

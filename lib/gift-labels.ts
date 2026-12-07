@@ -18,7 +18,7 @@ export function normalizePaidPlan(value: unknown): PaidPlan | null {
 export function metalName(plan: PaidPlan): string {
   if (plan === "plus") return "플러스";
   if (plan === "together") return "투게더";
-  if (plan === "oneta_pass") return "1타 스터디 패스";
+  if (plan === "oneta_pass") return "정밀 풀이 패스";
   return "투게더 무제한";
 }
 

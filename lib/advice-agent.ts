@@ -312,8 +312,12 @@ async function answerImage(
   gate: { userText: string; historyText: string; hasImage: boolean },
   examNote?: string,
   officialAnswer?: string,
+  plainPhoto = false,
 ): Promise<AdviceAnswer> {
   const instruction = [
+    plainPhoto
+      ? "판별 결과 이 사진은 시험·문제집 문항이 아니다. 5단 풀이, 정답 맞히기, lane study를 하지 마라. 보이는 내용을 요약·번역·설명만 한다."
+      : "",
     studyInstruction(examNote),
     "위 5단과 lane study는 사진이 시험지, 문제집, 교과서 문항일 때만 적용한다. 문장에 최저가나 상품이 있어도 사진 속 문항이 우선이다.",
     "문항이 아니면 5단을 쓰지 마라. 포장 상품이면 lane은 product이고 reply는 상품명과 특징 두 문장이다. actionCard는 {\"category\":\"coupang\",\"query\":\"정확한 상품명\"} 만 넣는다. 동물, 사람, 풍경, 영수증이면 living이다.",
@@ -351,10 +355,29 @@ async function answerImage(
   }
   if (!raw) {
     console.error("image answer gave up", lastError);
-    return { ...studyFallback(profile), model };
+    return plainPhoto
+      ? {
+          reply: "이 사진은 핵심만 다시 찍어 주시면 이어서 설명할게요.",
+          quickReplies: [],
+          actionCard: null,
+          updatedProfile: profile,
+          lane: "general",
+          speech: "",
+          model,
+        }
+      : { ...studyFallback(profile), model };
   }
   const parsed = parseAdvice(raw, profile, gate);
   let reply = officialAnswer ? enforceOfficialExam(parsed.reply, officialAnswer) : parsed.reply;
+  if (plainPhoto) {
+    return {
+      ...parsed,
+      reply,
+      lane: parsed.lane === "study" ? "general" : parsed.lane,
+      speech: parsed.speech,
+      model,
+    };
+  }
   if (parsed.lane === "study" && !hasStudySections(reply) && reply !== STUDY_RETRY) {
     try {
       const deepRaw = await writeStudy(ai, model, parts, studyInstruction(examNote));
@@ -389,6 +412,7 @@ export async function runAdviceAgent(input: {
   mimeType?: string;
   examHit?: ExamHit | null;
   deepStudy?: boolean;
+  plainPhoto?: boolean;
 }): Promise<AdviceAnswer> {
   const profile = cleanProfile(input.profile);
   const ai = new GoogleGenAI({ apiKey: input.apiKey, apiVersion: "v1beta" });
@@ -414,7 +438,7 @@ export async function runAdviceAgent(input: {
   const gate = { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) };
 
   if (input.imageBase64 && !input.deepStudy) {
-    return answerImage(ai, input.model, parts, profile, gate, examNote, input.examHit?.officialAnswer);
+    return answerImage(ai, input.model, parts, profile, gate, examNote, input.examHit?.officialAnswer, input.plainPhoto);
   }
 
   if (input.deepStudy) {
@@ -453,7 +477,7 @@ export async function runAdviceAgent(input: {
       config: {
         systemInstruction: [
           SYSTEM,
-          input.imageBase64 ? "사진이 학습 문제면 연령, 성별, 인사, 정부 지원금, 바우처, 장학금, 복지, 보험을 말하지 말고 대치동 1타 강사로만 풀어라." : input.profileNote,
+          input.imageBase64 ? "사진이 학습 문제면 연령, 성별, 인사, 정부 지원금, 바우처, 장학금, 복지, 보험을 말하지 말고 정밀 풀이로만 풀어라." : input.profileNote,
           input.examHit ? `${input.examHit.sentence}\n이 문장을 reply 첫 문장에 그대로 쓰고, 다른 정답을 말하지 마라.` : "",
         ]
           .filter(Boolean)

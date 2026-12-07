@@ -1,13 +1,16 @@
 import type { PaidPlan } from "@/lib/constants";
 import { cleanDeviceId } from "@/lib/device";
 import { isGiftRequestId, normalizePaidPlan } from "@/lib/gift-labels";
+import { studyPackById, type StudyPackId } from "@/lib/study-packs";
 import { getAdminSupabase } from "@/lib/supabase-admin";
+
+export type GiftPlan = PaidPlan | StudyPackId;
 
 export type GiftRequest = {
   id: string;
   requester_user_id: string;
-  requested_plan: PaidPlan;
-  paid_plan: PaidPlan | null;
+  requested_plan: GiftPlan;
+  paid_plan: GiftPlan | null;
   status: "pending" | "completed";
   created_at: string;
 };
@@ -46,6 +49,11 @@ function supabaseText(error: GiftSupabaseError): string {
   return [error.message, error.details, error.hint, error.code].filter(Boolean).join(" · ");
 }
 
+function asGiftPlan(value?: string | null): GiftPlan | null {
+  if (!value) return null;
+  return studyPackById(value)?.id ?? normalizePaidPlan(value);
+}
+
 function asRequest(row: {
   id?: string;
   requester_user_id?: string;
@@ -54,20 +62,20 @@ function asRequest(row: {
   status?: string;
   created_at?: string;
 }): GiftRequest | null {
-  const requested = normalizePaidPlan(row.requested_plan);
+  const requested = asGiftPlan(row.requested_plan);
   if (!row.id || !isGiftRequestId(row.id) || !row.requester_user_id || !requested) return null;
   if (row.status !== "pending" && row.status !== "completed") return null;
   return {
     id: row.id,
     requester_user_id: row.requester_user_id,
     requested_plan: requested,
-    paid_plan: normalizePaidPlan(row.paid_plan),
+    paid_plan: asGiftPlan(row.paid_plan),
     status: row.status,
     created_at: row.created_at || new Date().toISOString(),
   };
 }
 
-export async function createGiftRequest(deviceId: string, plan: PaidPlan): Promise<GiftCreateResult> {
+export async function createGiftRequest(deviceId: string, plan: GiftPlan): Promise<GiftCreateResult> {
   const requester = requesterUserId(deviceId);
   const draft: GiftRequest = {
     id: crypto.randomUUID(),
@@ -129,7 +137,7 @@ export async function readGiftRequest(id: string): Promise<GiftRequest | null> {
   return memory.get(id) ?? null;
 }
 
-export async function completeGiftRequest(id: string, paidPlan: PaidPlan): Promise<GiftRequest | null> {
+export async function completeGiftRequest(id: string, paidPlan: GiftPlan): Promise<GiftRequest | null> {
   const current = await readGiftRequest(id);
   if (!current) return null;
   if (current.status === "completed") return current;

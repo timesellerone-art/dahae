@@ -19,12 +19,14 @@ import { resolveAdviceArea } from "@/lib/geo";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
 import { isStudyQuestion } from "@/lib/study-question";
+import { classifyExamImage } from "@/lib/exam-gate";
+import { consumeStudyCredit, studyBalance } from "@/lib/study-credits";
 import { hasActiveOnetaPass } from "@/lib/oneta-access";
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { presentStudy, speakMath } from "@/lib/math-text";
 import { STUDY_RETRY, studySpeech } from "@/lib/study-answer";
 import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
-import { ONETA_LOCK, PRECISE_FALLBACK_NOTICE, preciseMode, rememberPrecise } from "@/lib/precise-quota";
+import { PRECISE_FALLBACK_NOTICE, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword } from "@/lib/coupang";
@@ -36,6 +38,7 @@ import { parseSolveResult, SOLVE_RESPONSE_SCHEMA, stripDangerousCalls } from "@/
 import { cleanDeviceId } from "@/lib/device";
 import type { ActionMode, SolveCategory, SolveRequestBody, SolveResult } from "@/lib/types";
 
+const PRECISE_MODELS = ["gemini-3.1-pro-preview", "gemini-pro-latest"];
 const MODEL_LIST = "https://generativelanguage.googleapis.com/v1beta/models";
 const LIST_CACHE_MS = 60 * 60 * 1000;
 const GEMINI_TIMEOUT_MS = 3500;
@@ -306,27 +309,41 @@ export async function POST(request: Request) {
   const deviceId = cleanDeviceId(body.deviceId || request.headers.get("x-device-id"));
   const claimedPlan = request.headers.get("x-dahae-plan");
   const onetaActive = await hasActiveOnetaPass(deviceId);
-  if (isStudyQuestion(text) && !onetaActive && !UNLIMITED_TEST_MODE) {
-    return NextResponse.json({
-      requires_oneta_pass: true,
-      intent: "GENERAL_HELP",
-      summarySpeech: ONETA_LOCK,
-      displayTitle: "1타 스터디 패스",
-      displayBody: ONETA_LOCK,
-      riskLevel: "SAFE",
-      actions: [],
-      source: "guide",
-      category: "general",
-      lane: "study",
-      actionMode: "simple_qa",
-    });
+  const forceExam = body.forceExam === true;
+  const textStudy = !imageBase64 && isStudyQuestion(text);
+  let imageExam = false;
+  if (imageBase64 && !forceExam && process.env.GEMINI_API_KEY) {
+    imageExam = await classifyExamImage(process.env.GEMINI_API_KEY, imageBase64, mimeType || "image/jpeg");
   }
-  const quota = await assertQuota(deviceId, claimedPlan);
-  if (!quota.ok) {
-    return NextResponse.json(
-      { error: quota.message, code: "QUOTA", canReward: quota.canReward, offerGift: quota.offerGift },
-      { status: 429 },
-    );
+  const precise = Boolean(forceExam || imageExam || textStudy);
+  const offerExam = Boolean(imageBase64) && !precise;
+  if (precise && !UNLIMITED_TEST_MODE) {
+    const left = deviceId ? await studyBalance(deviceId) : 0;
+    if (left < 1) {
+      return NextResponse.json({
+        requires_study_credit: true,
+        studyCredits: 0,
+        intent: "GENERAL_HELP",
+        summarySpeech: "",
+        displayTitle: "문제 풀이권",
+        displayBody: "",
+        riskLevel: "SAFE",
+        actions: [],
+        source: "guide",
+        category: "general",
+        lane: "study",
+        actionMode: "simple_qa",
+      });
+    }
+  }
+  if (!precise) {
+    const quota = await assertQuota(deviceId, claimedPlan);
+    if (!quota.ok) {
+      return NextResponse.json(
+        { error: quota.message, code: "QUOTA", canReward: quota.canReward, offerGift: quota.offerGift },
+        { status: 429 },
+      );
+    }
   }
 
   let preciseKind: "oneta" | null = null;
@@ -362,7 +379,7 @@ export async function POST(request: Request) {
         locked.actions = locked.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
       }
     }
-    const lane =
+    const classified =
       result.lane ??
       classifyReplyLane({
         text,
@@ -370,6 +387,7 @@ export async function POST(request: Request) {
         itemName: locked.itemName,
         hasImage: usedImage,
       });
+    const lane = offerExam && classified === "study" ? "general" : classified;
     if (preciseFast) {
       if (!locked.displayBody.startsWith(PRECISE_FALLBACK_NOTICE)) {
         locked.displayBody = `${PRECISE_FALLBACK_NOTICE}\n\n${locked.displayBody}`;
@@ -381,7 +399,7 @@ export async function POST(request: Request) {
     if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
     const markedModel = preciseKind && !UNLIMITED_TEST_MODE ? `${model}|oneta-precise` : model;
-    await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
+    if (!precise) await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
     if (preciseKind && !UNLIMITED_TEST_MODE) rememberPrecise(deviceId);
     if (lane !== "product") {
       locked.actionCard = undefined;
@@ -395,7 +413,15 @@ export async function POST(request: Request) {
       locked.ttsSummary = locked.summarySpeech;
     }
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
-    return NextResponse.json({ ...locked, lane, remaining: quotaAfter.remaining });
+    const creditsLeft = precise && deviceId ? await studyBalance(deviceId) : undefined;
+    return NextResponse.json({
+      ...locked,
+      lane,
+      remaining: quotaAfter.remaining,
+      examOffer: offerExam || undefined,
+      preciseSolve: precise || undefined,
+      studyCredits: creditsLeft,
+    });
   };
 
   if (photoReplay) {
@@ -432,14 +458,8 @@ export async function POST(request: Request) {
     : [];
   const advice = body.advice === true;
   const userProfile = parseUserProfile(body.userProfile);
-  const study = isStudyQuestion(text);
-  let solveMode: "precise" | "fast" | "normal" = "normal";
-  if (study && (onetaActive || UNLIMITED_TEST_MODE)) {
-    const mode = UNLIMITED_TEST_MODE ? "precise" : await preciseMode(deviceId);
-    solveMode = mode;
-    preciseFast = mode === "fast";
-    if (mode === "precise") preciseKind = "oneta";
-  }
+  const study = isStudyQuestion(text) || precise;
+  let solveMode: "precise" | "fast" | "normal" = precise ? "precise" : "normal";
   const profileNote = userProfile
     ? profileInstruction(userProfile, text, solveMode === "normal" ? "normal" : solveMode)
     : study
@@ -463,7 +483,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "잠시 후 다시 말씀해 주세요." }, { status: 503 });
       }
       const examHit =
-        onetaActive && solveMode === "precise"
+        solveMode === "precise"
           ? await matchVerifiedExam({
               apiKey,
               text,
@@ -471,19 +491,50 @@ export async function POST(request: Request) {
               mimeType: hasImage ? mimeType : undefined,
             })
           : null;
-      const answered = await runAdviceAgent({
-        apiKey,
-        model,
-        text,
-        history,
-        profile: userProfile ? { ageGroup: userProfile.ageGroup, gender: userProfile.gender } : {},
-        profileNote,
-        deepStudy: study,
-        context: { lat: area?.lat, lng: area?.lng, sido: area?.sido, sigungu: area?.sigungu },
-        imageBase64: hasImage ? imageBase64 : undefined,
-        mimeType: hasImage ? mimeType : undefined,
-        examHit,
-      });
+      const ask = (chosen: string) =>
+        runAdviceAgent({
+          apiKey,
+          model: chosen,
+          text,
+          history,
+          profile: userProfile ? { ageGroup: userProfile.ageGroup, gender: userProfile.gender } : {},
+          profileNote: offerExam
+            ? "이 사진은 시험 문제가 아니다. 요약, 번역, 설명만 하고 5단 풀이는 하지 마라."
+            : profileNote,
+          deepStudy: precise,
+          plainPhoto: offerExam,
+          context: { lat: area?.lat, lng: area?.lng, sido: area?.sido, sigungu: area?.sigungu },
+          imageBase64: hasImage ? imageBase64 : undefined,
+          mimeType: hasImage ? mimeType : undefined,
+          examHit,
+        });
+      let answered = precise ? null : await ask(model);
+      if (!answered) {
+        for (const chosen of PRECISE_MODELS) {
+          answered = await ask(chosen);
+          if (answered.reply !== STUDY_RETRY) break;
+        }
+      }
+      if (!answered || (precise && answered.reply === STUDY_RETRY)) answered = await ask(model);
+      if (precise && !UNLIMITED_TEST_MODE && answered.reply !== STUDY_RETRY) {
+        const spent = deviceId ? await consumeStudyCredit(deviceId) : false;
+        if (!spent) {
+          return NextResponse.json({
+            requires_study_credit: true,
+            studyCredits: 0,
+            intent: "GENERAL_HELP",
+            summarySpeech: "",
+            displayTitle: "문제 풀이권",
+            displayBody: "",
+            riskLevel: "SAFE",
+            actions: [],
+            source: "guide",
+            category: "general",
+            lane: "study",
+            actionMode: "simple_qa",
+          });
+        }
+      }
       preferModel(apiKey, answered.model);
       if ((hasImage || study) && answered.reply === STUDY_RETRY) {
         console.error("advice returned study retry", { hasImage, study });

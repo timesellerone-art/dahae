@@ -7,7 +7,8 @@ import { useDahaeStack } from "@/lib/dahae-history";
 import { readPendingShare, sharedText } from "@/lib/share-client";
 import { getDeviceId } from "@/lib/device";
 import { FREE_DAILY_LIMIT, type PaidPlan } from "@/lib/constants";
-import { ONETA_COMPARE, PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
+import { PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
+import { STUDY_PACKS, studyPackById } from "@/lib/study-packs";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
@@ -19,7 +20,6 @@ import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
 import { useAccount, useAuthResume } from "@/components/account-provider";
 import { ProfileSheet } from "@/components/profile-sheet";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
-import { ONETA_LOCK } from "@/lib/precise-quota";
 import { SHOW_TEST_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
@@ -70,6 +70,7 @@ type Bubble = {
   actionCard?: AdviceActionCard;
   shop?: Shop;
   onetaLock?: boolean;
+  examOffer?: boolean;
   lane?: "product" | "study" | "living" | "general";
   speech?: string;
   photo?: Shot;
@@ -155,7 +156,13 @@ export function AdviceChat() {
   const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
   const resumePay = useCallback((pending: AuthPending) => {
     if (pending.kind !== "pay" || pending.returnTo !== "/") return;
-    const plan = PLAN_CARDS.find((item) => item.id === pending.planId);
+    const monthly = PLAN_CARDS.find((item) => item.id === pending.planId);
+    const pack = studyPackById(pending.planId);
+    const plan = monthly
+      ? { id: monthly.id, amount: monthly.amount, orderName: monthly.orderName, label: monthly.label }
+      : pack
+        ? { id: pack.id, amount: pack.amount, orderName: pack.orderName, label: pack.label }
+        : null;
     if (plan) void payRef.current(plan);
   }, []);
   useAuthResume(resumePay);
@@ -178,6 +185,10 @@ export function AdviceChat() {
     void payRef.current(plan);
   }
   function queueAssistant(bubble: Bubble) {
+    if (bubble.lane === "study") {
+      window.speechSynthesis?.cancel();
+      setIsSpeaking(false);
+    }
     if (adBlocking.current) {
       pendingReply.current = bubble;
       return;
@@ -210,7 +221,21 @@ export function AdviceChat() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [savedProfile, setSavedProfile] = useState<UserProfile | null>(null);
-  const pendingProfileSend = useRef<{ raw: string; image?: Shot | null } | null>(null);
+  const pendingProfileSend = useRef<{ raw: string; image?: Shot | null; forceExam?: boolean } | null>(null);
+  const [creditOpen, setCreditOpen] = useState(false);
+  const [studyCredits, setStudyCredits] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetch(`/api/study-credits?deviceId=${encodeURIComponent(getDeviceId())}`)
+      .then((response) => response.json())
+      .then((data: { credits?: number }) => {
+        if (active && typeof data.credits === "number") setStudyCredits(data.credits);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [profileOpen, creditOpen]);
   const orbPress = useRef({ timer: 0, start: 0, long: false, handled: false });
   const recRef = useRef<SpeechRec | null>(null);
   const silenceTimer = useRef(0);
@@ -298,11 +323,11 @@ export function AdviceChat() {
   useEffect(() => {
     if (planOpen) {
       const list = plansForAge(savedProfile?.ageGroup);
-      setSelectedPlan(savedProfile?.ageGroup === "10대" ? list[0] : (list.find((plan) => plan.id === "together") ?? list[0]));
+      setSelectedPlan(list.find((plan) => plan.id === "together") ?? list[0]);
     }
   }, [planOpen, savedProfile]);
 
-  async function begPass(planId: PaidPlan = selectedPlan.id) {
+  async function begPass(planId: string = selectedPlan.id) {
     setBegNote("");
     setLockNote("");
     const response = await fetch("/api/gift-request", {
@@ -326,7 +351,7 @@ export function AdviceChat() {
       return;
     }
     const url = `${window.location.origin}/gift/${data.id}`;
-    const text = `OBRA ${metalLabel(planId)} 이용권을 부탁해요.`;
+    const text = `OBRA ${metalLabel(planId as PaidPlan)} 이용권을 부탁해요.`;
     try {
       await navigator.clipboard.writeText(url);
       setBegNote("링크를 복사했어요.");
@@ -344,13 +369,42 @@ export function AdviceChat() {
     }
   }
 
+  async function begStudy() {
+    setBegNote("");
+    const response = await fetch("/api/gift-request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceId: getDeviceId(), plan: "study_1" }),
+    });
+    const data = (await response.json().catch(() => null)) as { id?: string; error?: string } | null;
+    if (!response.ok || !data?.id) {
+      setBegNote(data?.error || "링크를 만들지 못했어요.");
+      return;
+    }
+    const url = `${window.location.origin}/gift/${data.id}`;
+    const text = "OBRA 문제 풀이권을 부탁해요.";
+    try {
+      await navigator.clipboard.writeText(url);
+      setBegNote("링크를 복사했어요.");
+    } catch {
+      setBegNote(url);
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "OBRA 문제 풀이권", text, url });
+      } catch {
+        // 공유 시트를 닫아도 복사된 링크는 남긴다.
+      }
+    }
+  }
+
   function commitProfile(next: UserProfile) {
     setSavedProfile(next);
     setProfileOpen(false);
     void syncUserProfile(next);
     const pending = pendingProfileSend.current;
     pendingProfileSend.current = null;
-    if (pending) void send(pending.raw, pending.image);
+    if (pending) void send(pending.raw, pending.image, { forceExam: pending.forceExam });
   }
 
   function paidPlan() {
@@ -560,16 +614,18 @@ export function AdviceChat() {
     openCamera();
   }
 
-  async function send(raw: string, imageOverride?: Shot | null) {
+  async function send(raw: string, imageOverride?: Shot | null, options?: { forceExam?: boolean }) {
     const spoken = raw.trim();
     const image = imageOverride === undefined ? shot : imageOverride;
+    const forceExam = options?.forceExam === true;
     if ((!spoken && !image) || busy) return;
     if (!readUserProfile()) {
-      pendingProfileSend.current = { raw: spoken, image };
+      pendingProfileSend.current = { raw: spoken, image, forceExam };
       setProfileOpen(true);
       return;
     }
-    if (!UNLIMITED_TEST_MODE && !paidPlan() && adFreeLeft() <= 0) {
+    const studyIntent = forceExam || isStudyQuestion(spoken);
+    if (!image && !studyIntent && !UNLIMITED_TEST_MODE && !paidPlan() && adFreeLeft() <= 0) {
       if (spoken) setDraft(spoken);
       setPlanOpen(true);
       return;
@@ -598,30 +654,34 @@ export function AdviceChat() {
         imageBase64: image?.base64,
         imageMimeType: image?.mimeType,
         history,
-        timeoutMs: isStudyQuestion(spoken) || image ? 150000 : 45000,
+        timeoutMs: forceExam || isStudyQuestion(spoken) || image ? 150000 : 45000,
         advice: true,
         location,
         userProfile: readUserProfile() ?? undefined,
+        forceExam,
       });
-      if (result.requires_oneta_pass) {
-        queueAssistant({ role: "assistant", text: ONETA_LOCK, onetaLock: true, lane: "study" });
+      if (typeof result.studyCredits === "number") setStudyCredits(result.studyCredits);
+      if (result.requires_study_credit) {
+        setStudyCredits(0);
+        setCreditOpen(true);
         return;
       }
-      if (!UNLIMITED_TEST_MODE && !paidPlan()) {
+      if (!result.preciseSolve && !UNLIMITED_TEST_MODE && !paidPlan()) {
         const next = Math.max(0, adFreeLeft() - 1);
         applyFreeRemaining(next);
         setDots(next);
       }
       const reply = adviceReply(result);
-      const photoTurn = Boolean(image?.base64) || spoken.includes("이 사진이 무엇인지") || spoken.includes("사진을 첨부");
-      if ((photoTurn || isStudyQuestion(spoken)) && /지역이나 찾고 싶은 이름/.test(reply.text)) {
+      const studyTurn = forceExam || isStudyQuestion(spoken);
+      if (studyTurn && /지역이나 찾고 싶은 이름/.test(reply.text)) {
         reply.text = STUDY_RETRY;
         reply.lane = "study";
         reply.quickReplies = [];
         reply.actionCard = undefined;
         reply.shop = undefined;
       }
-      if (reply.lane === "study" && image) reply.photo = image;
+      if (image && (reply.lane === "study" || result.examOffer)) reply.photo = image;
+      if (result.examOffer) reply.examOffer = true;
       reply.shop = reply.lane === "study" ? undefined : shopFor(spoken, image, reply);
       if (!reply.shop && !reply.actionCard) {
         reply.text = dropFalseLink(reply.text) || "이번 질문만 기준으로 답했어요.";
@@ -642,7 +702,7 @@ export function AdviceChat() {
       queueAssistant(reply);
     } catch (error) {
       const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
-      const studyTurn = Boolean(image?.base64) || isStudyQuestion(spoken) || spoken.includes("이 사진이 무엇인지") || spoken.includes("사진을 첨부");
+      const studyTurn = forceExam || isStudyQuestion(spoken);
       console.error("solve failed", error);
       if (!UNLIMITED_TEST_MODE && quota) {
         if (adBlocking.current) planAfterAd.current = true;
@@ -690,7 +750,7 @@ export function AdviceChat() {
     let opened = false;
     if (typeof navigator.share === "function") {
       try {
-        await navigator.share({ title: "OBRA 1타 AI 정밀 풀이", text: preview || "1타 강사 정밀 풀이", url });
+        await navigator.share({ title: "OBRA 정밀 풀이", text: preview || "정밀 풀이", url });
         opened = true;
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
@@ -845,31 +905,7 @@ export function AdviceChat() {
                 <p className="mt-5 text-center text-xs text-white/40">{statusText || "탭하여 촬영 · 꾹 눌러 말하기"}</p>
               )}
               {shot ? <p className="mt-4 text-[12px] text-[#9CA3AF]">사진이 첨부됐어요</p> : null}
-              {latest?.onetaLock ? (
-                <div className="mt-10 w-full max-w-[420px] rounded-3xl border border-[#2DD4BF]/40 bg-[#0B1218] px-5 py-5 shadow-[0_18px_48px_rgba(0,0,0,0.45)]">
-                  <p className="text-[15px] leading-relaxed font-medium break-keep text-[#F3F4F6]">{ONETA_LOCK}</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const plan = PLAN_CARDS.find((item) => item.id === "oneta_pass");
-                      if (!plan) return;
-                      setSelectedPlan(plan);
-                      payPlan(plan);
-                    }}
-                    className="mt-4 w-full rounded-full bg-[#2DD4BF] py-3 text-[15px] font-semibold text-[#07090E]"
-                  >
-                    1타 스터디 패스 구독하기 (월 39,900원)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void begPass("oneta_pass")}
-                    className="mt-2 w-full rounded-full bg-[rgba(226,232,240,0.08)] py-3 text-[15px] font-medium text-[#E2E8F0]"
-                  >
-                    부모님·친구에게 이용권 조르기
-                  </button>
-                  {lockNote ? <p className="mt-2 text-center text-[12px] break-all text-[#9CA3AF]">{lockNote}</p> : null}
-                </div>
-              ) : latest ? (
+              {latest ? (
                 <div className="mt-10 w-full max-w-[420px]">
                   <div className="flex items-start gap-3">
                     {latest.lane === "study" ? (
@@ -893,6 +929,15 @@ export function AdviceChat() {
                       />
                     </button>
                   </div>
+                  {latest.examOffer && latest.photo ? (
+                    <button
+                      type="button"
+                      onClick={() => void send(PHOTO_PROMPT, latest.photo, { forceExam: true })}
+                      className="mt-3 block text-left text-[11px] font-medium text-white/35"
+                    >
+                      혹시 시험 문제인가요? 정밀 풀이로 보기
+                    </button>
+                  ) : null}
                   {chips.length ? (
                     <div className="mt-5 flex flex-wrap gap-2">
                       {chips.map((chip) => (
@@ -927,9 +972,8 @@ export function AdviceChat() {
                         </button>
                       </div>
                       {shareNote ? <p className="mt-2 text-center text-[13px] break-all text-[#7CE0C3]">{shareNote}</p> : null}
-                      <p className="mt-4 text-[14px] leading-snug text-[#F3F4F6]">1타 강사 정밀 풀이는 1타 스터디 패스에서 이어져요.</p>
-                      <button type="button" onClick={() => void begPass("oneta_pass")} className="mt-2 text-[15px] font-medium text-[#2DD4BF]">
-                        1타 스터디 패스 조르기
+                      <button type="button" onClick={() => void begStudy()} className="mt-4 text-[13px] font-medium text-white/45">
+                        친구·부모님께 풀이권 조르기
                       </button>
                     </div>
                   ) : null}
@@ -963,6 +1007,7 @@ export function AdviceChat() {
             <ProfileSheet
               initial={readUserProfile()}
               required={!readUserProfile()}
+              credits={studyCredits}
               onSave={commitProfile}
               onClose={() => setProfileOpen(false)}
             />
@@ -977,6 +1022,50 @@ export function AdviceChat() {
               }}
             />
           ) : null}
+      {creditOpen ? (
+        <div className="fixed inset-0 z-[95] flex items-end bg-black/50" onClick={() => setCreditOpen(false)}>
+          <div
+            className="flex max-h-[88%] w-full flex-col overflow-y-auto rounded-t-3xl bg-[rgba(7,9,14,0.94)] px-5 pt-4 pb-[max(20px,env(safe-area-inset-bottom))]"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="credit-sheet-title"
+          >
+            <div className="flex items-center justify-between">
+              <h3 id="credit-sheet-title" className="text-[16px] font-semibold text-[#F3F4F6]">
+                문제 풀이권
+              </h3>
+              <button type="button" aria-label="닫기" onClick={() => setCreditOpen(false)} className="text-[#9CA3AF]">
+                <X aria-hidden size={18} strokeWidth={1.5} />
+              </button>
+            </div>
+            <div className="mt-4 flex flex-col gap-2">
+              {STUDY_PACKS.map((pack) => (
+                <button
+                  key={pack.id}
+                  type="button"
+                  onClick={() => {
+                    setCreditOpen(false);
+                    payPlan({ id: pack.id, amount: pack.amount, orderName: pack.orderName, label: pack.label });
+                  }}
+                  className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-left"
+                >
+                  <p className="text-[15px] font-semibold text-[#F3F4F6]">
+                    {pack.label}
+                    {pack.badge ? <span className="ml-2 text-[11px] font-medium text-[#F5D061]">{pack.badge}</span> : null}
+                  </p>
+                  <p className="mt-1 text-[18px] font-semibold text-[#7CE0C3]">{pack.amount.toLocaleString("ko-KR")}원</p>
+                  <p className="mt-1 text-[12px] text-[#9CA3AF]">+{pack.credits}회 · 구매일로부터 180일</p>
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => void begStudy()} className="mt-4 text-[14px] font-medium text-[#2DD4BF]">
+              친구·부모님께 풀이권 조르기
+            </button>
+            {begNote ? <p className="mt-2 text-[12px] break-all text-[#9CA3AF]">{begNote}</p> : null}
+          </div>
+        </div>
+      ) : null}
       {planOpen ? (
             <div className="fixed inset-0 z-[90] flex items-end bg-black/50" onClick={() => setPlanOpen(false)}>
               <div
@@ -994,9 +1083,6 @@ export function AdviceChat() {
                     <X aria-hidden size={18} strokeWidth={1.5} />
                   </button>
                 </div>
-                {savedProfile?.ageGroup === "10대" ? (
-                  <p className="mt-3 text-[13px] leading-snug text-[#F5D061]">{ONETA_COMPARE}</p>
-                ) : null}
                 <div className="mt-4 flex flex-col gap-2">
                   {plansForAge(savedProfile?.ageGroup).map((plan) => {
                     const picked = selectedPlan.id === plan.id;

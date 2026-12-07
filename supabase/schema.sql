@@ -155,7 +155,7 @@ create table if not exists public.orba_accounts (
 
 alter table public.orba_accounts enable row level security;
 
--- 1타 오답노트. 공유 public.users 는 변경하지 않고 이 테이블만 추가한다.
+-- 정밀 풀이 오답노트. 공유 public.users 는 변경하지 않고 이 테이블만 추가한다.
 create table if not exists public.study_wrong_notes (
   id uuid primary key,
   user_id uuid not null,
@@ -175,3 +175,18 @@ create index if not exists study_wrong_notes_user_idx
   on public.study_wrong_notes (user_id, created_at desc);
 
 alter table public.study_wrong_notes enable row level security;
+
+-- 문제 풀이권. 공유 public.users 는 변경하지 않고 이 테이블만 추가한다.
+-- 신규 기기는 첫 조회 때 1회(180일)를 넣고, 구매분은 구매일로부터 180일이다.
+create table if not exists public.study_credit_grants (
+  id uuid primary key default gen_random_uuid(),
+  device_id text not null,
+  remaining integer not null check (remaining >= 0),
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists study_credit_grants_device_idx
+  on public.study_credit_grants (device_id, expires_at);
+
+alter table public.study_credit_grants enable row level security;

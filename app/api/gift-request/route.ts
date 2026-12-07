@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { normalizePaidPlan } from "@/lib/gift-labels";
 import { createGiftRequest } from "@/lib/gift-requests";
+import { studyPackById } from "@/lib/study-packs";
 
 export async function POST(request: Request) {
   try {
@@ -9,7 +10,7 @@ export async function POST(request: Request) {
       requesterUserId?: string;
       plan?: string;
     } | null;
-    const plan = normalizePaidPlan(body?.plan);
+    const plan = studyPackById(body?.plan)?.id ?? normalizePaidPlan(body?.plan);
     if (!plan) {
       return NextResponse.json({ error: `요금제를 확인하지 못했어요. (${body?.plan ?? ""})` }, { status: 400 });
     }

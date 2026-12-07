@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
-import { ONETA_DAILY_PRECISE, PLUS_DAILY_LIMIT, PLUS_MONTHLY_LIMIT, TOGETHER_DAILY_LIMIT, TOGETHER_MONTHLY_LIMIT } from "@/lib/constants";
+import { PLUS_DAILY_LIMIT, PLUS_MONTHLY_LIMIT, TOGETHER_DAILY_LIMIT, TOGETHER_MONTHLY_LIMIT } from "@/lib/constants";
 import { getDeviceId } from "@/lib/device";
 import { setActivePlan } from "@/lib/local-store";
 
@@ -35,6 +35,15 @@ function confirmPayment(paymentKey: string, orderId: string, amount: string, gif
     if (!response.ok || !data.currentPeriodEnd) {
       return { ok: false, message: data.error || "결제 확인에 실패했어요.", connectCode: null };
     }
+    if (typeof data.plan === "string" && data.plan.startsWith("study_")) {
+      return {
+        ok: true,
+        connectCode: null,
+        message: giftRequestId
+          ? "문제 풀이권을 선물했어요. 구매일로부터 180일 동안 쓸 수 있어요."
+          : "문제 풀이권을 넣었어요. 구매일로부터 180일 동안 쓸 수 있어요.",
+      };
+    }
     const active =
       data.plan === "unlimited" ? "together_unlimited" : data.plan === "plus" || data.plan === "together" || data.plan === "together_unlimited" || data.plan === "oneta_pass" ? data.plan : null;
     if (!giftRequestId && active) setActivePlan(active, data.currentPeriodEnd);
@@ -44,7 +53,7 @@ function confirmPayment(paymentKey: string, orderId: string, amount: string, gif
       message: giftRequestId
         ? "선물 결제를 완료했어요. 요청하신 분의 이용권이 결제된 등급으로 켜졌어요."
         : active === "oneta_pass"
-          ? `1타 스터디 패스를 켰어요. 전 과목 1타 정밀 풀이를 하루 ${ONETA_DAILY_PRECISE}회 쓸 수 있어요.`
+          ? "정밀 풀이 패스를 켰어요."
           : active === "together_unlimited"
             ? "투게더 무제한을 켰어요. 광고 없이 횟수 제한 없이 쓸 수 있어요."
             : active === "together"

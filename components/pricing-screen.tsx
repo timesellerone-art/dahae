@@ -22,9 +22,6 @@ import {
   TOGETHER_PRICE,
   TOGETHER_UNLIMITED_ORDER_NAME,
   TOGETHER_UNLIMITED_PRICE,
-  ONETA_ORDER_NAME,
-  ONETA_PRICE,
-  ONETA_DAILY_PRECISE,
 } from "@/lib/constants";
 import type { AuthPending } from "@/lib/account";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
@@ -46,13 +43,6 @@ const unlimitedPlan: CheckoutPlan = {
   orderName: TOGETHER_UNLIMITED_ORDER_NAME,
   label: "투게더 무제한",
 };
-const onetaPlan: CheckoutPlan = {
-  id: "oneta_pass",
-  amount: ONETA_PRICE,
-  orderName: ONETA_ORDER_NAME,
-  label: "1타 스터디 패스",
-};
-
 function Perk({ children, light = false }: { children: React.ReactNode; light?: boolean }) {
   return (
     <li className="flex items-start gap-2.5">
@@ -91,7 +81,7 @@ export function PricingScreen() {
   }, []);
   const resumePay = useCallback((pending: AuthPending) => {
     if (pending.kind !== "pay" || pending.returnTo !== "/pricing") return;
-    const plan = [plusPlan, togetherPlan, unlimitedPlan, onetaPlan].find((item) => item.id === pending.planId);
+    const plan = [plusPlan, togetherPlan, unlimitedPlan].find((item) => item.id === pending.planId);
     if (plan) void payRef.current(plan);
   }, []);
   useAuthResume(resumePay);
@@ -188,25 +178,11 @@ export function PricingScreen() {
             투게더 무제한 시작하기
           </button>
         </article>
-        <article className="rounded-[28px] bg-[#10211C] p-5 text-white">
-          <h2 className="text-[24px] font-black tracking-[-0.04em]">1타 스터디 패스</h2>
-          <p className="mt-2 text-[28px] leading-none font-black tracking-[-0.04em] text-[#7CE0C3]">
-            월 {ONETA_PRICE.toLocaleString("ko-KR")}원
-          </p>
-          <ul className="mt-4 flex flex-col gap-2.5">
-            <Perk light>전 과목 1타 강사 정밀 풀이 1일 {ONETA_DAILY_PRECISE}회</Perk>
-            <Perk light>평가원 기출 DB · 오답노트 · 5초 광고 제거</Perk>
-            <Perk light>{PLAN_TERM}</Perk>
-          </ul>
-          <button type="button" onClick={() => payPlan(onetaPlan)} className={`${GREEN_BUTTON} mt-4`}>
-            1타 스터디 패스 시작하기
-          </button>
-        </article>
         <TossCheckout
           orderPrefix=""
           successUrl="/pricing/success"
           failUrl="/pricing/fail"
-          plans={[plusPlan, togetherPlan, unlimitedPlan, onetaPlan]}
+          plans={[plusPlan, togetherPlan, unlimitedPlan]}
           buttonless
           onPayRef={bindPay}
         />

@@ -9,7 +9,7 @@ import { studyShareBlurb } from "@/lib/study-share-text";
 
 export const instant = false;
 
-const TITLE = "OBRA 1타 AI 정밀 풀이";
+const TITLE = "OBRA 정밀 풀이";
 
 function pageOrigin(host: string | null, proto: string | null): string {
   if (host) return `${proto === "http" ? "http" : "https"}://${host}`;
@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   await connection();
   const { id } = await params;
   const share = await readStudyShare(id);
-  const description = share ? studyShareBlurb(share.question, share.answer) : "학습 문제의 1타 강사 정밀 풀이";
+  const description = share ? studyShareBlurb(share.question, share.answer) : "학습 문제의 정밀 풀이";
   const headerList = await headers();
   const origin = pageOrigin(headerList.get("x-forwarded-host") || headerList.get("host"), headerList.get("x-forwarded-proto"));
   return {
@@ -43,7 +43,7 @@ function ShareCta() {
       href="/"
       className="mt-10 flex min-h-14 w-full items-center justify-center rounded-full bg-[#2DD4BF] px-4 text-center text-[17px] leading-snug font-semibold text-[#07090E]"
     >
-      나도 모르는 문제 찍어서 1타 해설 받기 →
+      나도 모르는 문제 찍어서 정밀 풀이 받기 →
     </Link>
   );
 }

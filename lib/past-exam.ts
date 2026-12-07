@@ -32,7 +32,7 @@ export type ExamHit = {
 };
 
 export function officialExamSentence(answer: string): string {
-  return `이 문제는 평가원 공식 기출이며 확정 정답은 [${answer}]이다. 반드시 이 정답을 기준으로 1타 강사 풀이를 전개하라`;
+  return `이 문제는 평가원 공식 기출이며 확정 정답은 [${answer}]이다. 반드시 이 정답을 기준으로 정밀 풀이를 전개하라`;
 }
 
 export function enforceOfficialExam(reply: string, answer: string): string {

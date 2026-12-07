@@ -12,7 +12,7 @@ import {
   type PaidPlan,
 } from "@/lib/constants";
 
-export const ONETA_COMPARE = "월 100만 원 학원비 대신 39,900원으로 24시간 1타 정밀 풀이";
+export const ONETA_COMPARE = "월 100만 원 학원비 대신 문제 풀이권으로 정밀 풀이";
 export const PLAN_TERM = "월간 이용권 (결제일로부터 30일)";
 
 export type CatalogPlan = {
@@ -49,14 +49,11 @@ export const PLAN_CARDS: CatalogPlan[] = [
     id: "oneta_pass",
     amount: ONETA_PRICE,
     orderName: ONETA_ORDER_NAME,
-    label: "1타 스터디 패스",
-    detail: `전 과목 1타 정밀 풀이 1일 60회 + 평가원 기출 DB + 오답노트 + 5초 광고 제거 · ${PLAN_TERM}`,
+    label: "정밀 풀이 패스",
+    detail: `전 과목 정밀 풀이 1일 60회 + 평가원 기출 DB + 오답노트 + 5초 광고 제거 · ${PLAN_TERM}`,
   },
 ];
 
-export function plansForAge(ageGroup?: string | null): CatalogPlan[] {
-  if (ageGroup !== "10대") return PLAN_CARDS;
-  const featured = PLAN_CARDS.find((plan) => plan.id === "oneta_pass");
-  if (!featured) return PLAN_CARDS;
-  return [featured, ...PLAN_CARDS.filter((plan) => plan.id !== "oneta_pass")];
+export function plansForAge(_ageGroup?: string | null): CatalogPlan[] {
+  return PLAN_CARDS.filter((plan) => plan.id !== "oneta_pass");
 }
