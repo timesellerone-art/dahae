@@ -16,10 +16,10 @@ export const PRODUCT_RECOMMEND_RULE = `추천 규칙:
 장소/카페/식당/병원 추천:
 - "근처 카페가 좋아요"처럼 매장명 없는 말로 끝내지 마라.
 - 질문 목적(카공, 대화, 디저트, 가성비 등)에 맞는 실제 브랜드·매장명 또는 지역 대표 장소 2~3곳을 번호로 적어라. 각 곳은 분위기, 좌석, 대표 메뉴 같은 특징을 한 줄로 적어라.
-- 사용자가 지역명을 말했거나 서버 조회 JSON에 실제 상호가 있으면 그 이름과 도로명 주소만 적고, action_keyword에는 상호명만 넣는다.
+- 사용자가 지역명을 말했거나 서버 조회 JSON에 실제 상호가 있으면 그 매장의 이름과 주소만 적는다. 사용자 GPS 시·도를 다른 지역 매장에 붙이지 마라.
 - 지역명도 좌표도 없으면 동네를 추측하지 마라. 전국 브랜드로 대신 채우지 마라.
-- 마지막 줄은 "1순위: 장소명"이다.
-- action_type은 "place"다. action_keyword는 1순위 상호명만이다. action_query는 조회된 시·군·구와 읍·면·동, 또는 도로명주소에 그 상호명을 붙인 검색어다. 상호명만 넣지 마라. 예: action_keyword "원광한약국", action_query "충청남도 아산시 모종동 원광한약국". 지역이 조회되지 않았으면 action_type은 none이다. coupang_keyword는 빈 문자열, actionCard는 null이다.
+- 본문에 "1순위:"를 쓰지 마라. action_keyword는 상호명만이다.
+- action_type은 "place"다. action_query는 그 매장 주소의 시·군·구와 상호명만 붙인다. 시·도 이름은 빼라. 예: action_keyword "마블식당", action_query "서초구 마블식당". action_keyword "온궁한정식", action_query "아산시 온궁한정식". 매장 주소가 없으면 action_type은 none이다. coupang_keyword는 빈 문자열, actionCard는 null이다.
 본문에 링크, 버튼, 제휴, 지도 안내는 쓰지 마라.
 shopping이면 action_query와 action_keyword는 1순위 제품명이다. video면 둘 다 영상 검색어다. none이나 null이면 둘 다 빈 값이다. place의 action_query는 지역이 붙은 검색어이고 action_keyword는 상호명이다.
 secondary_action_type은 shopping, place, null 중 하나다. 버튼이 없으면 action_type과 secondary_action_type을 null로 둔다. 억지로 버튼을 붙이지 마라.
