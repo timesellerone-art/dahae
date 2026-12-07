@@ -59,6 +59,10 @@ async function renderJpeg(source: CanvasImageSource, width: number, height: numb
   }, targetWidth, targetHeight, quality);
 }
 
+const SHUTTER_MAX_EDGE = 3072;
+const SHUTTER_QUALITY = 0.92;
+const SHUTTER_TARGET_BYTES = 3_200_000;
+
 export async function jpegFromSource(
   source: CanvasImageSource,
   width: number,
@@ -71,6 +75,23 @@ export async function jpegFromSource(
   for (let step = 0; step < 2 && jpegBytes(result.base64) > CAPTURE_TARGET_BYTES; step += 1) {
     quality = Math.max(0.78, quality - 0.06);
     if (step === 1) edge = 1792;
+    result = await renderJpeg(source, width, height, edge, quality);
+  }
+  return result;
+}
+
+export async function jpegFromCapture(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+): Promise<{ base64: string; mimeType: "image/jpeg" }> {
+  if (width < 1 || height < 1) throw new Error("empty");
+  let edge = SHUTTER_MAX_EDGE;
+  let quality = SHUTTER_QUALITY;
+  let result = await renderJpeg(source, width, height, edge, quality);
+  for (let step = 0; step < 2 && jpegBytes(result.base64) > SHUTTER_TARGET_BYTES; step += 1) {
+    quality = Math.max(0.86, quality - 0.03);
+    if (step === 1) edge = 2560;
     result = await renderJpeg(source, width, height, edge, quality);
   }
   return result;

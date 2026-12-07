@@ -97,6 +97,44 @@ button {
   animation: dahae-ring 1.5s ease-out infinite;
 }
 
+.obra-wave {
+  border: 1.5px solid rgba(156, 226, 204, 0.7);
+  box-shadow: 0 0 28px rgba(45, 212, 191, 0.35);
+  animation: obra-wave 2.4s ease-out infinite;
+}
+
+@keyframes obra-wave {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+.obra-wave-bar {
+  width: 3px;
+  height: 40px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, #9ce2cc 100%);
+  transform-origin: center;
+  animation: obra-wave-bar 0.95s ease-in-out infinite;
+}
+
+@keyframes obra-wave-bar {
+  0%,
+  100% {
+    transform: scaleY(0.22);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
 @keyframes dahae-eq {
   0%,
   100% {
@@ -316,6 +354,8 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .listening-dot,
   .pulse-ring,
+  .obra-wave,
+  .obra-wave-bar,
   .eq-bar,
   .listen-caret,
   .ad-marquee,

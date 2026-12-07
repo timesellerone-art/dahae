@@ -2,7 +2,7 @@
 
 import { Camera, Images, SwitchCamera, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { compressCaptureFile, jpegFromSource } from "@/lib/image";
+import { compressCaptureFile, jpegFromCapture } from "@/lib/image";
 
 type Facing = "environment" | "user";
 type Phase = "starting" | "live" | "fallback";
@@ -55,10 +55,23 @@ function acquireCamera(facing: Facing): Promise<MediaStream> {
   }
   const devices = navigator.mediaDevices;
   if (!devices?.getUserMedia) return Promise.reject(new Error("camera-unavailable"));
-  const request = devices.getUserMedia({
-    audio: false,
-    video: { facingMode: { ideal: facing } },
-  });
+  const request = devices
+    .getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: facing },
+        width: { ideal: 3840 },
+        height: { ideal: 2160 },
+      },
+    })
+    .catch((error: unknown) => {
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") throw error;
+      return devices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: facing } },
+      });
+    });
   openingCamera = request;
   openingFacing = facing;
   return request.then(
@@ -102,6 +115,31 @@ function releaseCameraNow() {
   openingFacing = null;
   stopStream(heldCamera?.stream ?? null);
   heldCamera = null;
+}
+
+type StillCamera = {
+  takePhoto: () => Promise<Blob>;
+};
+
+async function captureStill(video: HTMLVideoElement, stream: MediaStream | null) {
+  const track = stream?.getVideoTracks().find((item) => item.readyState === "live");
+  const Still = (window as Window & { ImageCapture?: new (track: MediaStreamTrack) => StillCamera }).ImageCapture;
+  if (track && Still) {
+    try {
+      const blob = await new Still(track).takePhoto();
+      if (blob.size > 0) {
+        const bitmap = await createImageBitmap(blob);
+        try {
+          return await jpegFromCapture(bitmap, bitmap.width, bitmap.height);
+        } finally {
+          bitmap.close();
+        }
+      }
+    } catch {
+      // 기기 사진 촬영이 없으면 미리보기 프레임으로 남긴다.
+    }
+  }
+  return jpegFromCapture(video, video.videoWidth, video.videoHeight);
 }
 
 let shutterCtx: AudioContext | null = null;
@@ -252,7 +290,7 @@ export function InAppCameraModal({
     window.setTimeout(() => setFlash(false), 200);
     window.setTimeout(() => setPressed(false), 220);
     try {
-      const photo = await jpegFromSource(video, video.videoWidth, video.videoHeight);
+      const photo = await captureStill(video, streamRef.current);
       setFreezeUrl(`data:image/jpeg;base64,${photo.base64}`);
       release();
       await new Promise((resolve) => window.setTimeout(resolve, 400));
