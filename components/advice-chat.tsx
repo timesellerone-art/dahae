@@ -436,7 +436,7 @@ export function AdviceChat() {
     const markVoice = () => {
       setVoicing(true);
       window.clearTimeout(voiceTimer.current);
-      voiceTimer.current = window.setTimeout(() => setVoicing(false), 500);
+      voiceTimer.current = window.setTimeout(() => setVoicing(false), 350);
     };
     const armSilence = () => {
       window.clearTimeout(silenceTimer.current);
@@ -457,7 +457,7 @@ export function AdviceChat() {
       const live = `${finalText}${interim}`.trim();
       spoken = `${carried} ${live}`.replace(/\s+/g, " ").trim();
       setHeard(spoken);
-      if (live) markVoice();
+      if (interim.trim()) markVoice();
       if (spoken) armSilence();
     };
     recognition.onerror = (event) => {
@@ -827,8 +827,9 @@ export function AdviceChat() {
                 onContextMenu={(event) => event.preventDefault()}
                 className={`relative flex h-[280px] w-[280px] shrink-0 touch-none items-center justify-center rounded-full ${flat}`}
               >
-                <span aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
-                <span aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
+                <span aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
+                <span aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
+                {voicing ? <span aria-hidden className="obra-gloss pointer-events-none absolute inset-0 rounded-full" /> : null}
                 <span className="pointer-events-none relative z-10 inline-block pl-[0.28em] drop-shadow-[0_1px_1px_rgba(6,28,24,0.45)]">
                   <span className="inline-block select-none bg-[linear-gradient(90deg,#ffffff_0%,#ffffff_52%,#d7e6e0_74%,#9CE2CC_100%)] bg-clip-text text-[22px] font-medium tracking-[0.28em] text-transparent">
                     OBRA
@@ -837,17 +838,7 @@ export function AdviceChat() {
               </button>
               {hearing ? (
                 <>
-                  {voicing ? (
-                    <div className="mt-6 flex h-12 items-center justify-center gap-[3px]" aria-hidden>
-                      {Array.from({ length: 23 }, (_, index) => (
-                        <span
-                          key={index}
-                          className="obra-wave-bar"
-                          style={{ animationDelay: `${(index % 8) * 0.08}s`, height: `${18 + Math.round(22 * Math.sin((index / 22) * Math.PI))}px` }}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
+                  {voicing ? <div className="obra-sheen mt-6" aria-hidden /> : null}
                   <p className={`${voicing ? "mt-3" : "mt-5"} max-w-sm text-center text-sm text-white/75`}>{heard || "듣고 있어요"}</p>
                 </>
               ) : (
