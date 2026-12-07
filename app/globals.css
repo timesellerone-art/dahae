@@ -103,11 +103,12 @@ button {
 }
 
 .obra-sheen {
-  width: 128px;
-  height: 7px;
+  width: 152px;
+  height: 10px;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14) 38%, rgba(186, 230, 216, 0.42) 50%, rgba(255, 255, 255, 0.14) 62%, transparent);
-  filter: blur(1.5px);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32) 30%, rgba(186, 230, 216, 0.82) 50%, rgba(255, 255, 255, 0.32) 70%, transparent);
+  box-shadow: 0 0 12px rgba(156, 226, 204, 0.38);
+  filter: blur(0.4px);
   animation: obra-sheen 2.4s ease-in-out infinite;
 }
 
@@ -124,12 +125,12 @@ button {
 @keyframes obra-sheen {
   0%,
   100% {
-    opacity: 0.32;
-    transform: scaleX(0.9);
+    opacity: 0.62;
+    transform: scaleX(0.92);
   }
   50% {
-    opacity: 0.62;
-    transform: scaleX(1);
+    opacity: 0.95;
+    transform: scaleX(1.04);
   }
 }
 
