@@ -102,9 +102,11 @@ export interface SolveResult {
   examOffer?: boolean;
   preciseSolve?: boolean;
   coupang_keyword?: string;
-  action_type?: "shopping" | "place" | "video" | "none";
+  action_type?: "shopping" | "place" | "video" | "none" | null;
   action_keyword?: string;
   action_query?: string;
+  secondary_action_type?: "shopping" | "place" | "none" | null;
+  secondary_action_query?: string | null;
 }
 
 export interface ChatTurn {

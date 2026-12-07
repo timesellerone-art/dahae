@@ -21,8 +21,13 @@ export const PRODUCT_RECOMMEND_RULE = `추천 규칙:
 - 마지막 줄은 "1순위: 장소명"이다.
 - action_type은 "place"다. action_keyword는 1순위 상호명만이다. action_query는 조회된 시·군·구와 읍·면·동, 또는 도로명주소에 그 상호명을 붙인 검색어다. 상호명만 넣지 마라. 예: action_keyword "원광한약국", action_query "충청남도 아산시 모종동 원광한약국". 지역이 조회되지 않았으면 action_type은 none이다. coupang_keyword는 빈 문자열, actionCard는 null이다.
 본문에 링크, 버튼, 제휴, 지도 안내는 쓰지 마라.
-shopping이면 action_query와 action_keyword는 1순위 제품명이다. video면 둘 다 영상 검색어다. none이면 둘 다 빈 문자열이다. place의 action_query는 지역이 붙은 검색어이고 action_keyword는 상호명이다.
-동작 안내(운동 자세, 요리 레시피, 기기 사용법, 수리, 응급처치, 메이크업, 악기 연주)는 긴 절차를 쓰지 말고 핵심 2~3줄만 적는다. action_type은 "video"이고 action_query는 그 동작의 검색어다. 예: "계란말이 레시피", "심폐소생술".
+shopping이면 action_query와 action_keyword는 1순위 제품명이다. video면 둘 다 영상 검색어다. none이나 null이면 둘 다 빈 값이다. place의 action_query는 지역이 붙은 검색어이고 action_keyword는 상호명이다.
+secondary_action_type은 shopping, place, null 중 하나다. 버튼이 없으면 action_type과 secondary_action_type을 null로 둔다. 억지로 버튼을 붙이지 마라.
+버튼은 아래 셋 중 하나만 고른다.
+- 규칙 A: 요리·베이킹 레시피, 헬스·웨이트·홈트 루틴, 가전·자동차 청소와 필터·부품 교체, 메이크업·헤어·네일 튜토리얼, 셀프 인테리어·공구·캠핑·낚시 세팅처럼 방법 영상과 재료·도구 구매가 둘 다 필요할 때만 action_type은 "video", secondary_action_type은 "shopping"이다. action_query는 영상 검색어, secondary_action_query는 네이버 쇼핑 조회에 있는 실제 품목명이다. 예: "김치찌개 레시피"와 "김치찌개용 돼지고기 앞다리살 묵은지".
+- 규칙 B: 버튼은 하나만. 응급처치·화상·심폐소생술·맨몸 스트레칭·스마트폰·PC·와이파이 설정·앱 사용법·악기 운지법은 action_type "video"만 두고 secondary_action_type은 null이다. 이 상황에는 쿠팡 버튼을 붙이지 마라. 사물·영양제·식품·책 촬영과 제품 비교는 action_type "shopping"만. 약국·병원·동물병원·주유소·식당·카페·주차장·도서관·무인민원발급기는 action_type "place"만.
+- 규칙 C: 시험 문제, 공문·고지서·계약서·보험 약관·처방전, 날씨·미세먼지·급식·학사일정·진로 상담은 action_type과 secondary_action_type을 모두 null로 둔다.
+동작 안내는 긴 절차 대신 핵심 2~3줄만 적는다.
 대충 답변 금지: "상황에 따라 다릅니다", "전문가와 상담하세요", "주변 가게를 찾아보세요"로 끝내지 마라.
 서버 조회 JSON이 있으면 그 상호, 모델명, 가격, 주소, 전화, 거리만 근거로 써라. 없는 숫자는 만들지 마라. 조회가 없으면 그 항목은 확인되지 않았다고 적고, 사진·질문에서 읽힌 이름과 금액·기한은 빼지 마라.
 상황별 형식:
@@ -38,7 +43,17 @@ const FIRST_ITEM = /(?:^|\n)\s*1[.)]\s*([^\n]+)/;
 const PLACE_ASK = /카페|커피숍|커피\s*숍|식당|맛집|병원|의원|한의원|디저트|카공|브런치|공간|데이트/;
 const NOT_PLACE = /강아지|고양이|반려|풍경|노을|영수증/;
 const PLACE_GENERIC = /^(카페|커피|식당|맛집|병원|의원|장소|공간|근처|추천|가게|음식점)$/;
-const VIDEO_ASK = /레시피|요리법|사용법|사용 방법|수리 방법|고치는 법|응급처치|메이크업|화장법|연주|스트레칭|홈트|운동\s*(자세|루틴|방법)/;
+const VIDEO_ONLY = /응급|화상|심폐소생|맨몸|스트레칭|와이파이|wi-?fi|운지|앱\s*사용|스마트폰.{0,6}설정|컴퓨터.{0,6}설정/i;
+const DUAL_HOWTO = /레시피|요리|베이킹|홈\s*트|홈트|헬스|웨이트|덤벨|벤치|스쿼트|필터|부품\s*교체|세정|청소|메이크업|화장법|헤어|네일|인테리어|공구|캠핑|낚시/;
+const HOW_TO = /방법|레시피|자세|루틴|튜토리얼|하는\s*법|교체|수리|운지|응급|스트레칭|설정/;
+const INFO_ONLY = /날씨|미세먼지|급식|학사|진로|고지서|계약서|약관|처방전|공문|세금\s*고지/;
+
+export const SECONDARY_TYPES = ["shopping", "place", "none"] as const;
+export type SecondaryType = (typeof SECONDARY_TYPES)[number];
+
+export function allowsVideoShopping(text: string): boolean {
+  return DUAL_HOWTO.test(text) && HOW_TO.test(text) && !VIDEO_ONLY.test(text) && !INFO_ONLY.test(text);
+}
 
 export function cleanActionKeyword(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -78,7 +93,7 @@ export function resolveAction(input: {
   const rawType = ACTION_TYPES.find((item) => item === input.type) ?? "";
   const explicit = cleanActionKeyword(input.keyword);
   if (rawType === "none") return { type: "none", keyword: "" };
-  if (rawType === "video" || (rawType !== "shopping" && rawType !== "place" && VIDEO_ASK.test(input.userText))) {
+  if (rawType === "video") {
     const keyword = explicit || cleanActionKeyword(input.userText).slice(0, 40);
     return keyword ? { type: "video", keyword } : { type: "none", keyword: "" };
   }
@@ -94,4 +109,57 @@ export function resolveAction(input: {
   if ((rawType === "shopping" || input.lane === "product") && product) return { type: "shopping", keyword: product };
   if (!rawType && product) return { type: "shopping", keyword: product };
   return { type: "none", keyword: "" };
+}
+
+function readKind(value: unknown): string {
+  if (value == null) return "none";
+  if (typeof value !== "string") return "";
+  const text = value.trim().toLowerCase();
+  if (!text || text === "null" || text === "none") return "none";
+  return text;
+}
+
+export function resolveButtons(input: {
+  type: unknown;
+  keyword: unknown;
+  secondaryType: unknown;
+  secondaryQuery: unknown;
+  reply: string;
+  lane: string;
+  userText: string;
+}): { type: ActionType; keyword: string; secondaryType: SecondaryType; secondaryQuery: string } {
+  const empty = { type: "none" as const, keyword: "", secondaryType: "none" as const, secondaryQuery: "" };
+  if (input.lane === "study" || INFO_ONLY.test(input.userText)) return empty;
+  const primary = resolveAction({
+    type: readKind(input.type) === "none" ? "none" : input.type,
+    keyword: input.keyword,
+    reply: input.reply,
+    lane: input.lane,
+    userText: input.userText,
+  });
+  const videoOnly = VIDEO_ONLY.test(input.userText);
+  const dual = allowsVideoShopping(input.userText);
+  let type = primary.type;
+  let keyword = primary.keyword;
+  if (videoOnly && type === "shopping") {
+    const videoWord = cleanActionKeyword(input.userText).slice(0, 40);
+    type = videoWord ? "video" : "none";
+    keyword = videoWord;
+  }
+  if (dual && type === "shopping") {
+    const videoWord = cleanActionKeyword(input.userText).slice(0, 40);
+    if (videoWord) {
+      type = "video";
+      keyword = videoWord;
+    }
+  }
+  const hinted = readKind(input.secondaryType);
+  const named = namedProduct(typeof input.secondaryQuery === "string" ? input.secondaryQuery : "") || (primary.type === "shopping" ? primary.keyword : "");
+  const secondaryOk = type === "video" && dual && !videoOnly && hinted !== "place" && (hinted === "shopping" || primary.type === "shopping") && Boolean(named);
+  return {
+    type,
+    keyword: type === "none" ? "" : keyword,
+    secondaryType: secondaryOk ? "shopping" : "none",
+    secondaryQuery: secondaryOk ? named : "",
+  };
 }

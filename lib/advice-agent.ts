@@ -8,7 +8,7 @@ import { presentStudy } from "@/lib/math-text";
 import { STUDY_DEEP_INSTRUCTION, STUDY_RETRY, hasStudySections, studySpeech } from "@/lib/study-answer";
 import { isStudyQuestion } from "@/lib/study-question";
 import { coupangPartnersUrl } from "@/lib/coupang";
-import { PRODUCT_RECOMMEND_RULE, resolveAction, type ActionType } from "@/lib/product-recommend";
+import { PRODUCT_RECOMMEND_RULE, resolveButtons, type ActionType, type SecondaryType } from "@/lib/product-recommend";
 import { bindPlaceAction, formatFactNote, gatherAssistantFacts, LOCATION_GUIDE, type AssistantFacts } from "@/lib/assistant-facts";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
 import { REPLY_LANES } from "@/lib/types";
@@ -27,6 +27,8 @@ export type AdviceAnswer = {
   actionType: ActionType;
   actionKeyword: string;
   actionQuery: string;
+  secondaryType: SecondaryType;
+  secondaryQuery: string;
 };
 
 const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽고 친근하게 대화하는 스마트 어시스턴트 OBRA다. 쉬운 한국어 해요체로 답한다.
@@ -40,7 +42,7 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 주변 도서관은 library_search, 책 소장 여부는 library_holdings를 호출한다.
 도구 결과에 fallback이 gemini이면 그 안내대로 기본 지식으로 답한다. 확인되지 않은 숫자, 날짜, 도서관 이름, 합격선, 급식 메뉴는 만들지 않는다.
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
-{"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{},"action_type":"none","action_query":"","action_keyword":"","coupang_keyword":""}
+{"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{},"action_type":null,"action_query":null,"action_keyword":null,"secondary_action_type":null,"secondary_action_query":null,"coupang_keyword":""}
 reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·장소 추천이 아니면 짧게 답한다. 상품 추천, 사물 사진, 카페·식당·장소 추천은 도구를 호출하지 말고 바로 JSON으로 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
 action_type은 shopping, place, video, none 중 하나다. shopping이면 action_query와 action_keyword는 1순위 제품명이다. place면 action_keyword는 상호명만, action_query는 조회된 시·군·구와 읍·면·동 또는 도로명주소 뒤에 상호명을 붙인 검색어다. 상호명만 넣지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. shopping일 때만 coupang_keyword도 그 제품명으로 둔다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
 ${PRODUCT_RECOMMEND_RULE}
@@ -155,6 +157,8 @@ const IMAGE_RESPONSE_SCHEMA = {
     action_type: { type: Type.STRING, enum: ["shopping", "place", "video", "none"] },
     action_keyword: { type: Type.STRING },
     action_query: { type: Type.STRING },
+    secondary_action_type: { type: Type.STRING, enum: ["shopping", "place", "none"], nullable: true },
+    secondary_action_query: { type: Type.STRING, nullable: true },
   },
   required: ["reply", "speech", "lane", "quickReplies"],
 };
@@ -178,6 +182,8 @@ function studyFallback(profile: Record<string, string>): Omit<AdviceAnswer, "mod
     actionType: "none",
     actionKeyword: "",
     actionQuery: "",
+    secondaryType: "none",
+    secondaryQuery: "",
   };
 }
 
@@ -193,6 +199,8 @@ function shapeAdvice(
     action_type?: unknown;
     action_keyword?: unknown;
     action_query?: unknown;
+    secondary_action_type?: unknown;
+    secondary_action_query?: unknown;
   },
   profile: Record<string, string>,
   gate: { userText: string; hasImage: boolean },
@@ -218,9 +226,11 @@ function shapeAdvice(
     hasImage: gate.hasImage,
     modelLane: REPLY_LANES.find((item) => item === modelLane),
   });
-  const action = resolveAction({
+  const action = resolveButtons({
     type: parsed.action_type,
     keyword: parsed.action_keyword || parsed.action_query || parsed.coupang_keyword,
+    secondaryType: parsed.secondary_action_type,
+    secondaryQuery: parsed.secondary_action_query,
     reply: cleanReply,
     lane,
     userText: gate.userText,
@@ -270,6 +280,8 @@ function shapeAdvice(
     actionType,
     actionKeyword,
     actionQuery,
+    secondaryType: actionType === "video" ? action.secondaryType : "none",
+    secondaryQuery: actionType === "video" ? action.secondaryQuery : "",
   };
 }
 
@@ -310,29 +322,19 @@ function parseAdvice(
     return studyFallback(profile);
   }
   const lane = classifyReplyLane({ text: gate.userText, reply: trimmed, hasImage: gate.hasImage });
-  const action = resolveAction({ type: "", keyword: "", reply: trimmed, lane, userText: gate.userText });
   return {
     reply: trimmed,
     quickReplies: [],
-    actionCard:
-      action.type === "shopping"
-        ? {
-            category: "coupang",
-            title: `${action.keyword} 최저가`,
-            description: "같은 상품의 판매가를 쿠팡에서 이어서 볼 수 있어요.",
-            ctaLabel: "쿠팡 최저가 보기",
-            url: coupangPartnersUrl(action.keyword),
-            disclosureText: "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.",
-            query: action.keyword,
-          }
-        : null,
+    actionCard: null,
     updatedProfile: profile,
-    lane: action.type === "shopping" ? "product" : lane,
+    lane,
     speech: "",
-    coupangKeyword: action.type === "shopping" ? action.keyword : "",
-    actionType: action.type === "place" ? "none" : action.type,
-    actionKeyword: action.type === "place" ? "" : action.keyword,
-    actionQuery: action.type === "place" ? "" : action.keyword,
+    coupangKeyword: "",
+    actionType: "none",
+    actionKeyword: "",
+    actionQuery: "",
+    secondaryType: "none",
+    secondaryQuery: "",
   };
 }
 
@@ -448,6 +450,8 @@ async function answerImage(
           actionType: "none",
           actionKeyword: "",
           actionQuery: "",
+          secondaryType: "none",
+          secondaryQuery: "",
           model,
         }
       : { ...studyFallback(profile), model };
@@ -543,6 +547,8 @@ export async function runAdviceAgent(input: {
       actionType: "none",
       actionKeyword: "",
       actionQuery: "",
+      secondaryType: "none",
+      secondaryQuery: "",
       model: input.model,
     };
   }

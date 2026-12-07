@@ -76,6 +76,8 @@ type Bubble = {
   actionType?: "shopping" | "place" | "video" | "none";
   actionKeyword?: string;
   actionQuery?: string;
+  secondaryType?: "shopping" | "place" | "none" | null;
+  secondaryQuery?: string;
   speech?: string;
   photo?: Shot;
   noteSaved?: boolean;
@@ -102,9 +104,11 @@ function adviceReply(result: {
   actionCard?: AdviceActionCard;
   lane?: Bubble["lane"];
   coupang_keyword?: string;
-  action_type?: "shopping" | "place" | "video" | "none";
+  action_type?: "shopping" | "place" | "video" | "none" | null;
   action_keyword?: string;
   action_query?: string;
+  secondary_action_type?: "shopping" | "place" | "none" | null;
+  secondary_action_query?: string | null;
 }): Bubble {
   const lane = result.lane ?? "general";
   const text = lane === "study" ? presentStudy(result.displayBody || result.summarySpeech) : plainAnswer(result.displayBody || result.summarySpeech);
@@ -121,9 +125,11 @@ function adviceReply(result: {
     actionCard: card,
     lane,
     coupangKeyword: result.coupang_keyword?.trim() || undefined,
-    actionType: result.action_type,
+    actionType: result.action_type || undefined,
     actionKeyword: (result.action_type === "place" ? result.action_keyword : result.action_keyword || result.action_query)?.trim() || undefined,
     actionQuery: (result.action_type === "place" ? result.action_query : result.action_query || result.action_keyword)?.trim() || undefined,
+    secondaryType: result.secondary_action_type === "shopping" || result.secondary_action_type === "place" ? result.secondary_action_type : undefined,
+    secondaryQuery: result.secondary_action_query?.trim() || undefined,
     speech: lane === "study" ? spoken : undefined,
   };
 }
@@ -701,6 +707,8 @@ export function AdviceChat() {
         reply.actionType = "none";
         reply.actionKeyword = "";
         reply.actionQuery = "";
+        reply.secondaryType = undefined;
+        reply.secondaryQuery = undefined;
         reply.shop = undefined;
       } else {
         reply.shop = shopFor(image, reply);
@@ -1033,16 +1041,24 @@ export function AdviceChat() {
                       </a>
                     </div>
                   ) : null}
-                  {latest.actionType === "video" && latest.actionKeyword ? (
+                  {latest.actionType === "video" && (latest.actionQuery || latest.actionKeyword) ? (
                     <div className="mt-5">
                       <a
-                        href={`https://www.youtube.com/results?search_query=${encodeURIComponent(latest.actionKeyword)}`}
+                        href={`https://www.youtube.com/results?search_query=${encodeURIComponent(latest.actionQuery || latest.actionKeyword || "")}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-[15px] font-medium text-[#2DD4BF]"
                       >
-                        ▶ {latest.actionKeyword} 영상으로 보기
+                        ▶ {latest.actionQuery || latest.actionKeyword} 영상으로 보기
                       </a>
+                    </div>
+                  ) : null}
+                  {latest.secondaryType === "shopping" && latest.secondaryQuery ? (
+                    <div className="mt-4">
+                      <a href={coupangPartnersUrl(latest.secondaryQuery)} target="_blank" rel="noopener noreferrer" className="text-[15px] font-medium text-[#2DD4BF]">
+                        → {latest.secondaryQuery} 쿠팡 최저가 보기
+                      </a>
+                      <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{COUPANG_DISCLOSURE}</p>
                     </div>
                   ) : null}
                 </div>

@@ -279,7 +279,8 @@ export async function gatherAssistantFacts(input: {
     if (point) jobs.push(toolPack("weather", "get_weather_air", {}, ctx));
   }
   if (picked.includes("place") && (point || named)) jobs.push(kakaoPlaces(around ? `${around} ${placeWord(text)}` : placeWord(text), ctx));
-  if (query && (picked.includes("shop") || picked.includes("food") || picked.includes("drug") || picked.includes("library"))) jobs.push(naverShop(query));
+  const howtoBuy = /레시피|요리|베이킹|홈트|웨이트|덤벨|필터|메이크업|네일|캠핑|낚시|인테리어|공구|청소/.test(text) && !/응급|화상|심폐|맨몸|스트레칭|와이파이|운지/.test(text);
+  if (query && (picked.includes("shop") || picked.includes("food") || picked.includes("drug") || picked.includes("library") || howtoBuy)) jobs.push(naverShop(query));
   const packs = (await Promise.all(jobs.slice(0, 4))).filter((pack) => pack.rows.length > 0 || pack.status === "NO_KEY");
   return { ...empty, packs: packs.slice(0, 3) };
 }

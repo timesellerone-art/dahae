@@ -30,7 +30,7 @@ import { PRECISE_FALLBACK_NOTICE, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword, coupangPartnersUrl } from "@/lib/coupang";
-import { pickCoupangKeyword, resolveAction } from "@/lib/product-recommend";
+import { pickCoupangKeyword, resolveButtons } from "@/lib/product-recommend";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
 import { assertQuota, describeQuota, logUsage } from "@/lib/quota";
@@ -404,10 +404,12 @@ export async function POST(request: Request) {
     if (preciseKind && !UNLIMITED_TEST_MODE) rememberPrecise(deviceId);
     const action =
       lane === "study"
-        ? { type: "none" as const, keyword: "" }
-        : resolveAction({
+        ? { type: "none" as const, keyword: "", secondaryType: "none" as const, secondaryQuery: "" }
+        : resolveButtons({
             type: locked.action_type,
-            keyword: locked.action_query || locked.action_keyword || locked.coupang_keyword,
+            keyword: locked.action_type === "place" ? locked.action_keyword || locked.action_query : locked.action_keyword || locked.action_query || locked.coupang_keyword,
+            secondaryType: locked.secondary_action_type,
+            secondaryQuery: locked.secondary_action_query,
             reply: locked.displayBody,
             lane,
             userText: text,
@@ -419,6 +421,8 @@ export async function POST(request: Request) {
     locked.action_type = shoppingKeyword ? "shopping" : placeQuery ? "place" : action.type === "place" ? "none" : action.type;
     locked.action_keyword = shoppingKeyword || (placeQuery ? incomingName : action.type === "video" ? action.keyword : "");
     locked.action_query = shoppingKeyword || placeQuery || (action.type === "video" ? action.keyword : "");
+    locked.secondary_action_type = locked.action_type === "video" && action.secondaryType === "shopping" ? "shopping" : "none";
+    locked.secondary_action_query = locked.secondary_action_type === "shopping" ? action.secondaryQuery : "";
     if (locked.action_type === "shopping" && locked.action_keyword) {
       locked.coupang_keyword = locked.action_keyword;
       locked.actionCard = {
@@ -442,6 +446,8 @@ export async function POST(request: Request) {
       locked.action_type = "none";
       locked.action_keyword = "";
       locked.action_query = "";
+      locked.secondary_action_type = "none";
+      locked.secondary_action_query = "";
       locked.coupang_keyword = undefined;
       locked.actionCard = undefined;
       locked.actions = [];
@@ -602,6 +608,8 @@ export async function POST(request: Request) {
         action_type: answered.actionType,
         action_keyword: answered.actionKeyword,
         action_query: answered.actionQuery || answered.actionKeyword,
+        secondary_action_type: answered.secondaryType,
+        secondary_action_query: answered.secondaryQuery,
       }, answered.model, hasImage);
     } catch (error) {
       console.error("advice solve failed", error);
