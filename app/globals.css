@@ -236,6 +236,36 @@ button {
   }
 }
 
+.orba-splash-word {
+  background-image: linear-gradient(90deg, #ffffff 0%, #ffffff 52%, #d7e6e0 74%, #9ce2cc 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-mask-image: linear-gradient(90deg, #000 58%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 58%, transparent 100%);
+  -webkit-mask-size: 240% 100%;
+  mask-size: 240% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: orba-splash-in 1.8s cubic-bezier(0.16, 1, 0.3, 1) 0.45s both;
+}
+
+@keyframes orba-splash-in {
+  0% {
+    -webkit-mask-position: 130% 0;
+    mask-position: 130% 0;
+    opacity: 0;
+  }
+  28% {
+    opacity: 1;
+  }
+  100% {
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+    opacity: 1;
+  }
+}
+
 .dahae-orb {
   background:
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 24%),

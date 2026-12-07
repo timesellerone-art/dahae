@@ -35,10 +35,10 @@ export function SplashScreen({ children }: { children: ReactNode }) {
         >
           <div className="relative flex flex-col items-center">
             <motion.p
-              initial={{ opacity: 0, y: 8, letterSpacing: "0.42em" }}
-              animate={{ opacity: 1, y: 0, letterSpacing: "0.28em" }}
-              transition={{ delay: 0.35, duration: 1.1, ease: EASE }}
-              className="text-[40px] font-semibold text-[#F3F4F6] sm:text-[48px]"
+              initial={{ y: 8, letterSpacing: "0.42em" }}
+              animate={{ y: 0, letterSpacing: "0.28em" }}
+              transition={{ delay: 0.45, duration: 1.8, ease: EASE }}
+              className="orba-splash-word text-[40px] font-semibold sm:text-[48px]"
             >
               ORBA
             </motion.p>
