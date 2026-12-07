@@ -287,7 +287,7 @@ export function InAppCameraModal({
 
   if (phase === "fallback") {
     return (
-      <div className="fixed inset-0 z-[70] flex flex-col bg-[#F7F8F6]" role="dialog" aria-modal="true" aria-labelledby="camera-fallback-title">
+      <div className="fixed inset-0 z-[100] flex flex-col bg-[#F7F8F6]" role="dialog" aria-modal="true" aria-labelledby="camera-fallback-title">
         {albumInput}
         {inKakaoTalk() ? (
           <p className="mx-4 mt-[max(0.75rem,env(safe-area-inset-top))] rounded-2xl bg-white px-3 py-2 text-center text-[12px] leading-snug font-bold break-keep text-[#1F2937] shadow-[0_10px_24px_-16px_rgba(31,41,55,0.45)]">
@@ -321,7 +321,7 @@ export function InAppCameraModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-black pt-[env(safe-area-inset-top)] text-white" role="dialog" aria-modal="true" aria-label="카메라">
+    <div className="fixed inset-0 z-[100] flex flex-col bg-black pt-[env(safe-area-inset-top)] text-white" role="dialog" aria-modal="true" aria-label="카메라">
       {albumInput}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-black" />
       <video
@@ -349,11 +349,11 @@ export function InAppCameraModal({
         {phase === "starting" ? "카메라를 켜는 중" : "물건이나 글자가 잘 보이게 비춰주세요"}
       </p>
       <div className="absolute inset-x-0 bottom-0 z-10 grid grid-cols-3 items-end px-5 pt-4 pb-[max(1.1rem,env(safe-area-inset-bottom))]">
-        <button type="button" onClick={() => albumRef.current?.click()} className="flex flex-col items-center gap-1.5 justify-self-start pb-2">
+        <button type="button" aria-label="갤러리" onClick={() => albumRef.current?.click()} className="flex flex-col items-center gap-1.5 justify-self-start pb-2">
           <span className="grid h-12 w-12 place-items-center rounded-full bg-white/16 backdrop-blur-md">
             <Images size={20} strokeWidth={2.3} aria-hidden />
           </span>
-          <span className="text-[0.72rem] font-bold whitespace-nowrap">앨범에서 선택</span>
+          <span className="text-[0.72rem] font-bold whitespace-nowrap">갤러리</span>
         </button>
         <button
           type="button"

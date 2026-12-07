@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowUp, Camera, Image, Mic, Plus, Settings, Volume2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Plus, Settings, Volume2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { useDahaeStack } from "@/lib/dahae-history";
 import { readPendingShare, sharedText } from "@/lib/share-client";
@@ -30,10 +30,9 @@ import { StudyBody } from "@/components/study-body";
 import { WrongNotesSheet } from "@/components/wrong-notes-sheet";
 import { studyShareBlurb } from "@/lib/study-share-text";
 import { buildWrongNote, pushWrongNote, rememberWrongNote, shrinkNotePhoto, subscribeWrongNotes, syncWrongNotes, wrongNoteCount } from "@/lib/wrong-notes";
-import { jpegFromSource } from "@/lib/image";
+import { InAppCameraModal } from "@/components/InAppCameraModal";
 import { presentStudy, speakMath } from "@/lib/math-text";
 
-const ORB_HINT = "무엇이든 물어보거나\n보여주세요";
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
 const COUPANG_DISCLOSURE = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
 
@@ -211,9 +210,7 @@ export function AdviceChat() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [savedProfile, setSavedProfile] = useState<UserProfile | null>(null);
   const pendingProfileSend = useRef<{ raw: string; image?: Shot | null } | null>(null);
-  const cameraRef = useRef<HTMLInputElement>(null);
-  const albumRef = useRef<HTMLInputElement>(null);
-  const draftRef = useRef<HTMLTextAreaElement>(null);
+  const orbPress = useRef({ timer: 0, start: 0, long: false, handled: false });
   const recRef = useRef<SpeechRec | null>(null);
   const silenceTimer = useRef(0);
   const locating = useRef<Promise<AdviceLocation | null> | null>(null);
@@ -358,35 +355,6 @@ export function AdviceChat() {
     return Boolean(current.active && current.plan && current.plan !== "free");
   }
 
-  async function packPhoto(file: File): Promise<Shot> {
-    const bitmap = await createImageBitmap(file);
-    try {
-      return await jpegFromSource(bitmap, bitmap.width, bitmap.height);
-    } finally {
-      bitmap.close();
-    }
-  }
-
-  async function onFile(file: File | undefined) {
-    setCameraOpen(false);
-    if (!file) return;
-    if ((file.type && !file.type.startsWith("image/")) || file.size > 12_000_000) {
-      setMessages((current) => [...current, { role: "assistant", text: "jpeg, png, webp 사진 한 장만 부탁드려요. 너무 크면 한 번만 더 찍어 주실래요?" }]);
-      return;
-    }
-    setScanning(true);
-    setVoiceNote("");
-    try {
-      const photo = await packPhoto(file);
-      const typed = draft.trim();
-      await send(typed || PHOTO_PROMPT, photo);
-    } catch {
-      setMessages((current) => [...current, { role: "assistant", text: "사진을 읽지 못했어요. 한 번만 더 찍어 주실래요?" }]);
-    } finally {
-      setScanning(false);
-    }
-  }
-
   function resetChat() {
     recRef.current?.abort();
     recRef.current = null;
@@ -499,6 +467,54 @@ export function AdviceChat() {
       setHearing(false);
       setVoiceNote("음성 권한을 허용해 주세요");
     }
+  }
+
+  function openCamera() {
+    releaseMic();
+    setHearing(false);
+    setCameraOpen(true);
+  }
+
+  function clearOrbPress() {
+    window.clearTimeout(orbPress.current.timer);
+    orbPress.current.timer = 0;
+  }
+
+  function onOrbPointerDown(event: PointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    orbPress.current.start = performance.now();
+    orbPress.current.long = false;
+    orbPress.current.handled = false;
+    clearOrbPress();
+    orbPress.current.timer = window.setTimeout(() => {
+      orbPress.current.long = true;
+      orbPress.current.handled = true;
+      listen();
+    }, 400);
+  }
+
+  function onOrbPointerUp(event: PointerEvent<HTMLButtonElement>) {
+    const elapsed = performance.now() - orbPress.current.start;
+    const wasLong = orbPress.current.long;
+    clearOrbPress();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    orbPress.current.handled = true;
+    if (!wasLong && elapsed < 350) openCamera();
+  }
+
+  function onOrbPointerCancel() {
+    clearOrbPress();
+  }
+
+  function onOrbClick(event: MouseEvent<HTMLButtonElement>) {
+    if (orbPress.current.handled || orbPress.current.long) {
+      event.preventDefault();
+      orbPress.current.handled = false;
+      orbPress.current.long = false;
+      return;
+    }
+    openCamera();
   }
 
   async function send(raw: string, imageOverride?: Shot | null) {
@@ -658,7 +674,6 @@ export function AdviceChat() {
   }
   const chips = latest && !busy ? (latest.quickReplies ?? []).slice(0, 3) : [];
   const statusText = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : busy ? "답변을 준비하고 있어요..." : "");
-  const guide = statusText || (draft ? "" : ORB_HINT);
   const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
   const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
   const freeLeft = Math.max(0, Math.min(FREE_DAILY_LIMIT, dots));
@@ -759,116 +774,25 @@ export function AdviceChat() {
           {notice ? <p className="px-4 pb-1 text-[12px] leading-snug text-[#9CA3AF]">{notice}</p> : null}
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="flex min-h-full flex-col items-center justify-center px-6 py-8">
-              <form
-                className="relative h-[280px] w-[280px] shrink-0"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void send(draft);
-                }}
+              <button
+                type="button"
+                aria-label="탭하여 촬영, 길게 눌러 말하기"
+                onPointerDown={onOrbPointerDown}
+                onPointerUp={onOrbPointerUp}
+                onPointerCancel={onOrbPointerCancel}
+                onClick={onOrbClick}
+                onContextMenu={(event) => event.preventDefault()}
+                className={`relative flex h-[280px] w-[280px] shrink-0 touch-none items-center justify-center rounded-full ${flat}`}
               >
-                <div aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
-                <div aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
-                <div className="pointer-events-none absolute inset-x-0 top-0 bottom-16 z-10 flex items-center justify-center pb-12">
-                  {guide ? (
-                    <p
-                      className={
-                        statusText
-                          ? "px-6 text-center text-xl leading-snug font-semibold tracking-tight break-keep whitespace-pre-line text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.85)] sm:text-2xl"
-                          : "px-6 text-center text-lg leading-relaxed font-medium tracking-tight break-keep whitespace-pre-line text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.85)] sm:text-xl"
-                      }
-                    >
-                      {guide}
-                    </p>
-                  ) : null}
-                </div>
-                <textarea
-                  ref={draftRef}
-                  value={hearing ? "" : draft}
-                  onChange={(event) => {
-                    setVoiceNote("");
-                    setDraft(event.target.value);
-                  }}
-                  rows={2}
-                  aria-label="무엇이든 물어보거나 보여주세요"
-                  placeholder=""
-                  readOnly={hearing}
-                  className={`absolute inset-x-3 top-[46%] z-10 h-[64px] resize-none text-center text-[15px] leading-snug font-medium tracking-tight whitespace-pre-line break-keep text-white drop-shadow-[0_2px_12px_rgba(4,12,10,0.75)] ${flat}`}
-                />
-                {cameraOpen ? (
-                  <div className="absolute bottom-[4.6rem] left-1/2 z-20 flex -translate-x-1/2 items-center gap-5 rounded-full border border-[#7CE0C3]/20 bg-[#081312]/80 px-6 py-3 shadow-[inset_0_1px_0_rgba(124,224,195,0.22),0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-2xl">
-                    <button
-                      type="button"
-                      aria-label="카메라 촬영"
-                      onClick={() => {
-                        setCameraOpen(false);
-                        cameraRef.current?.click();
-                      }}
-                      className={`text-[#7CE0C3] drop-shadow-[0_0_8px_rgba(124,224,195,0.45)] transition-transform duration-150 hover:scale-110 active:scale-110 ${flat}`}
-                    >
-                      <Camera aria-hidden className="h-5 w-5" strokeWidth={1.75} />
-                    </button>
-                    <span aria-hidden className="h-4 w-[1px] bg-gradient-to-b from-transparent via-[#7CE0C3]/30 to-transparent" />
-                    <button
-                      type="button"
-                      aria-label="앨범 선택"
-                      onClick={() => {
-                        setCameraOpen(false);
-                        albumRef.current?.click();
-                      }}
-                      className={`text-slate-300/90 transition-all duration-150 hover:scale-110 hover:text-white active:scale-110 ${flat}`}
-                    >
-                      <Image aria-hidden className="h-5 w-5" strokeWidth={1.75} />
-                    </button>
-                  </div>
-                ) : null}
-                <div className="absolute inset-x-0 bottom-7 z-10 flex items-center justify-center gap-5">
-                  <input
-                    ref={cameraRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(event) => {
-                      onFile(event.target.files?.[0]);
-                      event.target.value = "";
-                    }}
-                  />
-                  <input
-                    ref={albumRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(event) => {
-                      onFile(event.target.files?.[0]);
-                      event.target.value = "";
-                    }}
-                  />
-                  <button
-                    type="button"
-                    aria-label="카메라 사진"
-                    onClick={() => {
-                      if (window.matchMedia("(pointer: coarse)").matches) {
-                        setCameraOpen((open) => !open);
-                        return;
-                      }
-                      setCameraOpen(false);
-                      albumRef.current?.click();
-                    }}
-                    className={`relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105 ${flat}`}
-                  >
-                    <span className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px]" />
-                    <Camera aria-hidden className="relative z-10 h-5 w-5 text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]" strokeWidth={2} />
-                  </button>
-                  <button type="button" aria-label="음성으로 묻기" onClick={listen} className={`relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105 ${hearing ? "animate-pulse" : ""} ${flat}`}>
-                    <span className={`pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px] ${hearing ? "shadow-[0_0_18px_4px_rgba(103,232,249,0.8)]" : ""}`} />
-                    <Mic aria-hidden className="relative z-10 h-5 w-5 text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]" strokeWidth={2} />
-                  </button>
-                  <button type="submit" aria-label="보내기" disabled={busy || (!draft.trim() && !shot)} className={`relative flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-105 disabled:opacity-100 ${flat}`}>
-                    <span className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(7,9,14,0.7)_0%,rgba(7,9,14,0.25)_55%,transparent_75%)] blur-[3px]" />
-                    <ArrowUp aria-hidden className="relative z-10 h-5 w-5 text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]" strokeWidth={2} />
-                  </button>
-                </div>
-              </form>
+                <span aria-hidden className={`dahae-orb-halo pointer-events-none absolute -inset-10 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
+                <span aria-hidden className={`dahae-orb pointer-events-none absolute inset-0 rounded-full ${hearing || scanning ? "animate-orb-active" : busy ? "dahae-orb-fast" : ""}`} />
+                <span className="pointer-events-none relative z-10 inline-block pl-[0.28em] drop-shadow-[0_1px_1px_rgba(6,28,24,0.45)]">
+                  <span className="inline-block select-none bg-[linear-gradient(90deg,#ffffff_0%,#ffffff_52%,#d7e6e0_74%,#9CE2CC_100%)] bg-clip-text text-[22px] font-medium tracking-[0.28em] text-transparent">
+                    ORBA
+                  </span>
+                </span>
+              </button>
+              <p className="mt-5 text-center text-xs text-white/40">{statusText || "탭하여 촬영 · 꾹 눌러 말하기"}</p>
               {shot ? <p className="mt-4 text-[12px] text-[#9CA3AF]">사진이 첨부됐어요</p> : null}
               {latest?.onetaLock ? (
                 <div className="mt-10 w-full max-w-[420px] rounded-3xl border border-[#2DD4BF]/40 bg-[#0B1218] px-5 py-5 shadow-[0_18px_48px_rgba(0,0,0,0.45)]">
@@ -993,6 +917,15 @@ export function AdviceChat() {
             />
           ) : null}
           <WrongNotesSheet open={notesOpen} onClose={() => setNotesOpen(false)} />
+          {cameraOpen ? (
+            <InAppCameraModal
+              onClose={() => setCameraOpen(false)}
+              onCapture={(photo) => {
+                setCameraOpen(false);
+                void send(draft.trim() || PHOTO_PROMPT, photo);
+              }}
+            />
+          ) : null}
       {planOpen ? (
             <div className="fixed inset-0 z-[90] flex items-end bg-black/50" onClick={() => setPlanOpen(false)}>
               <div
