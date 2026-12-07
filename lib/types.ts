@@ -104,6 +104,7 @@ export interface SolveResult {
   coupang_keyword?: string;
   action_type?: "shopping" | "place" | "none";
   action_keyword?: string;
+  action_query?: string;
 }
 
 export interface ChatTurn {

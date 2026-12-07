@@ -27,7 +27,7 @@ export function tossClientKey(): string {
 }
 
 export function loadTossPayments(): Promise<void> {
-  if (typeof window === "undefined") return Promise.resolve();
+  if (typeof window === "undefined" || !tossClientKey().trim()) return Promise.resolve();
   if (window.TossPayments) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>("script[data-dahae-toss]");

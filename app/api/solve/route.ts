@@ -407,7 +407,7 @@ export async function POST(request: Request) {
         ? { type: "none" as const, keyword: "" }
         : resolveAction({
             type: locked.action_type,
-            keyword: locked.action_keyword || locked.coupang_keyword,
+            keyword: locked.action_query || locked.action_keyword || locked.coupang_keyword,
             reply: locked.displayBody,
             lane,
             userText: text,
@@ -415,6 +415,7 @@ export async function POST(request: Request) {
     const shoppingKeyword = action.type === "shopping" ? action.keyword || pickCoupangKeyword(locked.coupang_keyword, locked.displayBody) : "";
     locked.action_type = shoppingKeyword ? "shopping" : action.type;
     locked.action_keyword = shoppingKeyword || (action.type === "place" ? action.keyword : "");
+    locked.action_query = locked.action_keyword;
     if (locked.action_type === "shopping" && locked.action_keyword) {
       locked.coupang_keyword = locked.action_keyword;
       locked.actionCard = {
@@ -437,6 +438,7 @@ export async function POST(request: Request) {
     if (lane === "study") {
       locked.action_type = "none";
       locked.action_keyword = "";
+      locked.action_query = "";
       locked.coupang_keyword = undefined;
       locked.actionCard = undefined;
       locked.actions = [];
@@ -590,6 +592,7 @@ export async function POST(request: Request) {
         coupang_keyword: answered.coupangKeyword || undefined,
         action_type: answered.actionType,
         action_keyword: answered.actionKeyword,
+        action_query: answered.actionKeyword,
       }, answered.model, hasImage);
     } catch (error) {
       console.error("advice solve failed", error);

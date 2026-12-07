@@ -103,6 +103,7 @@ function adviceReply(result: {
   coupang_keyword?: string;
   action_type?: "shopping" | "place" | "none";
   action_keyword?: string;
+  action_query?: string;
 }): Bubble {
   const lane = result.lane ?? "general";
   const text = lane === "study" ? presentStudy(result.displayBody || result.summarySpeech) : plainAnswer(result.displayBody || result.summarySpeech);
@@ -120,7 +121,7 @@ function adviceReply(result: {
     lane,
     coupangKeyword: result.coupang_keyword?.trim() || undefined,
     actionType: result.action_type,
-    actionKeyword: result.action_keyword?.trim() || undefined,
+    actionKeyword: (result.action_query || result.action_keyword)?.trim() || undefined,
     speech: lane === "study" ? spoken : undefined,
   };
 }
