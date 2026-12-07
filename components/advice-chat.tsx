@@ -20,7 +20,7 @@ import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
 import { useAccount, useAuthResume } from "@/components/account-provider";
 import { ProfileSheet } from "@/components/profile-sheet";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
-import { SHOW_TEST_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
+import { PAUSE_AD, SHOW_TEST_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
 import { STUDY_RETRY } from "@/lib/study-answer";
@@ -641,7 +641,7 @@ export function AdviceChat() {
       setPlanOpen(true);
       return;
     }
-    const showAd = SHOW_TEST_AD || !paidPlan();
+    const showAd = !PAUSE_AD && (SHOW_TEST_AD || !paidPlan());
     if (showAd) {
       adBlocking.current = true;
       pendingReply.current = null;
