@@ -203,6 +203,7 @@ export function AdviceChat() {
   const [scanning, setScanning] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [hearing, setHearing] = useState(false);
+  const [voicing, setVoicing] = useState(false);
   const [heard, setHeard] = useState("");
   const [voiceNote, setVoiceNote] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -213,6 +214,7 @@ export function AdviceChat() {
   const orbPress = useRef({ timer: 0, start: 0, long: false, handled: false });
   const recRef = useRef<SpeechRec | null>(null);
   const silenceTimer = useRef(0);
+  const voiceTimer = useRef(0);
   const locating = useRef<Promise<AdviceLocation | null> | null>(null);
   const placeRef = useRef<AdviceLocation | null>(null);
   const exitTimer = useRef(0);
@@ -280,6 +282,7 @@ export function AdviceChat() {
       window.clearTimeout(boot);
       recRef.current?.abort();
       window.clearTimeout(silenceTimer.current);
+      window.clearTimeout(voiceTimer.current);
       window.clearTimeout(exitTimer.current);
       window.speechSynthesis?.cancel();
     };
@@ -359,10 +362,12 @@ export function AdviceChat() {
     recRef.current?.abort();
     recRef.current = null;
     setHearing(false);
+    setVoicing(false);
     setHeard("");
     setVoiceNote("");
     setScanning(false);
     window.clearTimeout(silenceTimer.current);
+    window.clearTimeout(voiceTimer.current);
     window.speechSynthesis?.cancel();
     setIsSpeaking(false);
     setMessages([]);
@@ -373,6 +378,8 @@ export function AdviceChat() {
 
   function releaseMic() {
     window.clearTimeout(silenceTimer.current);
+    window.clearTimeout(voiceTimer.current);
+    setVoicing(false);
     const rec = recRef.current;
     recRef.current = null;
     if (!rec) return;
@@ -426,6 +433,11 @@ export function AdviceChat() {
         recognition.abort();
       }
     };
+    const markVoice = () => {
+      setVoicing(true);
+      window.clearTimeout(voiceTimer.current);
+      voiceTimer.current = window.setTimeout(() => setVoicing(false), 500);
+    };
     const armSilence = () => {
       window.clearTimeout(silenceTimer.current);
       silenceTimer.current = window.setTimeout(finish, 3000);
@@ -445,6 +457,7 @@ export function AdviceChat() {
       const live = `${finalText}${interim}`.trim();
       spoken = `${carried} ${live}`.replace(/\s+/g, " ").trim();
       setHeard(spoken);
+      if (live) markVoice();
       if (spoken) armSilence();
     };
     recognition.onerror = (event) => {
@@ -453,8 +466,10 @@ export function AdviceChat() {
       blocked = true;
       closing = true;
       window.clearTimeout(silenceTimer.current);
+      window.clearTimeout(voiceTimer.current);
       if (recRef.current === recognition) recRef.current = null;
       setHearing(false);
+      setVoicing(false);
       setHeard("");
       const denied = event.error === "not-allowed" || event.error === "service-not-allowed" || event.error === "audio-capture";
       setVoiceNote(denied ? "음성 권한을 허용해 주세요" : speechErrorMessage(event.error));
@@ -463,8 +478,10 @@ export function AdviceChat() {
       if (sent) return;
       sent = true;
       window.clearTimeout(silenceTimer.current);
+      window.clearTimeout(voiceTimer.current);
       if (recRef.current === recognition) recRef.current = null;
       setHearing(false);
+      setVoicing(false);
       const text = spoken.trim();
       setHeard("");
       if (!blocked && text) void send(text);
@@ -497,6 +514,7 @@ export function AdviceChat() {
   function openCamera() {
     releaseMic();
     setHearing(false);
+    setVoicing(false);
     setCameraOpen(true);
   }
 
@@ -797,16 +815,8 @@ export function AdviceChat() {
             </div>
           </header>
           {notice ? <p className="px-4 pb-1 text-[12px] leading-snug text-[#9CA3AF]">{notice}</p> : null}
-          <div className={`min-h-0 flex-1 ${hearing ? "overflow-visible" : "overflow-y-auto"}`}>
+          <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="flex min-h-full flex-col items-center justify-center px-6 py-8">
-              <div className="relative">
-              {hearing ? (
-                <div className="pointer-events-none absolute top-1/2 left-1/2 h-[280px] w-[280px] -translate-x-1/2 -translate-y-1/2" aria-hidden>
-                  {[0, 0.6, 1.2, 1.8].map((delay) => (
-                    <span key={delay} className="obra-wave absolute inset-0 rounded-full" style={{ animationDelay: `${delay}s` }} />
-                  ))}
-                </div>
-              ) : null}
               <button
                 type="button"
                 aria-label="탭하여 촬영, 길게 눌러 말하기"
@@ -825,19 +835,20 @@ export function AdviceChat() {
                   </span>
                 </span>
               </button>
-              </div>
               {hearing ? (
                 <>
-                  <div className="mt-6 flex h-12 items-center justify-center gap-[3px]" aria-hidden>
-                    {Array.from({ length: 23 }, (_, index) => (
-                      <span
-                        key={index}
-                        className="obra-wave-bar"
-                        style={{ animationDelay: `${(index % 8) * 0.08}s`, height: `${18 + Math.round(22 * Math.sin((index / 22) * Math.PI))}px` }}
-                      />
-                    ))}
-                  </div>
-                  <p className="mt-3 max-w-sm text-center text-sm text-white/75">{heard || "듣고 있어요"}</p>
+                  {voicing ? (
+                    <div className="mt-6 flex h-12 items-center justify-center gap-[3px]" aria-hidden>
+                      {Array.from({ length: 23 }, (_, index) => (
+                        <span
+                          key={index}
+                          className="obra-wave-bar"
+                          style={{ animationDelay: `${(index % 8) * 0.08}s`, height: `${18 + Math.round(22 * Math.sin((index / 22) * Math.PI))}px` }}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                  <p className={`${voicing ? "mt-3" : "mt-5"} max-w-sm text-center text-sm text-white/75`}>{heard || "듣고 있어요"}</p>
                 </>
               ) : (
                 <p className="mt-5 text-center text-xs text-white/40">{statusText || "탭하여 촬영 · 꾹 눌러 말하기"}</p>
