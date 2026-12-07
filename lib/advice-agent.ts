@@ -9,7 +9,7 @@ import { STUDY_DEEP_INSTRUCTION, STUDY_RETRY, hasStudySections, studySpeech } fr
 import { isStudyQuestion } from "@/lib/study-question";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { PRODUCT_RECOMMEND_RULE, resolveButtons, type ActionType, type SecondaryType } from "@/lib/product-recommend";
-import { bindPlaceAction, formatFactNote, gatherAssistantFacts, LOCATION_GUIDE, type AssistantFacts } from "@/lib/assistant-facts";
+import { bindPlaceAction, formatFactNote, gatherAssistantFacts, LOCATION_GUIDE, NO_STORE, type AssistantFacts } from "@/lib/assistant-facts";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
 import { REPLY_LANES } from "@/lib/types";
 
@@ -226,11 +226,13 @@ function shapeAdvice(
     hasImage: gate.hasImage,
     modelLane: REPLY_LANES.find((item) => item === modelLane),
   });
+  const shopHint = facts?.packs.find((pack) => pack.source === "naver-shop")?.rows.find((row) => row.name)?.name ?? "";
   const action = resolveButtons({
     type: parsed.action_type,
     keyword: parsed.action_keyword || parsed.action_query || parsed.coupang_keyword,
     secondaryType: parsed.secondary_action_type,
     secondaryQuery: parsed.secondary_action_query,
+    shopHint,
     reply: cleanReply,
     lane,
     userText: gate.userText,
@@ -269,20 +271,62 @@ function shapeAdvice(
           query: action.keyword,
         }
       : null;
-  return {
-    reply: lane === "study" ? presentStudy(dropFalseLink(cleanReply, null)) : dropFalseLink(cleanReply, productCard),
-    quickReplies,
-    actionCard: productCard,
-    updatedProfile: cleanProfile(parsed.updatedProfile),
-    lane,
-    speech: lane === "study" ? studySpeech(cleanReply, typeof parsed.speech === "string" ? parsed.speech : "") : "",
-    coupangKeyword: actionType === "shopping" ? action.keyword : "",
-    actionType,
-    actionKeyword,
-    actionQuery,
-    secondaryType: actionType === "video" ? action.secondaryType : "none",
-    secondaryQuery: actionType === "video" ? action.secondaryQuery : "",
+  return guardActions(
+    {
+      reply: lane === "study" ? presentStudy(dropFalseLink(cleanReply, null)) : dropFalseLink(cleanReply, productCard),
+      quickReplies,
+      actionCard: productCard,
+      updatedProfile: cleanProfile(parsed.updatedProfile),
+      lane,
+      speech: lane === "study" ? studySpeech(cleanReply, typeof parsed.speech === "string" ? parsed.speech : "") : "",
+      coupangKeyword: actionType === "shopping" ? action.keyword : "",
+      actionType,
+      actionKeyword,
+      actionQuery,
+      secondaryType: actionType === "video" ? action.secondaryType : "none",
+      secondaryQuery: actionType === "video" ? action.secondaryQuery : "",
+    },
+    gate,
+    facts,
+  );
+}
+
+const STORE_ASK = /약국|응급실|병원|의원|한의원|카페|식당|맛집|주유|동물병원|주차장|도서관|무인민원/;
+
+function guardActions(
+  answer: Omit<AdviceAnswer, "model">,
+  gate: { userText: string },
+  facts: AssistantFacts | null,
+): Omit<AdviceAnswer, "model"> {
+  const clear = {
+    ...answer,
+    actionCard: null,
+    coupangKeyword: "",
+    actionType: "none" as const,
+    actionKeyword: "",
+    actionQuery: "",
+    secondaryType: "none" as const,
+    secondaryQuery: "",
   };
+  if (!facts) return answer;
+  if (facts.lockButtons || answer.lane === "study") return clear;
+  if (facts.placeMiss && STORE_ASK.test(gate.userText)) return { ...clear, reply: NO_STORE };
+  if (STORE_ASK.test(gate.userText)) {
+    const place = bindPlaceAction(answer.actionKeyword, facts);
+    if (place.query) {
+      return {
+        ...answer,
+        actionCard: null,
+        coupangKeyword: "",
+        actionType: "place",
+        actionKeyword: place.label,
+        actionQuery: place.query,
+        secondaryType: "none",
+        secondaryQuery: "",
+      };
+    }
+  }
+  return answer;
 }
 
 function parseAdvice(
@@ -322,20 +366,24 @@ function parseAdvice(
     return studyFallback(profile);
   }
   const lane = classifyReplyLane({ text: gate.userText, reply: trimmed, hasImage: gate.hasImage });
-  return {
-    reply: trimmed,
-    quickReplies: [],
-    actionCard: null,
-    updatedProfile: profile,
-    lane,
-    speech: "",
-    coupangKeyword: "",
-    actionType: "none",
-    actionKeyword: "",
-    actionQuery: "",
-    secondaryType: "none",
-    secondaryQuery: "",
-  };
+  return guardActions(
+    {
+      reply: trimmed,
+      quickReplies: [],
+      actionCard: null,
+      updatedProfile: profile,
+      lane,
+      speech: "",
+      coupangKeyword: "",
+      actionType: "none",
+      actionKeyword: "",
+      actionQuery: "",
+      secondaryType: "none",
+      secondaryQuery: "",
+    },
+    gate,
+    facts,
+  );
 }
 
 function studyInstruction(examSentence?: string): string {
@@ -397,7 +445,7 @@ async function answerImage(
 ): Promise<AdviceAnswer> {
   const instruction = [
     plainPhoto
-      ? "판별 결과 이 사진은 시험·문제집 문항이 아니다. 5단 풀이와 lane study를 하지 마라. 질문 문장이 없거나 사진만 보낸 경우에도 사진 속 글과 사물을 직접 읽는다. 약봉투, 처방전, 보험약관, 고지서, 계약서, 견적서, 공문, 영수증, 부동산 안내문, 알약 각인이면 ① 핵심 요약(목적·대상·금액·기한·제품명·각인) ② 주의·금기·독소조항 ③ 조회 JSON에 있는 연계 검증만 ④ 당장 할 일 1, 2, 3을 모두 적어라. 사진에 없는 금액·기한·전화는 확인되지 않음이라고 적어라. 살 수 있는 사물이면 이어서 실제 모델 비교와 shopping을 붙여라."
+      ? "판별 결과 이 사진은 시험·문제집 문항이 아니다. 5단 풀이와 lane study를 하지 마라. 질문 문장이 없거나 사진만 보낸 경우에도 사진 속 글과 사물을 직접 읽는다. 약봉투, 처방전, 관공서 공문, 세금 고지서, 사업자번호가 있는 견적서·명함, 보험약관, 병원 영수증, 식품 영양성분표, 책 표지면 ① 핵심 요약(목적·대상·금액·기한·제품명·각인) ② 주의·금기·독소조항 ③ 조회 JSON의 사업자 상태·보조금·무인민원발급기·도서관 소장·약품·영양만 검증 ④ 당장 할 일 1, 2, 3을 모두 적어라. 조회 JSON에 없는 항목은 확인되지 않음이라고 적어라. 서류·고지서·약관·영수증·영양성분표에는 버튼을 붙이지 마라. 살 수 있는 사물과 책이면 이어서 실제 모델 비교와 shopping을 붙여라."
       : "",
     studyInstruction(examNote),
     "위 5단과 lane study는 사진이 시험지, 문제집, 교과서 문항일 때만 적용한다. 문장에 최저가나 상품이 있어도 사진 속 문항이 우선이다.",
@@ -489,6 +537,43 @@ async function answerImage(
   };
 }
 
+async function readPhotoClues(
+  ai: GoogleGenAI,
+  model: string,
+  imageBase64: string,
+  mimeType: string,
+): Promise<{ extra: string; lockButtons: boolean }> {
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: [{ role: "user", parts: [{ text: "이 사진에서 조회에 필요한 값만 읽어라." }, { inlineData: { mimeType, data: imageBase64 } }] }],
+      config: {
+        systemInstruction:
+          '사진에 실제로 인쇄된 값만 JSON으로 적는다. 추측하지 마라. {"kind":"document|book|food|product|other","bizNo":"","book":"","drug":"","food":"","school":""} kind=document는 약봉투·처방전·공문·세금 고지서·견적서·명함·보험약관·병원 영수증이다. book은 책 표지, food는 영양성분표, product는 판매 상품이다. bizNo는 숫자만. 없으면 빈 문자열.',
+        temperature: 0,
+        maxOutputTokens: 180,
+        responseMimeType: "application/json",
+        abortSignal: AbortSignal.timeout(12000),
+      },
+    });
+    const parsed = JSON.parse(modelText(response) || "{}") as { kind?: string; bizNo?: string; book?: string; drug?: string; food?: string; school?: string };
+    const biz = (parsed.bizNo ?? "").replace(/\D/g, "");
+    const extra = [
+      parsed.kind === "document" ? "공문 고지서 보조금 사업자 무인민원발급" : "",
+      biz.length === 10 ? `사업자번호 ${biz}` : "",
+      parsed.book?.trim() ? `도서관소장 ${parsed.book.trim().slice(0, 40)}` : "",
+      parsed.drug?.trim() ? `약품명 ${parsed.drug.trim().slice(0, 40)}` : "",
+      parsed.food?.trim() ? `식품명 ${parsed.food.trim().slice(0, 40)}` : "",
+      parsed.school?.trim() ? `${parsed.school.trim().slice(0, 30)} 급식` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return { extra, lockButtons: parsed.kind === "document" || parsed.kind === "food" };
+  } catch {
+    return { extra: "", lockButtons: false };
+  }
+}
+
 export async function runAdviceAgent(input: {
   apiKey: string;
   model: string;
@@ -525,14 +610,20 @@ export async function runAdviceAgent(input: {
   contents.push({ role: "user", parts });
   const examNote = input.examHit?.sentence;
   const gate = { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) };
+  const clues =
+    input.plainPhoto && input.imageBase64 && input.mimeType
+      ? await readPhotoClues(ai, input.model, input.imageBase64, input.mimeType)
+      : { extra: "", lockButtons: false };
   const facts = input.deepStudy
     ? null
     : await gatherAssistantFacts({
         text: input.text,
+        extra: clues.extra,
         lat: input.context.lat,
         lng: input.context.lng,
         sido: input.context.sido,
         sigungu: input.context.sigungu,
+        lockButtons: clues.lockButtons,
       }).catch(() => null);
   const factNote = formatFactNote(facts);
   if (facts?.locationNeeded && !input.imageBase64 && !input.deepStudy) {

@@ -43,16 +43,37 @@ const FIRST_ITEM = /(?:^|\n)\s*1[.)]\s*([^\n]+)/;
 const PLACE_ASK = /카페|커피숍|커피\s*숍|식당|맛집|병원|의원|한의원|디저트|카공|브런치|공간|데이트/;
 const NOT_PLACE = /강아지|고양이|반려|풍경|노을|영수증/;
 const PLACE_GENERIC = /^(카페|커피|식당|맛집|병원|의원|장소|공간|근처|추천|가게|음식점)$/;
-const VIDEO_ONLY = /응급|화상|심폐소생|맨몸|스트레칭|와이파이|wi-?fi|운지|앱\s*사용|스마트폰.{0,6}설정|컴퓨터.{0,6}설정/i;
-const DUAL_HOWTO = /레시피|요리|베이킹|홈\s*트|홈트|헬스|웨이트|덤벨|벤치|스쿼트|필터|부품\s*교체|세정|청소|메이크업|화장법|헤어|네일|인테리어|공구|캠핑|낚시/;
-const HOW_TO = /방법|레시피|자세|루틴|튜토리얼|하는\s*법|교체|수리|운지|응급|스트레칭|설정/;
+const VIDEO_ONLY = /응급\s*처치|응급처치|화상|심폐소생|맨몸|와이파이|wi-?fi|운지|앱\s*사용|스마트폰.{0,8}설정|컴퓨터.{0,8}설정|pc\s*설정/i;
+const DUAL_HOWTO = /레시피|요리|베이킹|홈\s*트|홈트|헬스|웨이트|덤벨|벤치|스쿼트|필터|부품\s*교체|세정|청소|메이크업|화장법|헤어|네일|인테리어|공구|캠핑|낚시|셀프\s*수리|수리/;
+const HOW_TO = /방법|레시피|자세|루틴|튜토리얼|하는\s*법|어떻게|교체|수리|청소|세정|요리|베이킹|홈\s*트|홈트|메이크업|화장|네일|헤어|공구|캠핑|낚시|인테리어|웨이트|헬스|덤벨/;
 const INFO_ONLY = /날씨|미세먼지|급식|학사|진로|고지서|계약서|약관|처방전|공문|세금\s*고지/;
 
 export const SECONDARY_TYPES = ["shopping", "place", "none"] as const;
 export type SecondaryType = (typeof SECONDARY_TYPES)[number];
 
+export function videoOnlyAsk(text: string): boolean {
+  if (VIDEO_ONLY.test(text)) return true;
+  return /스트레칭/.test(text) && !/홈\s*트|홈트|웨이트|덤벨|헬스/.test(text);
+}
+
 export function allowsVideoShopping(text: string): boolean {
-  return DUAL_HOWTO.test(text) && HOW_TO.test(text) && !VIDEO_ONLY.test(text) && !INFO_ONLY.test(text);
+  return DUAL_HOWTO.test(text) && HOW_TO.test(text) && !videoOnlyAsk(text) && !INFO_ONLY.test(text);
+}
+
+function supplyQuery(text: string, hinted: string): string {
+  const named = namedProduct(hinted);
+  if (named) return named;
+  const clean = cleanActionKeyword(hinted);
+  if (clean && productScore(clean) >= 2 && !/레시피|방법|루틴|튜토리얼|하는\s*법/.test(clean)) return clean;
+  if (/레시피|요리|베이킹/.test(text)) return "식재료";
+  if (/홈\s*트|홈트|웨이트|덤벨|헬스/.test(text)) return "홈트 덤벨";
+  if (/필터|청소|세정/.test(text)) return "교체 필터";
+  if (/메이크업|화장|네일|헤어/.test(text)) return "메이크업";
+  if (/수리|공구/.test(text)) return "공구세트";
+  if (/캠핑/.test(text)) return "캠핑용품";
+  if (/낚시/.test(text)) return "낚시용품";
+  if (/인테리어/.test(text)) return "인테리어 부자재";
+  return "";
 }
 
 export function cleanActionKeyword(value: unknown): string {
@@ -124,6 +145,7 @@ export function resolveButtons(input: {
   keyword: unknown;
   secondaryType: unknown;
   secondaryQuery: unknown;
+  shopHint?: string;
   reply: string;
   lane: string;
   userText: string;
@@ -137,29 +159,27 @@ export function resolveButtons(input: {
     lane: input.lane,
     userText: input.userText,
   });
-  const videoOnly = VIDEO_ONLY.test(input.userText);
+  const videoOnly = videoOnlyAsk(input.userText);
   const dual = allowsVideoShopping(input.userText);
   let type = primary.type;
   let keyword = primary.keyword;
-  if (videoOnly && type === "shopping") {
-    const videoWord = cleanActionKeyword(input.userText).slice(0, 40);
-    type = videoWord ? "video" : "none";
-    keyword = videoWord;
-  }
-  if (dual && type === "shopping") {
+  if ((videoOnly || dual) && type !== "video") {
     const videoWord = cleanActionKeyword(input.userText).slice(0, 40);
     if (videoWord) {
       type = "video";
       keyword = videoWord;
     }
   }
-  const hinted = readKind(input.secondaryType);
-  const named = namedProduct(typeof input.secondaryQuery === "string" ? input.secondaryQuery : "") || (primary.type === "shopping" ? primary.keyword : "");
-  const secondaryOk = type === "video" && dual && !videoOnly && hinted !== "place" && (hinted === "shopping" || primary.type === "shopping") && Boolean(named);
+  if (videoOnly) return { type, keyword: type === "none" ? "" : keyword, secondaryType: "none", secondaryQuery: "" };
+  if (dual && type === "video") {
+    const hinted = typeof input.secondaryQuery === "string" ? input.secondaryQuery : "";
+    const supply = supplyQuery(input.userText, `${hinted} ${input.shopHint ?? ""}`.trim());
+    return { type, keyword, secondaryType: supply ? "shopping" : "none", secondaryQuery: supply };
+  }
   return {
     type,
     keyword: type === "none" ? "" : keyword,
-    secondaryType: secondaryOk ? "shopping" : "none",
-    secondaryQuery: secondaryOk ? named : "",
+    secondaryType: "none",
+    secondaryQuery: "",
   };
 }

@@ -288,9 +288,11 @@ async function places(kind: "pharmacy" | "emergency", args: Record<string, unkno
   const here = await locate(args, ctx);
   if (here.lat == null || here.lng == null) return { ok: false, error: "좌표 또는 시·군·구가 필요합니다.", rows: [] };
   const found = await findPlaces(kind, here.lat, here.lng);
-  const listed = found.places
-    .filter((place) => !here.sigungu || `${place.address}${place.name}`.includes(here.sigungu.replace(/(시|군|구)$/g, "")))
-    .slice(0, 5)
+  const nearby = found.places.slice(0, 5);
+  const inTown = here.sigungu
+    ? nearby.filter((place) => `${place.address}${place.name}`.includes(here.sigungu.replace(/(시|군|구)$/g, "")))
+    : nearby;
+  const listed = (inTown.length ? inTown : nearby)
     .map((place) => ({
       name: place.name,
       address: place.address,

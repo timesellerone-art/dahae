@@ -20,7 +20,13 @@ export type AssistantFacts = {
   packs: FactPack[];
   locationNeeded: boolean;
   guide: string;
+  lockButtons: boolean;
+  placeMiss: boolean;
 };
+
+export const NO_STORE = "조회된 매장 정보가 없습니다";
+
+const STORE_SOURCES = new Set(["kakao-local", "opinet", "pharmacy-open", "emergency"]);
 
 const PHOTO_BOILER = /이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘/g;
 
@@ -103,14 +109,24 @@ function intents(text: string): string[] {
 
 function clipRows(value: unknown): FactRow[] {
   if (!value || typeof value !== "object") return [];
-  const record = value as { rows?: unknown; places?: unknown };
-  const list = Array.isArray(record.rows) ? record.rows : Array.isArray(record.places) ? record.places : [];
-  return list.slice(0, 3).flatMap((item) => {
+  const record = value as { rows?: unknown; places?: unknown; forecast?: unknown; air?: unknown; markets?: unknown };
+  const list: unknown[] = [];
+  if (Array.isArray(record.rows)) list.push(...record.rows);
+  if (Array.isArray(record.places)) list.push(...record.places);
+  if (Array.isArray(record.forecast)) list.push(...record.forecast);
+  if (Array.isArray(record.air)) list.push(...record.air);
+  if (Array.isArray(record.markets)) {
+    for (const market of record.markets) {
+      if (market && typeof market === "object" && Array.isArray((market as { rows?: unknown }).rows)) list.push(...((market as { rows: unknown[] }).rows));
+    }
+  }
+  return list.slice(0, 6).flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const row: FactRow = {};
     for (const [key, cell] of Object.entries(item as Record<string, unknown>)) {
       if (typeof cell === "string" || typeof cell === "number") row[key] = String(cell).replace(/<[^>]+>/g, "").slice(0, 80);
     }
+    if (row.address && !row.district) row.district = districtFrom(row.address);
     return Object.keys(row).length ? [row] : [];
   });
 }
@@ -190,12 +206,12 @@ async function kakaoPlaces(query: string, ctx: ToolContext, biasToDevice: boolea
   }
 }
 
-async function kakaoGas(ctx: ToolContext): Promise<FactPack> {
+async function kakaoCategory(code: string, ctx: ToolContext): Promise<FactPack> {
   const key = process.env.KAKAO_REST_API_KEY?.trim() ?? "";
   if (!key || ctx.lng == null || ctx.lat == null) return { source: "kakao-local", status: "NO_KEY", rows: [] };
   try {
     const params = new URLSearchParams({
-      category_group_code: "OL7",
+      category_group_code: code,
       x: String(ctx.lng),
       y: String(ctx.lat),
       radius: "5000",
@@ -214,6 +230,18 @@ async function kakaoGas(ctx: ToolContext): Promise<FactPack> {
   } catch {
     return { source: "kakao-local", status: "ERROR", rows: [] };
   }
+}
+
+async function kakaoGas(ctx: ToolContext): Promise<FactPack> {
+  return kakaoCategory("OL7", ctx);
+}
+
+async function pharmacies(ctx: ToolContext, named: string): Promise<FactPack> {
+  if (named) return kakaoPlaces(`${named} 약국`, ctx, false);
+  const live = ctx.lat != null ? await toolPack("pharmacy-open", "search_pharmacy", {}, ctx) : { source: "pharmacy-open", status: "EMPTY", rows: [] };
+  if (live.rows.length) return { ...live, source: "pharmacy-open" };
+  const nearby = await kakaoCategory("PM9", ctx);
+  return nearby.rows.length ? nearby : live;
 }
 
 const OPINET_SIDO: Record<string, string> = {
@@ -268,9 +296,16 @@ async function opinetAreas(code: string, area?: string): Promise<{ code: string;
 }
 
 function matchArea(areas: { code: string; name: string }[], label: string): string {
-  const stem = opinetLabel(label);
-  const hit = areas.find((area) => area.name.includes(stem) || stem.includes(opinetLabel(area.name)));
-  return hit?.code ?? "";
+  const stem = opinetLabel(label).replace(/\s/g, "");
+  if (stem.length < 2) return "";
+  const ranked = areas
+    .map((area) => {
+      const name = opinetLabel(area.name).replace(/\s/g, "");
+      const score = name === stem ? 100 + name.length : stem.includes(name) ? name.length : name.includes(stem) ? stem.length : 0;
+      return { code: area.code, score };
+    })
+    .sort((left, right) => right.score - left.score);
+  return ranked[0]?.score ? ranked[0].code : "";
 }
 
 async function opinetLow(code: string, areaCode: string, district: string): Promise<FactPack> {
@@ -291,28 +326,45 @@ async function opinetLow(code: string, areaCode: string, district: string): Prom
   return { source: "opinet", status: rows.length ? "OK" : "EMPTY", rows };
 }
 
-async function opinet(ctx: ToolContext, hint: string): Promise<FactPack> {
+async function opinetPrices(ctx: ToolContext, hint: string): Promise<FactPack> {
   const code = process.env.OPINET_API_KEY?.trim() ?? "";
   const empty: FactPack = { source: "opinet", status: code ? "EMPTY" : "NO_KEY", rows: [] };
-  if (!code) return hint ? kakaoPlaces(`${hint} 주유소`, ctx, false) : kakaoGas(ctx);
-  try {
-    const sidoName = hint || ctx.sido || "";
-    const sigunguName = hint || ctx.sigungu || "";
-    const sidos = await opinetAreas(code);
-    const sidoCode = matchArea(sidos, sidoName);
-    const towns = sidoCode ? await opinetAreas(code, sidoCode) : [];
-    const areaCode = matchArea(towns, sigunguName);
-    if (areaCode.length >= 4) {
-      const district = opinetLabel(sigunguName).endsWith("시") || opinetLabel(sigunguName).endsWith("구") ? sigunguName.replace(/\s/g, "") : towns.find((area) => area.code === areaCode)?.name || "";
-      const priced = await opinetLow(code, areaCode, districtFrom(district) || district);
-      if (priced.rows.length) return priced;
-    }
-  } catch {
-    if (hint) return kakaoPlaces(`${hint} 주유소`, ctx, false);
-    return ctx.lat != null ? kakaoGas(ctx) : empty;
-  }
-  if (hint) return kakaoPlaces(`${hint} 주유소`, ctx, false);
-  return kakaoGas(ctx);
+  if (!code) return empty;
+  const spoken = hint ? spokenArea(hint) : null;
+  const sidoName = spoken?.sido || (!hint ? ctx.sido : "") || "";
+  const sigunguName = spoken?.sigungu || (!hint ? ctx.sigungu : "") || "";
+  if (!sidoName && !sigunguName) return empty;
+  const sidos = await opinetAreas(code);
+  const sidoCode = matchArea(sidos, sidoName);
+  const towns = sidoCode ? await opinetAreas(code, sidoCode) : [];
+  const areaCode = matchArea(towns, sigunguName);
+  if (areaCode.length < 4) return empty;
+  const district = towns.find((area) => area.code === areaCode)?.name || sigunguName;
+  return opinetLow(code, areaCode, districtFrom(district) || district);
+}
+
+async function gasStations(ctx: ToolContext, hint: string): Promise<FactPack> {
+  const empty: FactPack = { source: "kakao-local", status: "EMPTY", rows: [] };
+  const [priced, nearby] = await Promise.all([
+    opinetPrices(ctx, hint).catch(() => ({ source: "opinet", status: "ERROR", rows: [] })),
+    hint ? kakaoPlaces(`${hint} 주유소`, ctx, false) : kakaoGas(ctx),
+  ]);
+  const base = nearby.rows.length ? nearby.rows : priced.rows;
+  const rows: FactRow[] = base.slice(0, 3).flatMap((row) => {
+    const right = (row.name || "").replace(/\s/g, "");
+    const twin = priced.rows.find((item) => {
+      const left = (item.name || "").replace(/\s/g, "");
+      return Boolean(left && right) && (left.includes(right) || right.includes(left));
+    });
+    const next: FactRow = {
+      ...row,
+      price: twin?.price || row.price || "",
+      district: row.district || twin?.district || districtFrom(row.address || ""),
+    };
+    return next.name ? [next] : [];
+  });
+  if (!rows.length) return nearby.rows.length ? nearby : priced.rows.length ? priced : empty;
+  return { source: nearby.rows.length ? "kakao-local" : "opinet", status: "OK", rows };
 }
 
 async function benefit(keyword: string): Promise<FactPack> {
@@ -333,26 +385,39 @@ async function benefit(keyword: string): Promise<FactPack> {
   };
 }
 
+function marked(text: string, label: string): string {
+  const hit = text.match(new RegExp(`${label}\\s+([^\\s,]{2,40})`));
+  return hit?.[1]?.trim() ?? "";
+}
+
+function schoolName(text: string): string {
+  return text.match(/([가-힣A-Za-z0-9]{2,30}(?:초등학교|중학교|고등학교|대학교))/)?.[1] ?? "";
+}
+
 export async function gatherAssistantFacts(input: {
   text?: string;
+  extra?: string;
   lat?: number | null;
   lng?: number | null;
   sido?: string;
   sigungu?: string;
+  lockButtons?: boolean;
 }): Promise<AssistantFacts> {
   const raw = input.text ?? "";
   const text = focus(raw);
-  const picked = intents(text);
+  const blended = `${text} ${input.extra ?? ""}`.replace(/\s+/g, " ").trim();
+  const picked = intents(blended);
   const point = finitePair(input.lat, input.lng);
   const named = namedPlace(raw);
+  const spoken = spokenArea(raw);
   const region = point ? await kakaoRegion(point.lat, point.lng) : null;
   const ctx: ToolContext = {
-    lat: point?.lat,
-    lng: point?.lng,
-    sido: region?.sido || input.sido || "",
-    sigungu: region?.sigungu || input.sigungu || "",
+    lat: spoken ? undefined : point?.lat,
+    lng: spoken ? undefined : point?.lng,
+    sido: spoken?.sido || region?.sido || input.sido || "",
+    sigungu: spoken?.sigungu || region?.sigungu || input.sigungu || "",
   };
-  const dong = region?.dong || "";
+  const dong = spoken ? "" : region?.dong || "";
   const empty: AssistantFacts = {
     area: [ctx.sido, ctx.sigungu, dong].filter(Boolean).join(" "),
     dong,
@@ -360,53 +425,70 @@ export async function gatherAssistantFacts(input: {
     packs: [],
     locationNeeded: false,
     guide: "",
+    lockButtons: Boolean(input.lockButtons),
+    placeMiss: false,
   };
   if (!point && !named && asksNearby(text)) {
     return { ...empty, locationNeeded: true, guide: LOCATION_GUIDE };
   }
-  const query = text;
+  const drug = marked(blended, "약품명");
+  const foodName = marked(blended, "식품명");
+  const book = marked(blended, "도서관소장");
+  const biz = blended.match(/사업자번호\s*(\d{10})/)?.[1] ?? "";
+  const school = schoolName(blended);
+  const priceItem = blended.match(/([가-힣]{1,10})\s*(?:시세|도매가|소매가)/)?.[1] ?? "";
   const jobs: Promise<FactPack>[] = [];
-  if (query && picked.includes("drug")) jobs.push(toolPack("mfds-drug", "get_drug_info", { itemName: query }, ctx));
-  if (point && (picked.includes("drug") || picked.includes("clinic"))) {
-    jobs.push(toolPack("pharmacy-open", "search_pharmacy", {}, ctx), toolPack("emergency", "search_emergency_room", {}, ctx));
-  } else if (named && (picked.includes("drug") || picked.includes("clinic"))) {
-    jobs.push(kakaoPlaces(`${named} ${placeWord(text)}`, ctx, false));
+  const here: ToolContext = spoken ? ctx : { ...ctx, lat: point?.lat, lng: point?.lng };
+  if (/주유/.test(text) && (named || here.sigungu || here.lat != null)) jobs.push(gasStations(here, named));
+  if (/약국/.test(text) && (named || here.lat != null)) jobs.push(pharmacies(here, named));
+  if (/응급실|병원|의원/.test(text) && (named || here.lat != null)) {
+    if (named) jobs.push(kakaoPlaces(`${named} ${placeWord(text)}`, here, false));
+    else {
+      jobs.push(toolPack("emergency", "search_emergency_room", {}, here));
+      jobs.push(kakaoPlaces(placeWord(text), here, true));
+    }
   }
+  if ((picked.includes("place") || /주차장|도서관/.test(text)) && (point || named)) {
+    const word = /도서관/.test(text) ? "도서관" : /주차/.test(text) ? "주차장" : placeWord(text);
+    jobs.push(kakaoPlaces(named ? `${named} ${word}` : word, here, !named));
+  }
+  if (picked.includes("pet") && (point || named)) jobs.push(kakaoPlaces(named ? `${named} 동물병원` : "동물병원", here, !named));
+  if (/날씨|미세먼지/.test(text) && (here.lat != null || here.sido || here.sigungu)) jobs.push(toolPack("weather", "get_weather_air", {}, here));
+  if (school && /급식/.test(blended)) jobs.push(toolPack("neis-meal", "neis_meal", { name: school }, ctx));
+  if (school && /학사|일정|수행평가/.test(blended)) jobs.push(toolPack("neis", "neis_schedule", { name: school }, ctx));
+  if (priceItem) jobs.push(toolPack("agro-price", "get_agro_price", { item: priceItem }, ctx));
+  if (foodName) jobs.push(toolPack("nutrition", "get_food_nutrition", { food: foodName }, ctx));
+  if (drug) jobs.push(toolPack("mfds-drug", "get_drug_info", { itemName: drug }, ctx));
+  if (biz) jobs.push(toolPack("nts-business", "verify_business", { businessNumber: biz }, ctx));
+  if (book) jobs.push(toolPack("library", "library_holdings", { title: book }, ctx));
   if (picked.includes("gov")) {
-    if (query) jobs.push(benefit(query));
-    if (point || named || ctx.sigungu) jobs.push(toolPack("kiosk", "search_kiosk", { sigungu: ctx.sigungu }, ctx));
+    jobs.push(benefit(blended.slice(0, 40)));
+    if (/민원|발급|고지|공문|서류/.test(blended) || point || named || ctx.sigungu) jobs.push(toolPack("kiosk", "search_kiosk", { sigungu: ctx.sigungu }, ctx));
   }
-  if (query && picked.includes("food")) {
-    jobs.push(toolPack("nutrition", "get_food_nutrition", { food: query }, ctx), toolPack("agro-price", "get_agro_price", { item: query }, ctx));
-  }
-  if (query && picked.includes("meal")) jobs.push(toolPack("neis", "neis_schedule", { name: query }, ctx));
-  if (query && picked.includes("career")) jobs.push(toolPack("career", "career_search", { query, kind: "job" }, ctx));
-  if (query && picked.includes("library")) jobs.push(toolPack("library", "library_holdings", { title: query }, ctx));
-  if (picked.includes("pet") && (point || named)) jobs.push(kakaoPlaces(named ? `${named} 동물병원` : "동물병원", ctx, !named));
-  if (/주유/.test(text) && (named || ctx.sigungu || point)) jobs.push(opinet(ctx, named));
-  if (picked.includes("traffic") && point && !/주유/.test(text)) jobs.push(toolPack("weather", "get_weather_air", {}, ctx));
-  if (picked.includes("place") && (point || named)) jobs.push(kakaoPlaces(named ? `${named} ${placeWord(text)}` : placeWord(text), ctx, !named));
-  const howtoBuy = /레시피|요리|베이킹|홈트|웨이트|덤벨|필터|메이크업|네일|캠핑|낚시|인테리어|공구|청소/.test(text) && !/응급|화상|심폐|맨몸|스트레칭|와이파이|운지/.test(text);
-  if (query && (picked.includes("shop") || picked.includes("food") || picked.includes("drug") || picked.includes("library") || howtoBuy)) jobs.push(naverShop(query));
-  const packs = (await Promise.all(jobs.slice(0, 4))).filter((pack) => pack.rows.length > 0 || pack.status === "NO_KEY");
-  return { ...empty, packs: packs.slice(0, 3) };
+  if (picked.includes("career")) jobs.push(toolPack("career", "career_search", { query: text || blended, kind: "job" }, ctx));
+  const howtoBuy = /레시피|요리|베이킹|홈트|웨이트|덤벨|필터|메이크업|네일|캠핑|낚시|인테리어|공구|청소|수리/.test(text) && !/응급|화상|심폐|맨몸|와이파이|운지/.test(text);
+  if ((picked.includes("shop") || howtoBuy) && text) jobs.push(naverShop(text));
+  const ran = await Promise.all(jobs.slice(0, 8));
+  const placeMiss = ran.some((pack) => STORE_SOURCES.has(pack.source)) && !ran.some((pack) => STORE_SOURCES.has(pack.source) && pack.rows.length > 0);
+  const packs = ran.filter((pack) => pack.rows.length > 0 || pack.status === "NO_KEY").slice(0, 4);
+  return { ...empty, packs, placeMiss };
 }
 
 export function bindPlaceAction(name: string, facts: AssistantFacts | null): { label: string; query: string } {
   const raw = name.replace(/\s+/g, " ").trim();
-  if (!raw) return { label: "", query: "" };
-  const rows = [
-    ...(facts?.packs.filter((pack) => pack.source === "kakao-local" || pack.source === "opinet").flatMap((pack) => pack.rows) ?? []),
-    ...(facts?.packs.filter((pack) => pack.source !== "kakao-local" && pack.source !== "opinet").flatMap((pack) => pack.rows) ?? []),
-  ];
-  const hit = rows.find((row) => {
-    const rowName = (row.name || "").trim();
-    return Boolean(rowName) && (raw === rowName || raw.includes(rowName) || rowName.includes(raw));
-  });
-  const label = (hit?.name || raw).replace(/\s+/g, " ").trim();
-  const district = (hit?.district || districtFrom(hit?.address || "")).trim();
-  if (!district || !hit) return { label: "", query: "" };
-  return { label, query: `${district} ${label}`.replace(/\s+/g, " ").trim() };
+  const rows = (facts?.packs ?? [])
+    .filter((pack) => STORE_SOURCES.has(pack.source))
+    .flatMap((pack) => pack.rows)
+    .flatMap((row) => {
+      const next: FactRow = { ...row, district: row.district || districtFrom(row.address || "") };
+      return next.name && next.district ? [next] : [];
+    });
+  const hit = raw
+    ? rows.find((row) => raw === row.name || raw.includes(row.name) || row.name.includes(raw))
+    : undefined;
+  const row = hit || rows[0];
+  if (!row?.district || !row.name) return { label: "", query: "" };
+  return { label: row.name.replace(/\s+/g, " ").trim(), query: `${row.district} ${row.name}`.replace(/\s+/g, " ").trim() };
 }
 
 export function formatFactNote(facts: AssistantFacts | null): string {
@@ -414,12 +496,12 @@ export function formatFactNote(facts: AssistantFacts | null): string {
   if (facts.locationNeeded) {
     return `위치 좌표와 질문 속 지역명이 없다. 동네를 추측하지 말고 reply에 이 문장만 써라: ${facts.guide}`;
   }
-  if (facts.packs.length === 0) return "";
+  if (facts.packs.length === 0 && !facts.placeMiss) return "";
   const where = facts.area || "좌표만 확인됨";
   return [
     `서버 조회 위치: ${where}. 아래 JSON은 카카오 역지오코딩·공공데이터·네이버 쇼핑·카카오 로컬·오피넷에서 방금 받은 값이다.`,
     "장소의 지도 검색 지역은 각 매장 row의 district다. 사용자 GPS의 시·도를 다른 지역 매장에 붙이지 마라. 본문에 1순위: 라는 문구를 쓰지 마라.",
-    "이 값에 없는 가격, 전화번호, 영업시간, 리콜 여부, 주소, 동네는 만들지 마라. 조회가 비었으면 그 항목은 확인되지 않았다고 적고, 있는 상호·모델·금액만 써라.",
+    facts.placeMiss ? `장소 조회 결과가 비었다. reply는 이 문장만 써라: ${NO_STORE}` : "이 값에 없는 가격, 전화번호, 영업시간, 리콜 여부, 주소, 동네는 만들지 마라. 조회가 비었으면 그 항목은 확인되지 않았다고 적고, 있는 상호·모델·금액만 써라.",
     JSON.stringify(facts),
   ].join("\n");
 }

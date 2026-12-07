@@ -1037,7 +1037,7 @@ export function AdviceChat() {
                         rel="noopener noreferrer"
                         className="text-[15px] font-medium text-[#2DD4BF]"
                       >
-                        📍 {latest.actionKeyword} 네이버 지도로 보기
+                        📍 {latest.actionQuery} 네이버 지도로 보기
                       </a>
                     </div>
                   ) : null}
