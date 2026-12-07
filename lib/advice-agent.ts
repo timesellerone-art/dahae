@@ -9,7 +9,7 @@ import { STUDY_DEEP_INSTRUCTION, STUDY_RETRY, hasStudySections, studySpeech } fr
 import { isStudyQuestion } from "@/lib/study-question";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { PRODUCT_RECOMMEND_RULE, resolveAction, type ActionType } from "@/lib/product-recommend";
-import { formatFactNote, gatherAssistantFacts, LOCATION_GUIDE } from "@/lib/assistant-facts";
+import { bindPlaceAction, formatFactNote, gatherAssistantFacts, LOCATION_GUIDE, type AssistantFacts } from "@/lib/assistant-facts";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
 import { REPLY_LANES } from "@/lib/types";
 
@@ -26,6 +26,7 @@ export type AdviceAnswer = {
   coupangKeyword: string;
   actionType: ActionType;
   actionKeyword: string;
+  actionQuery: string;
 };
 
 const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽고 친근하게 대화하는 스마트 어시스턴트 OBRA다. 쉬운 한국어 해요체로 답한다.
@@ -41,7 +42,7 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
 {"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{},"action_type":"none","action_query":"","action_keyword":"","coupang_keyword":""}
 reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·장소 추천이 아니면 짧게 답한다. 상품 추천, 사물 사진, 카페·식당·장소 추천은 도구를 호출하지 말고 바로 JSON으로 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
-action_type은 shopping, place, video, none 중 하나다. action_query와 action_keyword는 같은 값이다. shopping이면 1순위 제품명, place면 1순위 장소명, video면 핵심 동작 검색어, none이면 빈 문자열이다. shopping일 때만 coupang_keyword도 그 제품명으로 둔다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
+action_type은 shopping, place, video, none 중 하나다. shopping이면 action_query와 action_keyword는 1순위 제품명이다. place면 action_keyword는 상호명만, action_query는 조회된 시·군·구와 읍·면·동 또는 도로명주소 뒤에 상호명을 붙인 검색어다. 상호명만 넣지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. shopping일 때만 coupang_keyword도 그 제품명으로 둔다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
 ${PRODUCT_RECOMMEND_RULE}
 speech는 학습 문제일 때만 채운다. 수학, 국어, 영어, 한국사, 사탐, 과탐, 제2외국어를 가리지 않고 한국어 입말 3~5문장이다. $, \\, ^, #, *, \`, frac, sqrt, HTML, 발음 기호를 넣지 마라. 한자와 영어 지문은 한국어로 풀어 말하고, reply 전문을 복사하지 않는다.
 lane은 반드시 product, study, living, general 중 하나다.
@@ -176,6 +177,7 @@ function studyFallback(profile: Record<string, string>): Omit<AdviceAnswer, "mod
     coupangKeyword: "",
     actionType: "none",
     actionKeyword: "",
+    actionQuery: "",
   };
 }
 
@@ -194,6 +196,7 @@ function shapeAdvice(
   },
   profile: Record<string, string>,
   gate: { userText: string; hasImage: boolean },
+  facts: AssistantFacts | null = null,
 ): Omit<AdviceAnswer, "model"> | null {
   const reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
   if (!reply) return null;
@@ -217,7 +220,7 @@ function shapeAdvice(
   });
   const action = resolveAction({
     type: parsed.action_type,
-    keyword: parsed.action_query || parsed.action_keyword || parsed.coupang_keyword,
+    keyword: parsed.action_keyword || parsed.action_query || parsed.coupang_keyword,
     reply: cleanReply,
     lane,
     userText: gate.userText,
@@ -239,6 +242,10 @@ function shapeAdvice(
           asking: quickReplies.length > 0 && !action.keyword,
         })
       : null;
+  const place = action.type === "place" ? bindPlaceAction(action.keyword, facts) : null;
+  const actionType = lane === "study" ? "none" : place ? (place.query ? "place" : "none") : action.type;
+  const actionKeyword = actionType === "place" ? place?.label || "" : actionType === "none" || lane === "study" ? "" : action.keyword;
+  const actionQuery = actionType === "place" ? place?.query || "" : actionKeyword;
   const linked = actionCard?.category === "coupang" ? actionCard : null;
   const productCard =
     action.type === "shopping"
@@ -259,13 +266,19 @@ function shapeAdvice(
     updatedProfile: cleanProfile(parsed.updatedProfile),
     lane,
     speech: lane === "study" ? studySpeech(cleanReply, typeof parsed.speech === "string" ? parsed.speech : "") : "",
-    coupangKeyword: action.type === "shopping" ? action.keyword : "",
-    actionType: lane === "study" ? "none" : action.type,
-    actionKeyword: lane === "study" ? "" : action.keyword,
+    coupangKeyword: actionType === "shopping" ? action.keyword : "",
+    actionType,
+    actionKeyword,
+    actionQuery,
   };
 }
 
-function parseAdvice(raw: string, profile: Record<string, string>, gate: { userText: string; historyText: string; hasImage: boolean }): Omit<AdviceAnswer, "model"> {
+function parseAdvice(
+  raw: string,
+  profile: Record<string, string>,
+  gate: { userText: string; historyText: string; hasImage: boolean },
+  facts: AssistantFacts | null = null,
+): Omit<AdviceAnswer, "model"> {
   const trimmed = raw.trim();
   const candidates = [trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim()];
   const brace = trimmed.match(/[\[{][\s\S]*[\]}]/);
@@ -280,7 +293,7 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
         speech?: unknown;
         updatedProfile?: unknown;
       };
-      const shaped = shapeAdvice(parsed, profile, gate);
+      const shaped = shapeAdvice(parsed, profile, gate, facts);
       if (shaped) return shaped;
     } catch (error) {
       console.error("advice json parse failed", error);
@@ -288,7 +301,7 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
   }
   const salvaged = salvageStudyText(trimmed);
   if (salvaged) {
-    const shaped = shapeAdvice({ reply: salvaged, lane: "study", speech: "" }, profile, gate);
+    const shaped = shapeAdvice({ reply: salvaged, lane: "study", speech: "" }, profile, gate, facts);
     if (shaped) return shaped;
   }
   const studyTurn = gate.hasImage || isStudyQuestion(gate.userText);
@@ -317,8 +330,9 @@ function parseAdvice(raw: string, profile: Record<string, string>, gate: { userT
     lane: action.type === "shopping" ? "product" : lane,
     speech: "",
     coupangKeyword: action.type === "shopping" ? action.keyword : "",
-    actionType: action.type,
-    actionKeyword: action.keyword,
+    actionType: action.type === "place" ? "none" : action.type,
+    actionKeyword: action.type === "place" ? "" : action.keyword,
+    actionQuery: action.type === "place" ? "" : action.keyword,
   };
 }
 
@@ -377,6 +391,7 @@ async function answerImage(
   officialAnswer?: string,
   plainPhoto = false,
   factNote = "",
+  facts: AssistantFacts | null = null,
 ): Promise<AdviceAnswer> {
   const instruction = [
     plainPhoto
@@ -432,11 +447,12 @@ async function answerImage(
           coupangKeyword: "",
           actionType: "none",
           actionKeyword: "",
+          actionQuery: "",
           model,
         }
       : { ...studyFallback(profile), model };
   }
-  const parsed = parseAdvice(raw, profile, gate);
+  const parsed = parseAdvice(raw, profile, gate, facts);
   let reply = officialAnswer ? enforceOfficialExam(parsed.reply, officialAnswer) : parsed.reply;
   if (plainPhoto) {
     return {
@@ -450,7 +466,7 @@ async function answerImage(
   if (parsed.lane === "study" && !hasStudySections(reply) && reply !== STUDY_RETRY) {
     try {
       const deepRaw = await writeStudy(ai, model, parts, studyInstruction(examNote));
-      const deepened = parseAdvice(deepRaw, profile, gate);
+      const deepened = parseAdvice(deepRaw, profile, gate, facts);
       const deepReply = officialAnswer ? enforceOfficialExam(deepened.reply, officialAnswer) : deepened.reply;
       if (hasStudySections(deepReply)) {
         return { ...deepened, reply: deepReply, lane: "study", speech: studySpeech(deepReply, deepened.speech), model };
@@ -526,12 +542,13 @@ export async function runAdviceAgent(input: {
       coupangKeyword: "",
       actionType: "none",
       actionKeyword: "",
+      actionQuery: "",
       model: input.model,
     };
   }
 
   if (input.imageBase64 && !input.deepStudy) {
-    return answerImage(ai, input.model, parts, profile, gate, examNote, input.examHit?.officialAnswer, input.plainPhoto, factNote);
+    return answerImage(ai, input.model, parts, profile, gate, examNote, input.examHit?.officialAnswer, input.plainPhoto, factNote, facts);
   }
 
   if (input.deepStudy) {
@@ -591,16 +608,21 @@ export async function runAdviceAgent(input: {
         if (input.imageBase64 || isStudyQuestion(input.text)) return { ...studyFallback(profile), model: input.model };
         throw new Error("empty");
       }
-      let parsed = parseAdvice(text, profile, {
-        userText: input.text,
-        historyText: "",
-        hasImage: Boolean(input.imageBase64),
-      });
+      let parsed = parseAdvice(
+        text,
+        profile,
+        {
+          userText: input.text,
+          historyText: "",
+          hasImage: Boolean(input.imageBase64),
+        },
+        facts,
+      );
       let reply = input.examHit ? enforceOfficialExam(parsed.reply, input.examHit.officialAnswer) : parsed.reply;
       if (parsed.lane === "study" && !hasStudySections(reply) && reply !== STUDY_RETRY) {
         try {
           const raw = await writeStudy(ai, input.model, parts, studyInstruction(examNote));
-          const deepened = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) });
+          const deepened = parseAdvice(raw, profile, { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) }, facts);
           const deepReply = input.examHit ? enforceOfficialExam(deepened.reply, input.examHit.officialAnswer) : deepened.reply;
           if (hasStudySections(deepReply) || !hasStudySections(reply)) {
             parsed = { ...deepened, lane: "study", speech: deepReply === STUDY_RETRY ? STUDY_RETRY : studySpeech(deepReply, deepened.speech) };

@@ -284,6 +284,30 @@ export async function gatherAssistantFacts(input: {
   return { ...empty, packs: packs.slice(0, 3) };
 }
 
+const PLACE_SCOPE = /시|군|구|동|읍|면|로|길/;
+
+export function bindPlaceAction(name: string, facts: AssistantFacts | null): { label: string; query: string } {
+  const raw = name.replace(/\s+/g, " ").trim();
+  if (!raw) return { label: "", query: "" };
+  const hit = facts?.packs
+    .flatMap((pack) => pack.rows)
+    .find((row) => {
+      const rowName = (row.name || "").trim();
+      return Boolean(rowName) && (raw === rowName || raw.includes(rowName) || rowName.includes(raw));
+    });
+  const label = (hit?.name || raw).replace(/\s+/g, " ").trim();
+  const road = (hit?.address || "").replace(/\s+/g, " ").trim();
+  if (road && PLACE_SCOPE.test(road)) return { label, query: road.includes(label) ? road : `${road} ${label}` };
+  const region = [facts?.area, facts?.dong && !facts.area.includes(facts.dong) ? facts.dong : ""]
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (region && PLACE_SCOPE.test(region) && !label.includes(region)) return { label, query: `${region} ${label}` };
+  if (raw !== label && PLACE_SCOPE.test(raw) && raw.includes(label)) return { label, query: raw };
+  return { label: "", query: "" };
+}
+
 export function formatFactNote(facts: AssistantFacts | null): string {
   if (!facts) return "";
   if (facts.locationNeeded) {

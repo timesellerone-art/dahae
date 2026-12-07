@@ -413,9 +413,12 @@ export async function POST(request: Request) {
             userText: text,
           });
     const shoppingKeyword = action.type === "shopping" ? action.keyword || pickCoupangKeyword(locked.coupang_keyword, locked.displayBody) : "";
-    locked.action_type = shoppingKeyword ? "shopping" : action.type;
-    locked.action_keyword = shoppingKeyword || (action.type === "place" || action.type === "video" ? action.keyword : "");
-    locked.action_query = locked.action_keyword;
+    const incomingQuery = locked.action_query?.trim() || "";
+    const incomingName = locked.action_keyword?.trim() || action.keyword;
+    const placeQuery = action.type === "place" && incomingQuery && incomingQuery !== incomingName && /시|군|구|동|읍|면|로|길/.test(incomingQuery) ? incomingQuery : "";
+    locked.action_type = shoppingKeyword ? "shopping" : placeQuery ? "place" : action.type === "place" ? "none" : action.type;
+    locked.action_keyword = shoppingKeyword || (placeQuery ? incomingName : action.type === "video" ? action.keyword : "");
+    locked.action_query = shoppingKeyword || placeQuery || (action.type === "video" ? action.keyword : "");
     if (locked.action_type === "shopping" && locked.action_keyword) {
       locked.coupang_keyword = locked.action_keyword;
       locked.actionCard = {
@@ -598,7 +601,7 @@ export async function POST(request: Request) {
         coupang_keyword: answered.coupangKeyword || undefined,
         action_type: answered.actionType,
         action_keyword: answered.actionKeyword,
-        action_query: answered.actionKeyword,
+        action_query: answered.actionQuery || answered.actionKeyword,
       }, answered.model, hasImage);
     } catch (error) {
       console.error("advice solve failed", error);

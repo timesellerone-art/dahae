@@ -20,7 +20,7 @@ import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
 import { useAccount, useAuthResume } from "@/components/account-provider";
 import { ProfileSheet } from "@/components/profile-sheet";
 import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
-import { PAUSE_AD, SHOW_TEST_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
+import { ENABLE_INTERSTITIAL_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
 import { STUDY_RETRY } from "@/lib/study-answer";
@@ -75,6 +75,7 @@ type Bubble = {
   coupangKeyword?: string;
   actionType?: "shopping" | "place" | "video" | "none";
   actionKeyword?: string;
+  actionQuery?: string;
   speech?: string;
   photo?: Shot;
   noteSaved?: boolean;
@@ -121,7 +122,8 @@ function adviceReply(result: {
     lane,
     coupangKeyword: result.coupang_keyword?.trim() || undefined,
     actionType: result.action_type,
-    actionKeyword: (result.action_query || result.action_keyword)?.trim() || undefined,
+    actionKeyword: (result.action_type === "place" ? result.action_keyword : result.action_keyword || result.action_query)?.trim() || undefined,
+    actionQuery: (result.action_type === "place" ? result.action_query : result.action_query || result.action_keyword)?.trim() || undefined,
     speech: lane === "study" ? spoken : undefined,
   };
 }
@@ -641,7 +643,7 @@ export function AdviceChat() {
       setPlanOpen(true);
       return;
     }
-    const showAd = !PAUSE_AD && (SHOW_TEST_AD || !paidPlan());
+    const showAd = ENABLE_INTERSTITIAL_AD;
     if (showAd) {
       adBlocking.current = true;
       pendingReply.current = null;
@@ -698,6 +700,7 @@ export function AdviceChat() {
       if (reply.lane === "study" || /정답 및 출제 의도|전 선지 정밀|풀이 요점/.test(reply.text)) {
         reply.actionType = "none";
         reply.actionKeyword = "";
+        reply.actionQuery = "";
         reply.shop = undefined;
       } else {
         reply.shop = shopFor(image, reply);
@@ -1018,10 +1021,10 @@ export function AdviceChat() {
                       <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{latest.shop.disclosureText}</p>
                     </div>
                   ) : null}
-                  {latest.actionType === "place" && latest.actionKeyword ? (
+                  {latest.actionType === "place" && latest.actionKeyword && latest.actionQuery && latest.actionQuery !== latest.actionKeyword ? (
                     <div className="mt-5">
                       <a
-                        href={`https://m.map.naver.com/search2/search.naver?query=${encodeURIComponent(latest.actionKeyword)}`}
+                        href={`https://m.map.naver.com/search2/search.naver?query=${encodeURIComponent(latest.actionQuery)}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-[15px] font-medium text-[#2DD4BF]"
