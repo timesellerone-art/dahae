@@ -28,7 +28,6 @@ export async function requestSolve(input: {
   advice?: boolean;
   location?: AdviceLocation;
   userProfile?: { ageGroup: string; gender: string };
-  forceExam?: boolean;
 }): Promise<SolveResult> {
   const body: SolveRequestBody = {
     text: input.text,
@@ -43,7 +42,6 @@ export async function requestSolve(input: {
     advice: input.advice,
     location: input.location,
     userProfile: input.userProfile,
-    forceExam: input.forceExam,
   };
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const plan = planHeader();

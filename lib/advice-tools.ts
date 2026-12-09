@@ -1,6 +1,6 @@
 import { Type, type FunctionDeclaration } from "@google/genai";
 import { dataGoKrServiceKey, encodeServiceKey, fetchDataGoKr, PUBLIC_ENDPOINTS, type PublicFetchResult } from "@/lib/data-go-kr";
-import { getNeisMeal, getNeisSchedule, searchCareer, searchLibraries, searchLibraryHoldings, searchNeisSchool, searchScholarship } from "@/lib/study-data";
+import { getNeisMeal, getNeisSchedule, searchCareer, searchLibraries, searchLibraryHoldings, searchNeisSchool, searchScholarship } from "@/lib/public-life";
 import { evCode, forwardGeocode, hiraCode, hiraSggu } from "@/lib/geo";
 import { findPlaces } from "@/lib/pharmacy";
 import { projectFacts } from "@/lib/public-sanitize";

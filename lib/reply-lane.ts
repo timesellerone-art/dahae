@@ -23,7 +23,6 @@ export function classifyReplyLane(input: {
   if (LIVING.test(blob) && !buy) return "living";
   if (buy || GOODS.test(itemName) || (GOODS.test(blob) && (buy || input.hasImage))) return "product";
   if (model === "product" && !LIVING.test(blob)) return "product";
-  if (model === "study") return "general";
   if (model === "living") return "living";
   if (model === "general") return "general";
   return input.hasImage ? "living" : "general";

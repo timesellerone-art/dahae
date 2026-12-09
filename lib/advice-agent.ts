@@ -1,6 +1,5 @@
 import { FunctionCallingConfigMode, GoogleGenAI, Type, type Content, type GenerateContentResponse, type Part } from "@google/genai";
 import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib/advice-tools";
-import type { ExamHit } from "@/lib/past-exam";
 import { resolveActionCard } from "@/lib/monetization";
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { looksLikeJson, parseLooseJson, salvageStudyText } from "@/lib/json-repair";
@@ -34,7 +33,7 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 실제 제휴 링크나 카드 데이터가 없으면 "아래 링크에서 확인하세요" 같은 거짓 안내를 하지 마라. reply 본문에는 링크, 카드, 버튼, 제휴 페이지를 안내하지 않는다.
 주변 장소, 맛집, 병원, 약국, 오프라인 매장, 주차, 충전소, 날씨, 버스, 지역 지원금, 지역 혜택처럼 위치가 꼭 필요한 질문이 아니면 사용자 위치(시/도/시/군/구)를 언급하지 마라. 생필품, 온라인 쇼핑, 일반 지식, 코딩, 개념 설명에는 지역명을 넣지 않는다.
 공공데이터가 필요하면 도구를 호출하고, 한 번에 여러 도구를 써도 된다.
-학교·급식·학사일정은 neis_school, neis_meal, neis_schedule을 바로 호출한다. neis_schedule 결과의 photoSolveNudge가 있으면 그 문장을 답에 그대로 넣는다.
+학교·급식·학사일정은 neis_school, neis_meal, neis_schedule을 바로 호출한다.
 진로·직업·학과는 career_search를 호출한다. 장학금·바우처·정부 지원은 search_scholarship을 호출한다. 지자체나 우리 시·군·구 지원을 물을 때만 localGovernment를 예로 두고, 전국 장학금이면 지역을 넣지 않는다.
 주변 도서관은 library_search, 책 소장 여부는 library_holdings를 호출한다.
 도구 결과에 fallback이 gemini이면 그 안내대로 기본 지식으로 답한다. 확인되지 않은 숫자, 날짜, 도서관 이름, 합격선, 급식 메뉴는 만들지 않는다.
@@ -44,7 +43,7 @@ reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·�
 action_type은 shopping, place, video, none 중 하나다. shopping이면 action_query와 action_keyword는 1순위 제품명이다. place면 action_keyword는 상호명만, action_query는 그 매장 주소에서 뽑은 시·군·구와 상호명이다. 사용자 GPS 시·도를 붙이지 마라. 본문에 1순위: 를 쓰지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. shopping일 때만 coupang_keyword도 그 제품명으로 둔다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
 ${PRODUCT_RECOMMEND_RULE}
 speech는 빈 문자열로 둔다.
-lane은 product, living, general 중 하나다. study는 쓰지 마라. 시험 5단 풀이, 수식 Step, 오답노트는 하지 마라.
+lane은 product, living, general 중 하나다.
 - product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때.
 - living: 강아지·고양이 등 반려동물, 사람, 식물, 풍경, 음식점 간판, 영수증처럼 구매 상품이 아닌 장면일 때.
 - general: 그 외 일반 대화.
@@ -194,7 +193,6 @@ function shapeAdvice(
     hasImage: gate.hasImage,
     modelLane: REPLY_LANES.find((item) => item === modelLane),
   });
-  if (lane === "study") lane = "general";
   const shopHint = facts?.packs.find((pack) => pack.source === "naver-shop")?.rows.find((row) => row.name)?.name ?? "";
   const action = resolveButtons({
     type: parsed.action_type,
@@ -391,7 +389,7 @@ async function answerImage(
 ): Promise<AdviceAnswer> {
   const instruction = [
     photoBrief(photoKind),
-    "동물, 사람, 풍경이면 lane은 living이고 action_type은 none이다. 살 수 있는 사물이면 shopping, 가게·장소가 보이면 place로 추천 규칙을 따른다. 시험 5단 풀이는 하지 마라.",
+    "동물, 사람, 풍경이면 lane은 living이고 action_type은 none이다. 살 수 있는 사물이면 shopping, 가게·장소가 보이면 place로 추천 규칙을 따른다.",
     PRODUCT_RECOMMEND_RULE,
     factNote,
     "출력은 JSON 객체 하나만. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다. 도구 호출은 하지 마라.",
@@ -447,7 +445,7 @@ async function answerImage(
   const parsed = parseAdvice(raw, profile, gate, facts);
   return {
     ...parsed,
-    lane: parsed.lane === "study" ? "general" : parsed.lane,
+    lane: parsed.lane,
     model,
   };
 }
@@ -501,8 +499,6 @@ export async function runAdviceAgent(input: {
   profileNote?: string;
   imageBase64?: string;
   mimeType?: string;
-  examHit?: ExamHit | null;
-  deepStudy?: boolean;
   plainPhoto?: boolean;
 }): Promise<AdviceAnswer> {
   const profile = cleanProfile(input.profile);
@@ -530,19 +526,17 @@ export async function runAdviceAgent(input: {
     input.plainPhoto && input.imageBase64 && input.mimeType
       ? await readPhotoClues(ai, input.model, input.imageBase64, input.mimeType)
       : { extra: "", lockButtons: false, kind: "" };
-  const facts = input.deepStudy
-    ? null
-    : await gatherAssistantFacts({
-        text: input.text,
-        extra: clues.extra,
-        lat: input.context.lat,
-        lng: input.context.lng,
-        sido: input.context.sido,
-        sigungu: input.context.sigungu,
-        lockButtons: clues.lockButtons,
-      }).catch(() => null);
+  const facts = await gatherAssistantFacts({
+    text: input.text,
+    extra: clues.extra,
+    lat: input.context.lat,
+    lng: input.context.lng,
+    sido: input.context.sido,
+    sigungu: input.context.sigungu,
+    lockButtons: clues.lockButtons,
+  }).catch(() => null);
   const factNote = formatFactNote(facts);
-  if (facts?.locationNeeded && !input.imageBase64 && !input.deepStudy) {
+  if (facts?.locationNeeded && !input.imageBase64) {
     return {
       reply: LOCATION_GUIDE,
       quickReplies: [],
@@ -597,7 +591,7 @@ export async function runAdviceAgent(input: {
       );
       return {
         ...parsed,
-        lane: parsed.lane === "study" ? "general" : parsed.lane,
+        lane: parsed.lane,
         model: input.model,
       };
     }

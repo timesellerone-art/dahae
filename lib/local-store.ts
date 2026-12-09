@@ -61,7 +61,7 @@ export function deleteLocalMemo(id: string) {
   writeMemos(readMemos().filter((memo) => memo.id !== id));
 }
 
-export type ClientPlan = "free" | "plus" | "together" | "together_unlimited" | "oneta_pass";
+export type ClientPlan = "free" | "plus" | "together" | "together_unlimited";
 
 type PlanState = { plan: ClientPlan; until: string; active: boolean };
 
@@ -72,11 +72,9 @@ function readPlan(): PlanState {
       const parsed = JSON.parse(raw) as { plan?: string; until?: string };
       const until = typeof parsed.until === "string" ? parsed.until : "";
       const named =
-        parsed.plan === "unlimited" || parsed.plan === "together_unlimited"
+        parsed.plan === "unlimited" || parsed.plan === "together_unlimited" || parsed.plan === "oneta_pass"
           ? "together_unlimited"
-          : parsed.plan === "oneta_pass"
-            ? "oneta_pass"
-            : parsed.plan === "together" || parsed.plan === "plus"
+          : parsed.plan === "together" || parsed.plan === "plus"
               ? parsed.plan
               : "free";
       const active = Boolean(until) && new Date(until).getTime() > Date.now();

@@ -43,7 +43,7 @@ export const SOLVE_CATEGORIES = [
   "travel_stay",
 ] as const;
 export type SolveCategory = (typeof SOLVE_CATEGORIES)[number];
-export const REPLY_LANES = ["product", "study", "living", "general"] as const;
+export const REPLY_LANES = ["product", "living", "general"] as const;
 export type ReplyLane = (typeof REPLY_LANES)[number];
 export const ACTION_MODES = ["need_photo", "blurry_photo", "draft_copy", "doc_analyzed", "product_analyzed", "simple_qa"] as const;
 export type ActionMode = (typeof ACTION_MODES)[number];
@@ -96,11 +96,6 @@ export interface SolveResult {
   updatedProfile?: Record<string, string>;
   actionCard?: AdviceActionCard;
   remaining?: number;
-  requires_oneta_pass?: boolean;
-  requires_study_credit?: boolean;
-  studyCredits?: number;
-  examOffer?: boolean;
-  preciseSolve?: boolean;
   coupang_keyword?: string;
   action_type?: "shopping" | "place" | "video" | "none" | null;
   action_keyword?: string;
@@ -137,5 +132,4 @@ export interface SolveRequestBody {
   message?: string;
   location?: AdviceLocation;
   userProfile?: { ageGroup?: string; gender?: string };
-  forceExam?: boolean;
 }

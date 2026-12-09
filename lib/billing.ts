@@ -118,7 +118,6 @@ export async function resolvePlan(deviceId: string, claimedPlan: string | null):
         : link.owner_device_id
       : "";
   const partner = partnerId ? await readSubscription(partnerId) : null;
-  if (own?.plan === "oneta_pass") return "oneta_pass";
   if (own?.plan === "together_unlimited" || partner?.plan === "together_unlimited") return "together_unlimited";
   if (own?.plan === "together" || partner?.plan === "together") return "together";
   if (own) return own.plan;

@@ -1,10 +1,9 @@
 import type { PaidPlan } from "@/lib/constants";
 import { cleanDeviceId } from "@/lib/device";
 import { isGiftRequestId, normalizePaidPlan } from "@/lib/gift-labels";
-import { studyPackById, type StudyPackId } from "@/lib/study-packs";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 
-export type GiftPlan = PaidPlan | StudyPackId;
+export type GiftPlan = PaidPlan;
 
 export type GiftRequest = {
   id: string;
@@ -51,7 +50,7 @@ function supabaseText(error: GiftSupabaseError): string {
 
 function asGiftPlan(value?: string | null): GiftPlan | null {
   if (!value) return null;
-  return studyPackById(value)?.id ?? normalizePaidPlan(value);
+  return normalizePaidPlan(value);
 }
 
 function asRequest(row: {

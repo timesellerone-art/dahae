@@ -1,8 +1,6 @@
 import { dataGoKrServiceKey, fetchDataGoKr, PUBLIC_ENDPOINTS } from "@/lib/data-go-kr";
 import { seoulDay } from "@/lib/seoul-time";
 
-export const PHOTO_SOLVE_NUDGE = "시험이 2주 안으로 다가왔어요. 문제 사진을 찍어 보내 주시면 바로 풀어 드릴게요.";
-
 const SIDO_REGION: [string, string][] = [
   ["서울", "11"],
   ["부산", "21"],
@@ -201,21 +199,10 @@ export async function getNeisSchedule(name: string): Promise<Record<string, unkn
           content: textOf(row.EVENT_CNTNT),
         }))
       : [];
-    const today = seoulDay();
-    const soon = rows.filter((row) => {
-      if (!/시험|고사|학력평가|모의고사/.test(`${row.name} ${row.content}`)) return false;
-      const digits = row.date.replace(/\D/g, "");
-      if (digits.length !== 8) return false;
-      const iso = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
-      const delta = Math.round((Date.parse(`${iso}T00:00:00+09:00`) - Date.parse(`${today}T00:00:00+09:00`)) / 86400000);
-      return delta >= 0 && delta <= 14;
-    });
     return {
       ok: true,
       school: schools[0].name,
       rows: rows.slice(0, 12),
-      examsSoon: soon.slice(0, 4),
-      photoSolveNudge: soon.length ? PHOTO_SOLVE_NUDGE : "",
     };
   } catch {
     return { ok: false, error: "학사일정을 가져오지 못했습니다.", rows: [] };

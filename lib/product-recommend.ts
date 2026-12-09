@@ -4,7 +4,7 @@ export const ACTION_TYPES = ["shopping", "place", "video", "none"] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
 
 export const PRODUCT_RECOMMEND_RULE = `추천 규칙:
-시험 문제 풀이, 반려동물·사람·풍경·영수증 설명, 날씨·버스·영업 중인 약국 찾기, 개념·번역·문서 요약에는 이 규칙을 적용하지 마라. action_type은 "none", action_keyword는 빈 문자열이다.
+반려동물·사람·풍경·영수증 설명, 날씨·버스·영업 중인 약국 찾기, 개념·번역·문서 요약에는 이 규칙을 적용하지 마라. action_type은 "none", action_keyword는 빈 문자열이다.
 카페·식당·병원·장소 추천과 상품 추천은 도구를 호출하지 마라. 유료 지도 검색도 하지 마라. 알고 있는 실제 이름만 적어라.
 쇼핑/물건 질문·사물 촬영:
 - "이런 성분이 좋습니다", "가성비를 비교해 보세요"처럼 제품명이 없는 말로 끝내지 마라.
@@ -26,7 +26,7 @@ secondary_action_type은 shopping, place, null 중 하나다. 버튼이 없으�
 버튼은 아래 셋 중 하나만 고른다.
 - 규칙 A: 요리·베이킹 레시피, 헬스·웨이트·홈트 루틴, 가전·자동차 청소와 필터·부품 교체, 메이크업·헤어·네일 튜토리얼, 셀프 인테리어·공구·캠핑·낚시 세팅처럼 방법 영상과 재료·도구 구매가 둘 다 필요할 때만 action_type은 "video", secondary_action_type은 "shopping"이다. action_query는 영상 검색어, secondary_action_query는 네이버 쇼핑 조회에 있는 실제 품목명이다. 예: "김치찌개 레시피"와 "김치찌개용 돼지고기 앞다리살 묵은지".
 - 규칙 B: 버튼은 하나만. 응급처치·화상·심폐소생술·맨몸 스트레칭·스마트폰·PC·와이파이 설정·앱 사용법·악기 운지법은 action_type "video"만 두고 secondary_action_type은 null이다. 이 상황에는 쿠팡 버튼을 붙이지 마라. 사물·영양제·식품·책 촬영과 제품 비교는 action_type "shopping"만. 약국·병원·동물병원·주유소·식당·카페·주차장·도서관·무인민원발급기는 action_type "place"만.
-- 규칙 C: 시험 문제, 공문·고지서·계약서·보험 약관·처방전, 날씨·미세먼지·급식·학사일정·진로 상담은 action_type과 secondary_action_type을 모두 null로 둔다.
+- 규칙 C: 공문·고지서·계약서·보험 약관·처방전, 날씨·미세먼지·급식·학사일정·진로 상담은 action_type과 secondary_action_type을 모두 null로 둔다.
 동작 안내는 긴 절차 대신 핵심 2~3줄만 적는다.
 대충 답변 금지: "상황에 따라 다릅니다", "전문가와 상담하세요", "주변 가게를 찾아보세요"로 끝내지 마라.
 서버 조회 JSON이 있으면 그 상호, 모델명, 가격, 주소, 전화, 거리만 근거로 써라. 없는 숫자는 만들지 마라. 조회가 없으면 그 항목은 확인되지 않았다고 적고, 사진·질문에서 읽힌 이름과 금액·기한은 빼지 마라.
@@ -109,7 +109,6 @@ export function resolveAction(input: {
   lane: string;
   userText: string;
 }): { type: ActionType; keyword: string } {
-  if (input.lane === "study") return { type: "none", keyword: "" };
   const rawType = ACTION_TYPES.find((item) => item === input.type) ?? "";
   const explicit = cleanActionKeyword(input.keyword);
   if (rawType === "none") return { type: "none", keyword: "" };
@@ -150,7 +149,7 @@ export function resolveButtons(input: {
   userText: string;
 }): { type: ActionType; keyword: string; secondaryType: SecondaryType; secondaryQuery: string } {
   const empty = { type: "none" as const, keyword: "", secondaryType: "none" as const, secondaryQuery: "" };
-  if (input.lane === "study" || INFO_ONLY.test(input.userText)) return empty;
+  if (INFO_ONLY.test(input.userText)) return empty;
   const primary = resolveAction({
     type: readKind(input.type) === "none" ? "none" : input.type,
     keyword: input.keyword,

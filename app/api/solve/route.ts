@@ -18,8 +18,6 @@ import { resolveAdviceArea } from "@/lib/geo";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
 import { classifyReplyLane } from "@/lib/reply-lane";
-import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
-import { PRECISE_FALLBACK_NOTICE, rememberPrecise } from "@/lib/precise-quota";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { applyExactProductKeyword, coupangPartnersUrl } from "@/lib/coupang";
@@ -301,19 +299,14 @@ export async function POST(request: Request) {
 
   const deviceId = cleanDeviceId(body.deviceId || request.headers.get("x-device-id"));
   const claimedPlan = request.headers.get("x-dahae-plan");
-  const precise = false;
-  if (!precise) {
-    const quota = await assertQuota(deviceId, claimedPlan);
-    if (!quota.ok) {
-      return NextResponse.json(
-        { error: quota.message, code: "QUOTA", canReward: quota.canReward, offerGift: quota.offerGift },
-        { status: 429 },
-      );
-    }
+  const quota = await assertQuota(deviceId, claimedPlan);
+  if (!quota.ok) {
+    return NextResponse.json(
+      { error: quota.message, code: "QUOTA", canReward: quota.canReward, offerGift: quota.offerGift },
+      { status: 429 },
+    );
   }
 
-  let preciseKind: "oneta" | null = null;
-  let preciseFast = false;
   const deliver = async (
     result: SolveResult,
     model: string,
@@ -353,20 +346,10 @@ export async function POST(request: Request) {
         itemName: locked.itemName,
         hasImage: usedImage,
       });
-    const lane = classified === "study" ? "general" : classified;
-    if (preciseFast) {
-      if (!locked.displayBody.startsWith(PRECISE_FALLBACK_NOTICE)) {
-        locked.displayBody = `${PRECISE_FALLBACK_NOTICE}\n\n${locked.displayBody}`;
-      }
-      if (!locked.summarySpeech.startsWith(PRECISE_FALLBACK_NOTICE)) {
-        locked.summarySpeech = `${PRECISE_FALLBACK_NOTICE} ${locked.summarySpeech}`;
-      }
-    }
+    const lane = classified;
     if (locked.riskLevel === "DANGER") await notifyLinkedPartner(deviceId, claimedPlan);
     const adFreeExempt = isAdFreeExempt({ hint: body.hintIntent, text, intent: locked.intent });
-    const markedModel = preciseKind && !UNLIMITED_TEST_MODE ? `${model}|oneta-precise` : model;
-    if (!precise) await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model: markedModel, adFreeExempt });
-    if (preciseKind && !UNLIMITED_TEST_MODE) rememberPrecise(deviceId);
+    await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model, adFreeExempt });
     const action = resolveButtons({
       type: locked.action_type,
       keyword: locked.action_type === "place" ? locked.action_keyword || locked.action_query : locked.action_keyword || locked.action_query || locked.coupang_keyword,
@@ -480,7 +463,6 @@ export async function POST(request: Request) {
           history,
           profile: userProfile ? { ageGroup: userProfile.ageGroup, gender: userProfile.gender } : {},
           profileNote,
-          deepStudy: false,
           plainPhoto: hasImage,
           context: here,
           imageBase64: hasImage ? imageBase64 : undefined,
@@ -502,7 +484,7 @@ export async function POST(request: Request) {
         items: undefined,
         quickReplies: answered.quickReplies,
         updatedProfile: answered.updatedProfile,
-        lane: answered.lane === "study" ? "general" : answered.lane,
+        lane: answered.lane,
         actionCard: answered.actionType === "shopping" ? answered.actionCard ?? undefined : undefined,
         coupang_keyword: answered.coupangKeyword || undefined,
         action_type: answered.actionType,

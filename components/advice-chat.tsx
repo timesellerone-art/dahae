@@ -24,7 +24,6 @@ import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { InAppCameraModal } from "@/components/InAppCameraModal";
-import { speakMath } from "@/lib/math-text";
 
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
 const COUPANG_DISCLOSURE = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
@@ -45,11 +44,6 @@ const PLAN_FACE: Record<PaidPlan, { idle: string; active: string; price: string 
     active: "border-2 border-[#FDE047] shadow-[0_0_26px_rgba(245,208,97,0.35)] bg-[#1A1C16]",
     price: "text-[#F5D061]",
   },
-  oneta_pass: {
-    idle: "border-[1.5px] border-[#7CE0C3]/70 bg-[#10211C]/95",
-    active: "border-2 border-[#2DD4BF] shadow-[0_0_26px_rgba(45,212,191,0.35)] bg-[#10211C]",
-    price: "text-[#7CE0C3]",
-  },
 };
 
 type Shot = { base64: string; mimeType: string };
@@ -62,9 +56,7 @@ type Bubble = {
   quickReplies?: string[];
   actionCard?: AdviceActionCard;
   shop?: Shop;
-  onetaLock?: boolean;
-  examOffer?: boolean;
-  lane?: "product" | "study" | "living" | "general";
+  lane?: "product" | "living" | "general";
   coupangKeyword?: string;
   actionType?: "shopping" | "place" | "video" | "none";
   actionKeyword?: string;
@@ -103,14 +95,14 @@ function adviceReply(result: {
   secondary_action_type?: "shopping" | "place" | "none" | null;
   secondary_action_query?: string | null;
 }): Bubble {
-  const lane = result.lane === "study" ? "general" : result.lane ?? "general";
+  const lane = result.lane ?? "general";
   const text = plainAnswer(result.displayBody || result.summarySpeech);
   const quickReplies = (result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
   const card =
     lane === "product" && result.actionCard?.category === "coupang" && /^https:\/\//i.test(result.actionCard.url)
       ? result.actionCard
       : undefined;
-  const spoken = speakMath(result.ttsSummary || result.summarySpeech || "");
+  const spoken = (result.ttsSummary || result.summarySpeech || "").replace(/[$\\^_{}#*`~|]/g, " ").replace(/\s+/g, " ").trim();
   return {
     role: "assistant",
     text: text || "어떤 점을 더 알려주시면 이어서 찾아볼게요.",
@@ -129,7 +121,6 @@ function adviceReply(result: {
 
 function shopFor(image: Shot | null, reply: Bubble): Shop | undefined {
   if (reply.actionType !== "shopping") return undefined;
-  if (/정답 및 출제 의도|전 선지 정밀|풀이 요점/.test(reply.text)) return undefined;
   const coupang = reply.actionCard?.category === "coupang" ? reply.actionCard : undefined;
   const query = (reply.actionKeyword || reply.coupangKeyword || coupang?.query || "").trim();
   if (!query) return undefined;
@@ -608,7 +599,7 @@ export function AdviceChat() {
         location: gps ? { lat: gps.lat, lng: gps.lng } : undefined,
         userProfile: readUserProfile() ?? undefined,
       });
-      if (!result.preciseSolve && !UNLIMITED_TEST_MODE && !paidPlan()) {
+      if (!UNLIMITED_TEST_MODE && !paidPlan()) {
         const next = Math.max(0, adFreeLeft() - 1);
         applyFreeRemaining(next);
         setDots(next);

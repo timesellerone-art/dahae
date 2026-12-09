@@ -8,23 +8,19 @@ export const PLUS_PRICE = 5900;
 export const TOGETHER_PRICE = 9900;
 export const TOGETHER_UNLIMITED_PRICE = 14500;
 export const UNLIMITED_PRICE = TOGETHER_UNLIMITED_PRICE;
-export const ONETA_PRICE = 39900;
-export const ONETA_DAILY_PRECISE = 60;
 export const PLUS_DAYS = 30;
 export const PLUS_ORDER_NAME = "OBRA 플러스 30일";
 export const TOGETHER_ORDER_NAME = "OBRA 투게더 30일";
 export const TOGETHER_UNLIMITED_ORDER_NAME = "OBRA 투게더 무제한 30일";
 export const UNLIMITED_ORDER_NAME = TOGETHER_UNLIMITED_ORDER_NAME;
-export const ONETA_ORDER_NAME = "OBRA 정밀 풀이 패스 30일";
 export const APP_NAME = "OBRA";
 
-export type PaidPlan = "plus" | "together" | "together_unlimited" | "oneta_pass";
+export type PaidPlan = "plus" | "together" | "together_unlimited";
 
 export function canonicalPaidPlan(value: unknown): PaidPlan | null {
   if (value === "plus" || value === "bronze") return "plus";
   if (value === "together" || value === "silver") return "together";
-  if (value === "together_unlimited" || value === "unlimited" || value === "gold") return "together_unlimited";
-  if (value === "oneta_pass" || value === "oneta" || value === "platinum") return "oneta_pass";
+  if (value === "together_unlimited" || value === "unlimited" || value === "gold" || value === "oneta_pass" || value === "oneta" || value === "platinum") return "together_unlimited";
   return null;
 }
 

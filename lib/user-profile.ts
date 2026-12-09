@@ -1,7 +1,4 @@
 import { getDeviceId } from "@/lib/device";
-import { isStudyQuestion } from "@/lib/study-question";
-
-export { isStudyQuestion };
 
 export const PROFILE_STORAGE_KEY = "orba_user_profile";
 

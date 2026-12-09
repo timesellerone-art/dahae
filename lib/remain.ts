@@ -83,14 +83,9 @@ export async function refreshAccount() {
   if (!response.ok) return;
   const data = (await response.json()) as { plan?: string; until?: string | null; remaining?: number };
   const paid = data.plan === "plus" || data.plan === "together" || data.plan === "together_unlimited" || data.plan === "oneta_pass" || data.plan === "unlimited";
-  if (data.plan === "unlimited" || data.plan === "together_unlimited") {
+  if (data.plan === "unlimited" || data.plan === "together_unlimited" || data.plan === "oneta_pass") {
     setRemainLabel("무제한");
     if (data.until) setActivePlan("together_unlimited", data.until);
-    return;
-  }
-  if (data.plan === "oneta_pass") {
-    setRemainLabel(typeof data.remaining === "number" ? `오늘 ${data.remaining}회 남음` : "오늘 이용 중");
-    if (data.until) setActivePlan("oneta_pass", data.until);
     return;
   }
   if (typeof data.remaining === "number") {

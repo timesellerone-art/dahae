@@ -1,6 +1,4 @@
 import {
-  ONETA_ORDER_NAME,
-  ONETA_PRICE,
   PLUS_MONTHLY_LIMIT,
   PLUS_ORDER_NAME,
   PLUS_PRICE,
@@ -12,7 +10,6 @@ import {
   type PaidPlan,
 } from "@/lib/constants";
 
-export const ONETA_COMPARE = "";
 export const PLAN_TERM = "월간 이용권 (결제일로부터 30일)";
 
 export type CatalogPlan = {
@@ -45,15 +42,8 @@ export const PLAN_CARDS: CatalogPlan[] = [
     label: "투게더 무제한",
     detail: `2인 · 완전 무제한 · 5초 광고 제거 · ${PLAN_TERM}`,
   },
-  {
-    id: "oneta_pass",
-    amount: ONETA_PRICE,
-    orderName: ONETA_ORDER_NAME,
-    label: "이전 이용권",
-    detail: PLAN_TERM,
-  },
 ];
 
 export function plansForAge(_ageGroup?: string | null): CatalogPlan[] {
-  return PLAN_CARDS.filter((plan) => plan.id !== "oneta_pass");
+  return PLAN_CARDS;
 }

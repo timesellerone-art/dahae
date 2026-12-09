@@ -35,24 +35,15 @@ function confirmPayment(paymentKey: string, orderId: string, amount: string, gif
     if (!response.ok || !data.currentPeriodEnd) {
       return { ok: false, message: data.error || "결제 확인에 실패했어요.", connectCode: null };
     }
-    if (typeof data.plan === "string" && data.plan.startsWith("study_")) {
-      return {
-        ok: true,
-        connectCode: null,
-        message: "결제를 확인했어요. 문제 풀이권은 더 이상 제공하지 않아요.",
-      };
-    }
     const active =
-      data.plan === "unlimited" ? "together_unlimited" : data.plan === "plus" || data.plan === "together" || data.plan === "together_unlimited" || data.plan === "oneta_pass" ? data.plan : null;
+      data.plan === "unlimited" || data.plan === "oneta_pass" ? "together_unlimited" : data.plan === "plus" || data.plan === "together" || data.plan === "together_unlimited" ? data.plan : null;
     if (!giftRequestId && active) setActivePlan(active, data.currentPeriodEnd);
     return {
       ok: true,
       connectCode: data.connectCode ?? null,
       message: giftRequestId
         ? "선물 결제를 완료했어요. 요청하신 분의 이용권이 결제된 등급으로 켜졌어요."
-        : active === "oneta_pass"
-          ? "이용권을 확인했어요."
-          : active === "together_unlimited"
+        : active === "together_unlimited"
             ? "투게더 무제한을 켰어요. 광고 없이 횟수 제한 없이 쓸 수 있어요."
             : active === "together"
               ? `투게더를 켰어요. 광고 없이 하루 ${TOGETHER_DAILY_LIMIT}회, 한 달 ${TOGETHER_MONTHLY_LIMIT.toLocaleString("ko-KR")}회까지 쓸 수 있어요.`
