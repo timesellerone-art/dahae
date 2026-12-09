@@ -20,6 +20,8 @@ export async function requestSolve(input: {
   text?: string;
   imageBase64?: string;
   imageMimeType?: string;
+  images?: string[];
+  pdfBase64?: string;
   lat?: number | null;
   lng?: number | null;
   hintIntent?: Intent;
@@ -34,6 +36,8 @@ export async function requestSolve(input: {
     message: input.text,
     imageBase64: input.imageBase64,
     imageMimeType: input.imageMimeType,
+    images: input.images,
+    pdfBase64: input.pdfBase64,
     lat: input.location?.lat ?? input.lat ?? null,
     lng: input.location?.lng ?? input.lng ?? null,
     hintIntent: input.hintIntent,

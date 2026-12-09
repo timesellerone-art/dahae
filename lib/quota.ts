@@ -36,6 +36,22 @@ async function usageCount(
   return usable.reduce((sum, id) => sum + (source.get(keyFor(id)) ?? 0), 0);
 }
 
+function untilSeoulMidnight(now = new Date()): string {
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Seoul",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(now);
+  const [hour, minute] = clock.split(":").map((part) => Number(part));
+  const left = 24 * 60 - ((hour || 0) * 60 + (minute || 0));
+  const hours = Math.floor(left / 60);
+  const mins = left % 60;
+  if (hours <= 0) return `${Math.max(1, mins)}분 뒤`;
+  if (mins === 0) return `${hours}시간 뒤`;
+  return `${hours}시간 ${mins}분 뒤`;
+}
+
 function limits(plan: PlanName): { daily: number; monthly: number | null } {
   if (plan === "together_unlimited") return { daily: Number.POSITIVE_INFINITY, monthly: null };
   if (plan === "together") return { daily: TOGETHER_DAILY_LIMIT, monthly: TOGETHER_MONTHLY_LIMIT };
@@ -76,7 +92,12 @@ export async function assertQuota(
       ? await usageCount(ids, `${day}T00:00:00+09:00`, (id) => `${id}:d:${day}`)
       : 0;
     if (dailyCount >= FREE_DAILY_LIMIT) {
-      return { ok: false, message: "오늘 무료 3회를 다 썼어요.", canReward: false, offerGift: false };
+      return {
+        ok: false,
+        message: `오늘 무료 3회를 다 썼어요. ${untilSeoulMidnight()} 자정에 다시 열려요. 이어서 쓰려면 플러스(5,900원)나 투게더(9,900원·14,500원)로 올려 주세요.`,
+        canReward: false,
+        offerGift: false,
+      };
     }
     return { ok: true };
   }
@@ -97,7 +118,7 @@ export async function assertQuota(
     const message =
       plan === "together"
         ? `오늘 두 사람 합산 ${TOGETHER_DAILY_LIMIT}회를 다 썼어요.`
-        : `오늘 ${PLUS_DAILY_LIMIT}회를 다 썼어요. 내일 다시 쓸 수 있어요.`;
+        : `오늘 ${PLUS_DAILY_LIMIT}회를 다 썼어요. ${untilSeoulMidnight()} 자정에 다시 열려요.`;
     return { ok: false, message, canReward, offerGift };
   }
   return { ok: true };

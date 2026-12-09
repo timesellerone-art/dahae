@@ -13,13 +13,6 @@ const HOME = /이사\s*견적|입주\s*청소|보일러\s*수리|에어컨\s*청
 const TRAVEL = /펜션|호텔|효도\s*관광|패키지\s*여행|항공권|숙소|제주도\s*여행/;
 const SHOPPING = /최저가|가격|얼마|사\s*줘|구매|생필품|식품|마트/;
 
-const INSURANCE_FALLBACK = "https://www.fss.or.kr";
-const AUTO_FALLBACK = "https://www.knia.or.kr";
-const TELECOM_FALLBACK = "https://www.fss.or.kr";
-const CARD_FALLBACK = "https://www.crefia.or.kr";
-const HOME_FALLBACK = "https://www.consumer.go.kr";
-const TRAVEL_FALLBACK = "https://korean.visitkorea.or.kr";
-
 export const PHARMACY_MAP_URL = "https://m.map.naver.com/search2/search.naver?query=열린약국";
 
 const DOC_NOUN = /약관|서류|고지서|영수증|약봉투|처방전|계약서|안내문/;
@@ -114,47 +107,95 @@ export function resolveActionMode(input: {
   return "simple_qa";
 }
 
-function httpsUrl(value: string | undefined, fallback: string): string {
-  const trimmed = value?.trim() ?? "";
-  return /^https:\/\//i.test(trimmed) ? trimmed : fallback;
+function envUrl(...keys: string[]): string | null {
+  for (const key of keys) {
+    const trimmed = process.env[key]?.trim() ?? "";
+    if (!trimmed || trimmed === "#" || trimmed === "undefined") continue;
+    if (/^https:\/\//i.test(trimmed)) return trimmed;
+  }
+  return null;
 }
 
-export function affiliateOffer(category: SolveCategory | undefined): { label: string; href: string } | null {
+export type DocTopic = "insurance" | "auto" | "receipt" | "bill" | "quote" | "contract" | "telecom" | "";
+
+const DOC_TOPICS = new Set<DocTopic>(["insurance", "auto", "receipt", "bill", "quote", "contract", "telecom"]);
+
+export type AffiliateLink = { label: string; href: string; disclosure: string };
+
+export const FINANCE_AFFILIATE_DISCLOSURE =
+  "본 안내는 정보 제공 목적이며, 제휴사를 통해 일정 수수료를 제공받을 수 있습니다. 계약 전 상품설명서 및 약관을 반드시 확인하세요.";
+export const LIFE_AFFILIATE_DISCLOSURE =
+  "이 포스팅(안내)은 제휴 마케팅 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
+export const AI_REPORT_NOTE = "본 분석 결과는 AI 참고용 요약이며 법적·금융적 효력을 갖지 않습니다.";
+
+export function documentTopic(text: string): DocTopic {
+  const q = compact(text);
+  if (/통신비|통신\s*요금|통신\s*고지|인터넷\s*(가입|약정|요금|변경)|가전\s*렌탈|정수기\s*렌탈|공기청정기\s*렌탈|비데\s*렌탈|안마의자\s*렌탈|렌탈\s*계약/.test(q)) return "telecom";
+  if (/자동차\s*보험|차량\s*보험|다이렉트\s*보험|자동차세|과태료|범칙금|교통사고|자동차|내\s*차|승용차|자가용/.test(q)) return "auto";
+  if (/보험\s*증권|보험증권|보험\s*약관|처방전|진단서|실손|건강검진|진료비|병원\s*영수증|약제비|보험금/.test(q)) return "insurance";
+  if (/결제\s*내역|카드\s*명세|카드\s*추천|신용카드|체크카드|연회비|생활비|공과금|전기\s*요금|가스\s*요금|수도\s*요금|관리비|영수증/.test(q)) return "receipt";
+  if (/고지서|세금\s*고지/.test(q)) return "bill";
+  if (/계약서|임대차|전세(?!계)|월세|근로\s*계약|용역\s*계약|부동산|인테리어|가전\s*설치|이사|원상복구|위약금|견적서/.test(q)) return "contract";
+  return "";
+}
+
+export function documentAffiliateOffer(text: string, hint?: string | null): AffiliateLink | null {
+  const hinted = hint && DOC_TOPICS.has(hint as DocTopic) ? (hint as DocTopic) : "";
+  const topic = documentTopic(text) || hinted;
+  if (topic === "auto") return affiliateOffer("auto_tax");
+  if (topic === "insurance") return affiliateOffer("medical_insurance");
+  if (topic === "receipt" || topic === "bill") return affiliateOffer("finance_card");
+  if (topic === "telecom") return affiliateOffer("telecom_utility");
+  if (topic === "contract" || topic === "quote") return affiliateOffer("home_service");
+  return null;
+}
+
+function offer(label: string, href: string | null, disclosure: string): AffiliateLink | null {
+  return href ? { label, href, disclosure } : null;
+}
+
+export function affiliateOffer(category: SolveCategory | undefined): AffiliateLink | null {
   if (category === "medical_insurance") {
-    return {
-      label: "🏥 내 병원비 보험금 청구 & 무료 보장 점검",
-      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_INSURANCE_URL, INSURANCE_FALLBACK),
-    };
+    return offer(
+      "🏥 내 병원비 보험금 청구 & 무료 보장 점검",
+      envUrl("NEXT_PUBLIC_AFFILIATE_INSURANCE_URL", "NEXT_PUBLIC_CPA_INSURANCE_URL", "AFFILIATE_INSURANCE_URL"),
+      FINANCE_AFFILIATE_DISCLOSURE,
+    );
   }
   if (category === "auto_tax") {
-    return {
-      label: "🚗 내 차 다이렉트 보험료 1분 최저가 비교",
-      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_AUTO_URL, AUTO_FALLBACK),
-    };
+    return offer(
+      "🚗 내 차 다이렉트 보험료 1분 최저가 비교",
+      envUrl("NEXT_PUBLIC_AFFILIATE_CAR_INSURANCE_URL", "NEXT_PUBLIC_CPA_AUTO_URL", "AFFILIATE_AUTO_LEASE_URL"),
+      FINANCE_AFFILIATE_DISCLOSURE,
+    );
   }
   if (category === "telecom_utility") {
-    return {
-      label: "📺 인터넷·가전 렌탈 최대 사은품·할인 확인",
-      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_TELECOM_URL, httpsUrl(process.env.NEXT_PUBLIC_CPA_RENTAL_URL, TELECOM_FALLBACK)),
-    };
+    return offer(
+      "📺 인터넷·가전 렌탈 최대 사은품·할인 확인",
+      envUrl("NEXT_PUBLIC_AFFILIATE_RENTAL_URL", "NEXT_PUBLIC_CPA_RENTAL_URL", "NEXT_PUBLIC_CPA_TELECOM_URL", "AFFILIATE_RENTAL_URL"),
+      LIFE_AFFILIATE_DISCLOSURE,
+    );
   }
   if (category === "finance_card") {
-    return {
-      label: "💳 내 소비 패턴 맞춤 혜택 카드 비교하기",
-      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_CARD_URL, CARD_FALLBACK),
-    };
+    return offer(
+      "💳 내 소비 패턴 맞춤 혜택 카드 비교하기",
+      envUrl("NEXT_PUBLIC_AFFILIATE_CARD_URL", "NEXT_PUBLIC_CPA_CARD_URL", "AFFILIATE_CARD_URL"),
+      FINANCE_AFFILIATE_DISCLOSURE,
+    );
   }
   if (category === "home_service") {
-    return {
-      label: "🏠 우리 동네 무료 방문 견적 비교하기",
-      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_HOME_URL, HOME_FALLBACK),
-    };
+    return offer(
+      "🏠 우리 동네 무료 방문 견적 비교하기",
+      envUrl("NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL", "NEXT_PUBLIC_CPA_HOME_URL"),
+      LIFE_AFFILIATE_DISCLOSURE,
+    );
   }
   if (category === "travel_stay") {
-    return {
-      label: "✈️ 최저가 숙소·여행 상품 바로 보기",
-      href: httpsUrl(process.env.NEXT_PUBLIC_CPA_TRAVEL_URL, TRAVEL_FALLBACK),
-    };
+    return offer(
+      "✈️ 최저가 숙소·여행 상품 바로 보기",
+      envUrl("NEXT_PUBLIC_CPA_TRAVEL_URL"),
+      LIFE_AFFILIATE_DISCLOSURE,
+    );
   }
   return null;
 }

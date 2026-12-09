@@ -5,17 +5,29 @@ import { PwaRegister } from "@/components/pwa-register";
 import { DahaeHistory } from "@/lib/dahae-history";
 import "./globals.css";
 
+const SHARE_DESCRIPTION = "OBRA는 생활·비즈니스 AI 비서입니다. 보험증권과 계약서를 정밀 분석하고, 주유소·사업자·생활 정보를 바로 알려 줍니다.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL("https://dahae-omega.vercel.app"),
   title: {
     default: "OBRA",
     template: "%s · OBRA",
   },
-  description: "OBRA. 말하거나 찍으면 바로 도와주는 생활 비서",
+  description: SHARE_DESCRIPTION,
   openGraph: {
-    title: "OBRA",
-    description: "OBRA. 말하거나 찍으면 바로 도와주는 생활 비서",
+    type: "website",
+    locale: "ko_KR",
+    url: "https://dahae-omega.vercel.app",
+    title: "OBRA · 생활·비즈니스 AI 비서",
+    description: SHARE_DESCRIPTION,
     siteName: "OBRA",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "OBRA" }],
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "OBRA 생활·비즈니스 AI 비서" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "OBRA · 생활·비즈니스 AI 비서",
+    description: SHARE_DESCRIPTION,
+    images: ["/og.png"],
   },
   applicationName: "OBRA",
   manifest: "/manifest.json",

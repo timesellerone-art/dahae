@@ -9,6 +9,11 @@ type Phase = "starting" | "live" | "fallback";
 
 export type CapturedPhoto = { base64: string; mimeType: "image/jpeg" };
 
+export type CaptureBundle = {
+  photos: CapturedPhoto[];
+  pdfBase64?: string;
+};
+
 const KAKAO_HINT =
   "매번 허용을 누르기 번거로우시면 우측 상단 ⋮ 메뉴에서 '다른 브라우저로 열기' 또는 홈 화면에 추가해 주세요";
 
@@ -200,9 +205,13 @@ function playCameraShutter() {
 export function InAppCameraModal({
   onClose,
   onCapture,
+  allowMulti = true,
+  onUpgrade,
 }: {
   onClose: () => void;
-  onCapture: (photo: CapturedPhoto) => void;
+  onCapture: (bundle: CaptureBundle) => void;
+  allowMulti?: boolean;
+  onUpgrade?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const albumRef = useRef<HTMLInputElement>(null);
@@ -213,6 +222,7 @@ export function InAppCameraModal({
   const [flash, setFlash] = useState(false);
   const [pressed, setPressed] = useState(false);
   const [freezeUrl, setFreezeUrl] = useState("");
+  const [queue, setQueue] = useState<CapturedPhoto[]>([]);
 
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -280,9 +290,21 @@ export function InAppCameraModal({
     onClose();
   }
 
+  function askUpgrade() {
+    onUpgrade?.();
+  }
+
+  function removeAt(index: number) {
+    setQueue((current) => current.filter((_, item) => item !== index));
+  }
+
   async function shutter() {
     const video = videoRef.current;
-    if (!video || video.videoWidth < 1 || busy) return;
+    if (!video || video.videoWidth < 1 || busy || queue.length >= 5) return;
+    if (!allowMulti && queue.length >= 1) {
+      askUpgrade();
+      return;
+    }
     setBusy(true);
     setPressed(true);
     setFlash(true);
@@ -292,36 +314,105 @@ export function InAppCameraModal({
     try {
       const photo = await captureStill(video, streamRef.current);
       setFreezeUrl(`data:image/jpeg;base64,${photo.base64}`);
-      release();
-      await new Promise((resolve) => window.setTimeout(resolve, 400));
-      onCapture(photo);
+      setQueue((prev) => (prev.length >= 5 ? prev : [...prev, photo]));
+      window.setTimeout(() => setFreezeUrl(""), 280);
     } catch {
-      release();
       setFreezeUrl("");
-      setBusy(false);
       setPhase("fallback");
+    } finally {
+      setBusy(false);
     }
+  }
+
+  async function readBase64(file: File): Promise<string> {
+    const data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(new Error("read"));
+      reader.readAsDataURL(file);
+    });
+    return data.split(",")[1] ?? "";
   }
 
   async function onAlbum(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const files = [...(event.target.files ?? [])];
     event.target.value = "";
-    if (!file || !file.type.startsWith("image/") || busy) return;
+    if (!files.length || busy) return;
+    const pdf = files.find((item) => item.type === "application/pdf" || item.name.toLowerCase().endsWith(".pdf"));
+    if (pdf) {
+      if (!allowMulti) {
+        askUpgrade();
+        return;
+      }
+      const pdfBase64 = await readBase64(pdf);
+      if (pdfBase64) onCapture({ photos: [], pdfBase64 });
+      return;
+    }
+    const images = files.filter((item) => item.type.startsWith("image/"));
+    if (!allowMulti && (queue.length >= 1 || images.length > 1)) {
+      if (queue.length === 0 && images[0]) {
+        setBusy(true);
+        try {
+          const photo = await compressCaptureFile(images[0]);
+          if (photo) setQueue([photo]);
+        } finally {
+          setBusy(false);
+        }
+      }
+      askUpgrade();
+      return;
+    }
     setBusy(true);
     try {
-      const photo = await compressCaptureFile(file);
-      release();
-      onCapture(photo);
-    } catch {
-      release();
+      const room = Math.max(0, 5 - queue.length);
+      const next: CapturedPhoto[] = [];
+      for (const item of images.slice(0, room)) {
+        const photo = await compressCaptureFile(item);
+        if (photo) next.push(photo);
+      }
+      if (next.length) setQueue((prev) => [...prev, ...next].slice(0, 5));
+    } finally {
       setBusy(false);
-      setPhase("fallback");
     }
   }
 
+  function analyze() {
+    if (!queue.length) return;
+    release();
+    onCapture({ photos: queue });
+  }
+
   const albumInput = (
-    <input ref={albumRef} type="file" accept="image/*" className="sr-only" onChange={(event) => void onAlbum(event)} />
+    <input ref={albumRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" onChange={(event) => void onAlbum(event)} />
   );
+
+  const thumbs = queue.length ? (
+    <div className="flex w-full max-w-full flex-wrap justify-center gap-x-3 gap-y-2 px-4">
+      {queue.map((photo, index) => (
+        <div key={`${photo.base64.slice(0, 24)}-${index}`} className="relative h-14 w-14 shrink-0">
+          <img src={`data:${photo.mimeType};base64,${photo.base64}`} alt={`${index + 1}번째 페이지`} className="h-14 w-14 rounded-lg object-cover" />
+          <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[10px] font-black text-white">{index + 1}</span>
+          <button
+            type="button"
+            aria-label={`${index + 1}번째 사진 빼기`}
+            onClick={() => removeAt(index)}
+            className="absolute -top-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-black text-white"
+          >
+            <X size={12} strokeWidth={2.6} aria-hidden />
+          </button>
+        </div>
+      ))}
+    </div>
+  ) : null;
+
+  const queueBar = queue.length ? (
+    <div className="flex items-center justify-center gap-2">
+      <span className="text-[0.82rem] font-black">{queue.length}/5장</span>
+      <button type="button" onClick={analyze} className="inline-flex min-h-11 items-center rounded-full bg-[#1B4332] px-4 text-[0.9rem] font-black text-white">
+        {queue.length}장 분석
+      </button>
+    </div>
+  ) : null;
 
   if (phase === "fallback") {
     return (
@@ -353,6 +444,9 @@ export function InAppCameraModal({
           >
             사진 파일 선택하기
           </button>
+          <p className="max-w-sm text-[13px] font-medium text-[#4B5563]">사진과 PDF를 함께 고를 수 있어요. 무료는 사진 1장까지이고, 2장 이상과 PDF는 플러스부터예요.</p>
+          {thumbs}
+          {queueBar}
         </div>
       </div>
     );
@@ -396,7 +490,7 @@ export function InAppCameraModal({
         <button
           type="button"
           aria-label="찰칵 찍기"
-          disabled={phase !== "live" || busy}
+          disabled={phase !== "live" || busy || queue.length >= 5}
           onClick={() => void shutter()}
           className={`mx-auto grid h-24 w-24 place-items-center rounded-full bg-white shadow-[0_16px_30px_-12px_rgba(0,0,0,0.65)] disabled:opacity-60 ${pressed ? "animate-shutter" : ""}`}
         >
@@ -417,12 +511,16 @@ export function InAppCameraModal({
           <span className="text-[0.72rem] font-bold whitespace-nowrap">카메라 전환</span>
         </button>
       </div>
-      <p className="pointer-events-none absolute inset-x-0 bottom-[max(7.6rem,calc(env(safe-area-inset-bottom)+6.4rem))] z-10 text-center text-[0.92rem] font-black">찰칵 찍기</p>
+      <div className="absolute inset-x-0 bottom-[max(7.6rem,calc(env(safe-area-inset-bottom)+6.4rem))] z-10 flex flex-col items-center gap-2">
+        {thumbs}
+        {queueBar}
+        <p className="pointer-events-none px-4 text-center text-[0.82rem] leading-snug font-black text-balance">찰칵 찍기 · 최대 5장 · PDF는 갤러리</p>
+      </div>
       {freezeUrl ? (
         <>
           <div className="absolute inset-0 z-20 bg-cover bg-center" style={{ backgroundImage: `url("${freezeUrl}")` }} role="img" aria-label="방금 찍은 사진" />
           <p className="absolute top-1/2 left-1/2 z-30 max-w-[18rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/60 px-4 py-2.5 text-center text-[0.95rem] font-black text-white">
-            찰칵! AI가 사진을 살펴보고 있어요...
+            {queue.length}/5장 담았어요
           </p>
         </>
       ) : null}

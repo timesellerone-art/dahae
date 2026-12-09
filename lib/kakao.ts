@@ -212,6 +212,35 @@ export async function shareKakaoFeed(input: {
   return "copy";
 }
 
+const OBRA_ORIGIN = "https://dahae-omega.vercel.app";
+
+export function adviceShareText(answer: string): string {
+  const lines = answer
+    .replace(/\*\*/g, "")
+    .split(/\n+/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((line) => line.slice(0, 90));
+  const summary = lines.join("\n") || "OBRA가 생활 정보를 정리했어요.";
+  return `${summary}\n${OBRA_ORIGIN}`;
+}
+
+export async function shareAdviceResult(answer: string): Promise<"share" | "copy"> {
+  const text = adviceShareText(answer);
+  if (typeof navigator !== "undefined" && navigator.share) {
+    try {
+      const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      await navigator.share(ios ? { title: "OBRA", text: text.replace(`\n${OBRA_ORIGIN}`, ""), url: OBRA_ORIGIN } : { title: "OBRA", text });
+      return "share";
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return "share";
+    }
+  }
+  await copyText(text);
+  return "copy";
+}
+
 export async function shareKakaoText(text: string, linkUrl?: string): Promise<"kakao" | "share" | "copy"> {
   const sentence = plainSentence(text).slice(0, 80) || "OBRA에서 확인해요.";
   const registered = linkUrl && /^https:\/\/[^/\s]*vercel\.app(?:\/|$)/.test(linkUrl) ? linkUrl : "";

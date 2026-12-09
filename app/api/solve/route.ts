@@ -19,7 +19,10 @@ import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { notifyLinkedPartner } from "@/lib/alerts";
-import { BLURRY_COPY, NEED_PHOTO_COPY, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
+import { BLURRY_COPY, NEED_PHOTO_COPY, documentAffiliateOffer, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
+import { extractPdfScanPages, extractPdfText } from "@/lib/pdf-text";
+import { resolvePlan } from "@/lib/billing";
+import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { applyExactProductKeyword, coupangPartnersUrl } from "@/lib/coupang";
 import { allowsVideoShopping, pickCoupangKeyword, resolveButtons, videoOnlyAsk } from "@/lib/product-recommend";
 import { withCommerceActions } from "@/lib/commerce";
@@ -29,6 +32,22 @@ import { looksLikeScam } from "@/lib/safety";
 import { parseSolveResult, SOLVE_RESPONSE_SCHEMA, stripDangerousCalls } from "@/lib/solve-schema";
 import { cleanDeviceId } from "@/lib/device";
 import type { ActionMode, SolveCategory, SolveRequestBody, SolveResult } from "@/lib/types";
+
+const recentSolve = new Map<string, { at: number; key: string }>();
+
+function repeatedSolve(deviceId: string, key: string): boolean {
+  const now = Date.now();
+  const id = deviceId || "anon";
+  const prev = recentSolve.get(id);
+  if (prev && prev.key === key && now - prev.at < 10_000) return true;
+  recentSolve.set(id, { at: now, key });
+  if (recentSolve.size > 2000) {
+    for (const [savedId, row] of recentSolve) {
+      if (now - row.at > 10_000) recentSolve.delete(savedId);
+    }
+  }
+  return false;
+}
 
 const MODEL_LIST = "https://generativelanguage.googleapis.com/v1beta/models";
 const LIST_CACHE_MS = 60 * 60 * 1000;
@@ -273,8 +292,8 @@ export async function POST(request: Request) {
   let body: SolveRequestBody;
   try {
     const raw = await request.text();
-    if (raw.length > 7_000_000) {
-      return NextResponse.json({ error: "내용이 너무 커요. 사진 한 장만 보내 주세요." }, { status: 413 });
+    if (raw.length > 14_000_000) {
+      return NextResponse.json({ error: "내용이 너무 커요. 사진은 5장 이하로 보내 주세요." }, { status: 413 });
     }
     body = JSON.parse(raw) as SolveRequestBody;
   } catch {
@@ -282,23 +301,57 @@ export async function POST(request: Request) {
   }
 
   const text = (body.text || body.message || "").trim().slice(0, 4000);
-  const imageBase64 = body.imageBase64?.replace(/\s/g, "");
-  const mimeType = body.imageMimeType || "image/jpeg";
+  const listed = Array.isArray(body.images) ? body.images : [];
+  if (listed.length > 5) {
+    return NextResponse.json({ error: "사진은 최대 5장까지 보낼 수 있어요. 넘친 장은 빼고 다시 보내 주세요." }, { status: 413 });
+  }
+  const fallbackMime = body.imageMimeType || "image/jpeg";
+  const images = listed.slice(0, 5).flatMap((item) => {
+    const raw = typeof item === "string" ? item : item?.base64;
+    const packed = raw?.replace(/\s/g, "") ?? "";
+    const dataUrl = packed.match(/^data:([^;]+);base64,(.+)$/);
+    const base64 = dataUrl?.[2] || packed;
+    const mimeType = dataUrl?.[1] || (typeof item === "string" ? fallbackMime : item?.mimeType || fallbackMime);
+    return base64 ? [{ base64, mimeType }] : [];
+  });
+  if (!images.length && body.imageBase64?.replace(/\s/g, "")) {
+    images.push({ base64: body.imageBase64.replace(/\s/g, ""), mimeType: body.imageMimeType || "image/jpeg" });
+  }
+  const imageBase64 = images[0]?.base64;
+  const mimeType = images[0]?.mimeType || "image/jpeg";
+  const pdfBase64 = body.pdfBase64?.replace(/\s/g, "") ?? "";
   const host = request.headers.get("host") ?? "";
   const loopback = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
-  const photoReplay = loopback && !text && !imageBase64 && Boolean(body.photoTitle?.trim() || body.photoItemName?.trim());
-  if (!text && !imageBase64 && !photoReplay) {
+  const photoReplay = loopback && !text && !imageBase64 && !pdfBase64 && Boolean(body.photoTitle?.trim() || body.photoItemName?.trim());
+  if (!text && !imageBase64 && !pdfBase64 && !photoReplay) {
     return NextResponse.json({ error: "말이나 사진, 글 중 하나를 보내 주세요." }, { status: 400 });
   }
-  if (imageBase64 && !isAllowedImageMime(mimeType)) {
+  if (images.some((image) => !isAllowedImageMime(image.mimeType))) {
     return NextResponse.json({ error: "jpeg, png, webp 사진만 볼 수 있어요." }, { status: 400 });
   }
-  if (imageBase64 && imageBase64.length > 5_500_000) {
-    return NextResponse.json({ error: "사진이 너무 커요. 한 장만 다시 찍어 주세요." }, { status: 413 });
+  if (images.some((image) => image.base64.length > 5_500_000)) {
+    return NextResponse.json({ error: "사진 한 장이 너무 커요. 더 작게 찍거나 압축한 뒤 다시 보내 주세요." }, { status: 413 });
+  }
+  if (pdfBase64 && pdfBase64.length > 8_000_000) {
+    return NextResponse.json({ error: "PDF가 너무 커요. 더 작은 파일로 보내 주세요." }, { status: 413 });
   }
 
   const deviceId = cleanDeviceId(body.deviceId || request.headers.get("x-device-id"));
+  const burstKey = `${text.slice(0, 180)}|${images.length}|${images[0]?.base64.length ?? 0}|${pdfBase64.length}`;
+  if (repeatedSolve(deviceId, burstKey)) {
+    return NextResponse.json({ error: "같은 내용을 방금 보냈어요. 10초 뒤에 다시 보내 주세요.", code: "BURST" }, { status: 429 });
+  }
   const claimedPlan = request.headers.get("x-dahae-plan");
+  const deepScan = images.length >= 2 || Boolean(pdfBase64);
+  if (deepScan && !UNLIMITED_TEST_MODE) {
+    const plan = await resolvePlan(deviceId, claimedPlan);
+    if (plan === "free") {
+      return NextResponse.json(
+        { error: "2장 이상과 PDF 정밀 분석은 플러스부터 이용할 수 있어요.", code: "UPGRADE_REQUIRED" },
+        { status: 402 },
+      );
+    }
+  }
   const quota = await assertQuota(deviceId, claimedPlan);
   if (!quota.ok) {
     return NextResponse.json(
@@ -390,10 +443,12 @@ export async function POST(request: Request) {
       locked.actions = locked.actions.filter((actionItem) => actionItem.type !== "COUPANG_SEARCH" && actionItem.type !== "ITEM_BEG_SHARE");
     }
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
+    const affiliate = documentAffiliateOffer(`${text}\n${locked.displayBody}`, locked.docHint);
     return NextResponse.json({
       ...locked,
       lane,
       remaining: quotaAfter.remaining,
+      affiliateOffer: affiliate,
     });
   };
 
@@ -415,7 +470,26 @@ export async function POST(request: Request) {
     return deliver(shot, "photo", true, { title, itemName });
   }
 
-  const hasImage = Boolean(imageBase64);
+  let pdfText = "";
+  let scanPages: { base64: string; mimeType: string }[] = [];
+  if (pdfBase64) {
+    try {
+      pdfText = await extractPdfText(pdfBase64);
+    } catch (error) {
+      console.error("pdf text failed", error);
+      pdfText = "";
+    }
+    if (pdfText.replace(/\s/g, "").length < 100) {
+      try {
+        scanPages = await extractPdfScanPages(pdfBase64, 5);
+      } catch (error) {
+        console.error("pdf scan pages failed", error);
+      }
+      if (!scanPages.length) scanPages = [{ base64: pdfBase64, mimeType: "application/pdf" }];
+    }
+  }
+  const vision = [...images, ...scanPages].slice(0, 5);
+  const hasImage = vision.length > 0;
   const hintedPlace = body.hintIntent === "PHARMACY_SEARCH" ? "pharmacy" : null;
   const placeKinds = hasImage ? [] : classifyPlaceQueries(text);
   if (hintedPlace && !placeKinds.includes(hintedPlace)) placeKinds.unshift(hintedPlace);
@@ -463,10 +537,13 @@ export async function POST(request: Request) {
           history,
           profile: userProfile ? { ageGroup: userProfile.ageGroup, gender: userProfile.gender } : {},
           profileNote,
-          plainPhoto: hasImage,
+          plainPhoto: hasImage || Boolean(pdfText),
           context: here,
-          imageBase64: hasImage ? imageBase64 : undefined,
-          mimeType: hasImage ? mimeType : undefined,
+          imageBase64: vision[0]?.base64,
+          mimeType: vision[0]?.mimeType,
+          images: vision,
+          forceDocument: scanPages.length > 0,
+          pdfText: pdfText || undefined,
         });
       const answered = await ask(model);
       preferModel(apiKey, answered.model);
@@ -485,6 +562,7 @@ export async function POST(request: Request) {
         quickReplies: answered.quickReplies,
         updatedProfile: answered.updatedProfile,
         lane: answered.lane,
+        docHint: answered.docHint,
         actionCard: answered.actionType === "shopping" ? answered.actionCard ?? undefined : undefined,
         coupang_keyword: answered.coupangKeyword || undefined,
         action_type: answered.actionType,

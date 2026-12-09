@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, Settings, Volume2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type MouseEvent, type PointerEvent } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { useDahaeStack } from "@/lib/dahae-history";
 import { readPendingShare, sharedText } from "@/lib/share-client";
@@ -9,7 +9,7 @@ import { getDeviceId } from "@/lib/device";
 import { FREE_DAILY_LIMIT, type PaidPlan } from "@/lib/constants";
 import { PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
 import { coupangPartnersUrl } from "@/lib/coupang";
-import { loadKakao, shareKakaoFeed } from "@/lib/kakao";
+import { loadKakao, shareAdviceResult, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 import { metalLabel } from "@/lib/gift-labels";
 import { adFreeLeft, applyFreeRemaining, emptyRemainSnapshot, hydrateRemain, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
@@ -24,8 +24,11 @@ import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { InAppCameraModal } from "@/components/InAppCameraModal";
+import { compressCaptureFile } from "@/lib/image";
+import { AI_REPORT_NOTE, LIFE_AFFILIATE_DISCLOSURE } from "@/lib/affiliate";
 
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
+const RISK_CLAUSE = /독소|위약금|손해배상|자동\s*갱신|원상\s*복구|면책|감액|실손\s*중복|실손의료비|좁은\s*담보|휴업|폐업|불리/;
 const COUPANG_DISCLOSURE = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
 
 const PLAN_FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = {
@@ -47,6 +50,7 @@ const PLAN_FACE: Record<PaidPlan, { idle: string; active: string; price: string 
 };
 
 type Shot = { base64: string; mimeType: string };
+type Outbox = { photos: Shot[]; pdfBase64?: string };
 
 type Shop = { query: string; url: string; disclosureText: string; photo?: Shot };
 
@@ -63,6 +67,7 @@ type Bubble = {
   actionQuery?: string;
   secondaryType?: "shopping" | "place" | "none" | null;
   secondaryQuery?: string;
+  affiliate?: { label: string; href: string; disclosure?: string };
   speech?: string;
   photo?: Shot;
   noteSaved?: boolean;
@@ -94,6 +99,7 @@ function adviceReply(result: {
   action_query?: string;
   secondary_action_type?: "shopping" | "place" | "none" | null;
   secondary_action_query?: string | null;
+  affiliateOffer?: { label: string; href: string; disclosure?: string } | null;
 }): Bubble {
   const lane = result.lane ?? "general";
   const text = plainAnswer(result.displayBody || result.summarySpeech);
@@ -115,6 +121,7 @@ function adviceReply(result: {
     actionQuery: (result.action_type === "place" ? result.action_query : result.action_query || result.action_keyword)?.trim() || undefined,
     secondaryType: result.secondary_action_type === "shopping" || result.secondary_action_type === "place" ? result.secondary_action_type : undefined,
     secondaryQuery: result.secondary_action_query?.trim() || undefined,
+    affiliate: result.affiliateOffer?.href && /^https:\/\//i.test(result.affiliateOffer.href) ? result.affiliateOffer : undefined,
     speech: spoken,
   };
 }
@@ -142,12 +149,15 @@ export function AdviceChat() {
   const [place, setPlace] = useState<AdviceLocation | null>(null);
   const [dots, setDots] = useState(FREE_DAILY_LIMIT);
   const [planOpen, setPlanOpen] = useState(false);
+  const [upgradeNote, setUpgradeNote] = useState("");
+  const homeFileRef = useRef<HTMLInputElement>(null);
   const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(PLAN_CARDS[1]);
   const [begNote, setBegNote] = useState("");
   const [lockNote, setLockNote] = useState("");
   const [adOpen, setAdOpen] = useState(false);
   const [adultOk, setAdultOk] = useState(false);
   const [payNote, setPayNote] = useState("");
+  const [shareNote, setShareNote] = useState("");
   const adBlocking = useRef(false);
   const pendingReply = useRef<Bubble | null>(null);
   const planAfterAd = useRef(false);
@@ -204,7 +214,7 @@ export function AdviceChat() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [savedProfile, setSavedProfile] = useState<UserProfile | null>(null);
-  const pendingProfileSend = useRef<{ raw: string; image?: Shot | null } | null>(null);
+  const pendingProfileSend = useRef<{ raw: string; outbox?: Outbox | null } | null>(null);
   const orbPress = useRef({ timer: 0, start: 0, long: false, handled: false });
   const recRef = useRef<SpeechRec | null>(null);
   const silenceTimer = useRef(0);
@@ -212,7 +222,7 @@ export function AdviceChat() {
   const locating = useRef<Promise<AdviceLocation | null> | null>(null);
   const placeRef = useRef<AdviceLocation | null>(null);
   const exitTimer = useRef(0);
-  const sendRef = useRef<(raw: string, imageOverride?: Shot | null) => Promise<void>>(async () => {});
+  const sendRef = useRef<(raw: string, attachment?: Outbox | null) => Promise<void>>(async () => {});
   placeRef.current = place;
   useDahaeStack([], () => {}, () => {
     setExitHint("뒤로 가기를 한 번 더 누르면 종료됩니다");
@@ -261,7 +271,7 @@ export function AdviceChat() {
         const image = shared.imageBase64
           ? { base64: shared.imageBase64, mimeType: shared.imageMimeType || "image/jpeg" }
           : null;
-        await sendRef.current(text || "공유된 사진을 쉽게 풀어 줘", image);
+        await sendRef.current(text || "공유된 사진을 쉽게 풀어 줘", image ? { photos: [image] } : null);
       })();
       void (async () => {
         const response = await fetch(`/api/alerts?deviceId=${encodeURIComponent(getDeviceId())}`);
@@ -344,12 +354,66 @@ export function AdviceChat() {
     void syncUserProfile(next);
     const pending = pendingProfileSend.current;
     pendingProfileSend.current = null;
-    if (pending) void send(pending.raw, pending.image);
+    if (pending) void send(pending.raw, pending.outbox);
   }
 
   function paidPlan() {
     const current = JSON.parse(planRaw) as { plan?: string; active?: boolean };
     return Boolean(current.active && current.plan && current.plan !== "free");
+  }
+
+  function deepAllowed() {
+    return UNLIMITED_TEST_MODE || paidPlan();
+  }
+
+  async function shareResult(answer: string) {
+    const mode = await shareAdviceResult(answer);
+    setShareNote(mode === "copy" ? "핵심 요약과 링크를 복사했어요." : "");
+  }
+
+  function openTogether() {
+    const together = PLAN_CARDS.find((plan) => plan.id === "together") ?? PLAN_CARDS[1];
+    setSelectedPlan(together);
+    setUpgradeNote("투게더 9,900원, 투게더 무제한 14,500원으로 가족과 결과를 같이 볼 수 있어요.");
+    setPlanOpen(true);
+  }
+
+  function openUpgrade() {
+    setUpgradeNote("2장 이상 촬영과 PDF 정밀 분석은 플러스부터 이용할 수 있어요.");
+    setPlanOpen(true);
+  }
+
+  async function onHomeFile(event: ChangeEvent<HTMLInputElement>) {
+    const files = [...(event.target.files ?? [])];
+    event.target.value = "";
+    if (!files.length || busy) return;
+    const pdf = files.find((item) => item.type === "application/pdf" || item.name.toLowerCase().endsWith(".pdf"));
+    if (pdf) {
+      if (!deepAllowed()) {
+        openUpgrade();
+        return;
+      }
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("read"));
+        reader.readAsDataURL(pdf);
+      });
+      const pdfBase64 = data.split(",")[1] ?? "";
+      if (pdfBase64) void send("이 서류의 핵심과 주의할 조항만 짚어줘", { photos: [], pdfBase64 });
+      return;
+    }
+    const photos: Shot[] = [];
+    for (const file of files.filter((item) => item.type.startsWith("image/")).slice(0, 5)) {
+      const photo = await compressCaptureFile(file);
+      if (photo) photos.push(photo);
+    }
+    if (!photos.length) return;
+    if (photos.length > 1 && !deepAllowed()) {
+      openUpgrade();
+      return;
+    }
+    void send(draft.trim() || PHOTO_PROMPT, { photos: deepAllowed() ? photos : photos.slice(0, 1) });
   }
 
   function resetChat() {
@@ -554,16 +618,24 @@ export function AdviceChat() {
     openCamera();
   }
 
-  async function send(raw: string, imageOverride?: Shot | null) {
+  async function send(raw: string, attachment?: Outbox | null) {
     const spoken = raw.trim();
-    const image = imageOverride === undefined ? shot : imageOverride;
-    if ((!spoken && !image) || busy) return;
+    const photos = (attachment?.photos ?? (shot ? [shot] : [])).slice(0, 5);
+    const pdfBase64 = attachment?.pdfBase64;
+    const image = photos[0] ?? null;
+    const deep = photos.length >= 2 || Boolean(pdfBase64);
+    if ((!spoken && !image && !pdfBase64) || busy) return;
     if (!readUserProfile()) {
-      pendingProfileSend.current = { raw: spoken, image };
+      pendingProfileSend.current = { raw: spoken, outbox: attachment };
       setProfileOpen(true);
       return;
     }
-    if (!image && !UNLIMITED_TEST_MODE && !paidPlan() && adFreeLeft() <= 0) {
+    if (deep && !deepAllowed()) {
+      if (spoken) setDraft(spoken);
+      openUpgrade();
+      return;
+    }
+    if (!image && !pdfBase64 && !UNLIMITED_TEST_MODE && !paidPlan() && adFreeLeft() <= 0) {
       if (spoken) setDraft(spoken);
       setPlanOpen(true);
       return;
@@ -579,9 +651,10 @@ export function AdviceChat() {
     releaseMic();
     setHearing(false);
     setHeard("");
-    const shown = spoken || "이 사진 좀 봐줘";
+    const shown = spoken || (pdfBase64 ? "이 PDF 좀 봐줘" : "이 사진 좀 봐줘");
+    const attached = pdfBase64 ? "(PDF를 첨부했어요)" : photos.length > 1 ? `(사진 ${photos.length}장을 첨부했어요)` : image ? "(사진을 첨부했어요)" : "";
     const history: ChatTurn[] = messages.slice(-12).map((message) => ({ role: message.role, text: message.text }));
-    setMessages((current) => [...current, { role: "user", text: image ? `${shown}\n(사진을 첨부했어요)` : shown }]);
+    setMessages((current) => [...current, { role: "user", text: attached ? `${shown}\n${attached}` : shown }]);
     setDraft("");
     setShot(null);
     setBusy(true);
@@ -591,8 +664,10 @@ export function AdviceChat() {
         text: spoken,
         imageBase64: image?.base64,
         imageMimeType: image?.mimeType,
+        images: photos.map((photo) => photo.base64),
+        pdfBase64,
         history,
-        timeoutMs: image ? 90000 : 45000,
+        timeoutMs: image || pdfBase64 ? 90000 : 45000,
         advice: true,
         lat: gps?.lat ?? null,
         lng: gps?.lng ?? null,
@@ -612,15 +687,17 @@ export function AdviceChat() {
       }
       queueAssistant(reply);
     } catch (error) {
-      const quota = error instanceof SolveError && error.code === "QUOTA" ? error.message : "";
+      const coded = error instanceof SolveError && (error.code === "QUOTA" || error.code === "PLAN" || error.code === "UPGRADE_REQUIRED");
+      const told = error instanceof SolveError ? error.message : "";
       console.error("solve failed", error);
-      if (!UNLIMITED_TEST_MODE && quota) {
+      if (!UNLIMITED_TEST_MODE && coded) {
+        if (error instanceof SolveError && error.code === "UPGRADE_REQUIRED") setUpgradeNote(told);
         if (adBlocking.current) planAfterAd.current = true;
         else setPlanOpen(true);
       }
       queueAssistant({
         role: "assistant",
-        text: quota || "말씀을 잠깐 놓쳤어요. 한 번만 더 말씀해 주실래요?",
+        text: told || "말씀을 잠깐 놓쳤어요. 한 번만 더 말씀해 주실래요?",
         lane: "general",
       });
     } finally {
@@ -673,7 +750,7 @@ export function AdviceChat() {
               OBRA
             </span>
             <div className="relative flex shrink-0 items-center">
-              <button type="button" onClick={() => setPlanOpen(true)} aria-label="구독 결제" className={`flex items-center gap-1.5 ${flat}`}>
+              <button type="button" onClick={() => { setUpgradeNote(""); setPlanOpen(true); }} aria-label="구독 결제" className={`flex items-center gap-1.5 ${flat}`}>
                 {paid ? (
                   <span className="h-2.5 w-2.5 rounded-full border border-[#7CE0C3]" />
                 ) : (
@@ -685,7 +762,7 @@ export function AdviceChat() {
               <button
                 type="button"
                 aria-label="구독 요금제"
-                onClick={() => setPlanOpen(true)}
+                onClick={() => { setUpgradeNote(""); setPlanOpen(true); }}
                 className={`ml-3 text-white/45 transition-colors hover:text-white ${flat}`}
               >
                 <Plus aria-hidden className="h-4 w-4" strokeWidth={1.5} />
@@ -751,11 +828,18 @@ export function AdviceChat() {
               ) : (
                 <p className="mt-5 text-center text-xs text-white/40">{statusText || "탭하여 촬영 · 꾹 눌러 말하기"}</p>
               )}
+              <input ref={homeFileRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" onChange={(event) => void onHomeFile(event)} />
+              <button type="button" onClick={() => homeFileRef.current?.click()} className="mt-4 max-w-full px-4 text-center text-[13px] font-medium text-[#7CE0C3]">
+                사진·PDF 첨부
+              </button>
               {shot ? <p className="mt-4 text-[12px] text-[#9CA3AF]">사진이 첨부됐어요</p> : null}
               {latest ? (
                 <div className="mt-10 w-full max-w-[420px]">
                   <div className="flex items-start gap-3">
-                    <p className="min-w-0 flex-1 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium text-[#F3F4F6]">{latest.text}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="whitespace-pre-wrap text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{latest.text}</p>
+                      <p className="mt-3 text-[12px] leading-snug break-keep text-[#9CA3AF]">{AI_REPORT_NOTE}</p>
+                    </div>
                     <button
                       type="button"
                       onClick={handleToggleSpeak}
@@ -828,6 +912,31 @@ export function AdviceChat() {
                       </a>
                     </div>
                   ) : null}
+                  {latest.affiliate ? (
+                    <div className="mt-5 w-full min-w-0 rounded-2xl bg-[rgba(243,244,246,0.08)] px-4 py-3">
+                      <a href={latest.affiliate.href} target="_blank" rel="noopener noreferrer" className="block text-[15px] leading-snug font-medium break-keep text-[#2DD4BF]">
+                        {latest.affiliate.label}
+                      </a>
+                      <p className="mt-2 text-[12px] leading-snug break-keep text-[#9CA3AF]">{latest.affiliate.disclosure || LIFE_AFFILIATE_DISCLOSURE}</p>
+                    </div>
+                  ) : null}
+                  <div className="mt-5 w-full min-w-0">
+                    <button type="button" onClick={() => void shareResult(latest.text)} className="text-[15px] font-medium text-[#F3F4F6]">
+                      결과 공유하기
+                    </button>
+                    {shareNote ? <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{shareNote}</p> : null}
+                  </div>
+                  {RISK_CLAUSE.test(latest.text) ? (
+                    <div className="mt-4 w-full min-w-0 rounded-2xl bg-[rgba(245,208,97,0.12)] px-4 py-3">
+                      <p className="text-[13px] leading-snug font-medium break-keep text-[#F5D061]">가족에게 위험 조항을 같이 볼 수 있어요.</p>
+                      <a href="/family" className="mt-2 block text-[14px] leading-snug font-medium break-keep text-[#F3F4F6]">
+                        가족에게 위험 알림 보내기
+                      </a>
+                      <button type="button" onClick={openTogether} className="mt-2 block text-left text-[14px] leading-snug font-medium break-keep text-[#2DD4BF]">
+                        투게더 가족 공유 시작하기
+                      </button>
+                    </div>
+                  ) : null}
                   {latest.secondaryType === "shopping" && latest.secondaryQuery ? (
                     <div className="mt-4">
                       <a href={coupangPartnersUrl(latest.secondaryQuery)} target="_blank" rel="noopener noreferrer" className="text-[15px] font-medium text-[#2DD4BF]">
@@ -850,15 +959,18 @@ export function AdviceChat() {
           ) : null}
           {cameraOpen ? (
             <InAppCameraModal
+              allowMulti={deepAllowed()}
+              onUpgrade={openUpgrade}
               onClose={() => setCameraOpen(false)}
-              onCapture={(photo) => {
+              onCapture={(bundle) => {
                 setCameraOpen(false);
-                void send(draft.trim() || PHOTO_PROMPT, photo);
+                const prompt = bundle.pdfBase64 ? "이 서류의 핵심과 주의할 조항만 짚어줘" : draft.trim() || PHOTO_PROMPT;
+                void send(prompt, { photos: bundle.photos, pdfBase64: bundle.pdfBase64 });
               }}
             />
           ) : null}
       {planOpen ? (
-            <div className="fixed inset-0 z-[90] flex items-end bg-black/50" onClick={() => setPlanOpen(false)}>
+            <div className="fixed inset-0 z-[130] flex items-end bg-black/50" onClick={() => setPlanOpen(false)}>
               <div
                 className="dahae-sheet flex max-h-[88%] w-full flex-col overflow-y-auto bg-[rgba(7,9,14,0.78)] px-5 pt-4 pb-[max(20px,env(safe-area-inset-bottom))] backdrop-blur-xl"
                 onClick={(event) => event.stopPropagation()}
@@ -874,6 +986,7 @@ export function AdviceChat() {
                     <X aria-hidden size={18} strokeWidth={1.5} />
                   </button>
                 </div>
+                {upgradeNote ? <p className="mt-3 text-[13px] leading-snug text-[#F5D061]">{upgradeNote}</p> : null}
                 <div className="mt-4 flex flex-col gap-2">
                   {plansForAge(savedProfile?.ageGroup).map((plan) => {
                     const picked = selectedPlan.id === plan.id;

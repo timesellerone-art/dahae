@@ -5,6 +5,7 @@ import { classifyReplyLane } from "@/lib/reply-lane";
 import { looksLikeJson, parseLooseJson, salvageStudyText } from "@/lib/json-repair";
 import { coupangPartnersUrl } from "@/lib/coupang";
 import { PRODUCT_RECOMMEND_RULE, resolveButtons, type ActionType, type SecondaryType } from "@/lib/product-recommend";
+import { documentTopic } from "@/lib/affiliate";
 import { bindPlaceAction, formatFactNote, gatherAssistantFacts, LOCATION_GUIDE, NO_STORE, type AssistantFacts } from "@/lib/assistant-facts";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
 import { REPLY_LANES } from "@/lib/types";
@@ -25,6 +26,7 @@ export type AdviceAnswer = {
   actionQuery: string;
   secondaryType: SecondaryType;
   secondaryQuery: string;
+  docHint?: string;
 };
 
 const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽고 친근하게 대화하는 스마트 어시스턴트 OBRA다. 쉬운 한국어 해요체로 답한다.
@@ -367,11 +369,33 @@ function parseAdvice(
   );
 }
 
-function photoBrief(kind: string): string {
-  if (kind === "document" || kind === "book" || kind === "food") {
-    return "이 사진은 생활·비즈니스 서류다. 시험 풀이는 하지 마라. 약봉투, 처방전, 공문, 고지서, 계약서, 견적서, 명함, 약관, 영수증, 영양성분표, 책 표지면 ① 핵심 요약 ② 주의·금기·독소조항 ③ 조회 JSON에 있는 공공데이터·식약처·국세청·보조금·도서관 결과만 ④ 당장 할 일 1, 2, 3으로 적는다. 조회에 없는 항목은 확인되지 않음이라고 적고 쇼핑 버튼은 붙이지 마라.";
+const DOCUMENT_AUDIT = `서류가 여러 장이거나 PDF면 페이지마다 나누지 말고 문서 전체를 한 번에 감사한다. 글 중간에 …(중간 생략)… 이 있으면 앞부분은 표지·핵심 요약, 뒷부분은 특약·서명란으로 보고 둘 다 사용한다. 답은 아래 네 덩어리만 쓴다.
+1) 핵심 위험 요약: 가장 큰 위험 3개 이내.
+2) 조항별 체크리스트: 보이는 항목만 예, 아니오, 확인되지 않음.
+3) 누락 위험 항목: 그 서류에 있어야 하는데 없는 보호 조항.
+4) 실행 권고: 지금 할 일 1, 2, 3.
+위험이나 주의로 적은 항목마다 [위치/조항명]과 [원문: "서류에 있는 핵심 문구"]를 붙인다. 원문이 안 보이면 그 항목은 확인되지 않음이고, 문구를 지어내지 마라.
+쇼핑 문장과 제휴 주소는 쓰지 마라. 조회 JSON에 없는 국세청·공공데이터 값은 확인되지 않음이라고 적는다.
+보험증권·약관·처방전·건강검진이면 다음을 계산한다. 총 납입보험료 대비 갱신형 특약 보험료 비율(%)은 둘 다 보일 때만 산출하고, 없으면 확인되지 않음. 청약일 또는 가입일이 보이면 그날을 기준으로 90일 면책 종료일, 1년 50% 감액 종료일, 2년 50% 감액 종료일을 YYYY-MM-DD로 계산한다. 날짜가 없으면 종료일을 만들지 마라. 뇌혈관질환(I60~I69)과 뇌출혈(I60~I62), 허혈성심장질환(I20~I25)과 급성심근경색(I21~I23)을 비교해 보장에서 빠진 범위를 적는다. 실손의료비 중복도 본다. 누락으로 보장 개시일이 있는지도 본다. 자동차보험이면 담보와 면책만 본다.
+부동산·근로·용역 계약서면 다음을 계산한다. 보증금이나 차임 증액이 보이면 5%를 넘는지와 그 비율(%)을 적고, 숫자가 없으면 확인되지 않음. 위약벌·손해배상 예정액이 차지하는 비율(%)도 금액이 둘 다 있을 때만 계산한다. 일방적 계약 해지권과 원상복구 범위를 넓힌 특약을 찾는다. 근로계약이면 최저임금·주휴수당·포괄임금 독소조항을 보되, 최저임금 금액을 서류 없이 단정하지 마라. 사업자번호가 조회 JSON에 있으면 국세청 휴업·폐업만 대조하고, 없으면 상대 사업자 상태 확인이 필요하다고 적는다. 누락으로 임대인은 선순위 권리관계 확인 특약과 중도해지 조건이 있는지도 본다.
+글자가 흐리거나 잘린 항목은 값을 지어내지 말고 확인되지 않음이라고 적은 뒤, 그 페이지만 다시 찍어 달라고 한다.`;
+
+function bizMarkers(text: string): string {
+  const found: string[] = [];
+  for (const match of text.matchAll(/(\d{3})-?(\d{2})-?(\d{5})/g)) {
+    const digits = `${match[1]}${match[2]}${match[3]}`;
+    if (!found.includes(digits)) found.push(digits);
+    if (found.length >= 2) break;
   }
-  return "이 사진은 생활 속 사물이나 제품 상자다. 시험 풀이는 하지 마라. 무엇인지 식별하고 특징을 요약한 뒤, 한국에서 파는 실제 모델 2~3개를 비교하고 마지막 줄에 1순위: 제품명을 적어라. action_type은 shopping, action_keyword는 그 1순위 제품명이다. 보조금·무인민원·도서관 문구는 쓰지 마라. 약봉투·처방전·공문·고지서·계약서·영수증·영양성분표·책 표지일 때만 ①부터 ④ 서류 형식을 쓴다.";
+  return found.map((digits) => `사업자번호 ${digits}`).join(" ");
+}
+
+function photoBrief(kind: string, pages: number): string {
+  if (kind === "document" || kind === "book" || kind === "food") {
+    return `이 자료는 생활·비즈니스 서류 ${pages}장이다. 시험 풀이는 하지 마라. 약봉투, 처방전, 공문, 고지서, 계약서, 견적서, 명함, 약관, 영수증, 보험증권, 영양성분표, 책 표지에 아래 감사를 적용한다.\n${DOCUMENT_AUDIT}`;
+  }
+  const pagesNote = pages > 1 ? `사진 ${pages}장은 같은 사물로 이어서 봐라.` : "";
+  return `이 사진은 생활 속 사물이나 제품 상자다. 시험 풀이는 하지 마라. ${pagesNote} 무엇인지 식별하고 특징을 요약한 뒤, 한국에서 파는 실제 모델 2~3개를 비교하고 마지막 줄에 1순위: 제품명을 적어라. action_type은 shopping, action_keyword는 그 1순위 제품명이다. 보조금·무인민원·도서관 문구는 쓰지 마라. 약봉투·처방전·공문·고지서·계약서·영수증·보험증권·영양성분표·책 표지일 때만 서류 감사를 쓴다.`;
 }
 
 async function answerImage(
@@ -388,7 +412,7 @@ async function answerImage(
   photoKind = "",
 ): Promise<AdviceAnswer> {
   const instruction = [
-    photoBrief(photoKind),
+    photoBrief(photoKind, Math.max(1, parts.filter((part) => "inlineData" in part).length)),
     "동물, 사람, 풍경이면 lane은 living이고 action_type은 none이다. 살 수 있는 사물이면 shopping, 가게·장소가 보이면 place로 추천 규칙을 따른다.",
     PRODUCT_RECOMMEND_RULE,
     factNote,
@@ -455,25 +479,33 @@ async function readPhotoClues(
   model: string,
   imageBase64: string,
   mimeType: string,
-): Promise<{ extra: string; lockButtons: boolean; kind: string }> {
+): Promise<{ extra: string; lockButtons: boolean; kind: string; topic: string }> {
   try {
     const response = await ai.models.generateContent({
       model,
       contents: [{ role: "user", parts: [{ text: "이 사진에서 조회에 필요한 값만 읽어라." }, { inlineData: { mimeType, data: imageBase64 } }] }],
       config: {
         systemInstruction:
-          '사진에 인쇄된 값만 JSON으로 적는다. 추측하지 마라. {"kind":"document|book|food|product|other","bizNo":"","book":"","drug":"","food":"","product":"","school":""} 인공눈물·점안액·영양제·화장품 상자는 product다. document는 처방전 용지, 약국 조제 봉투, 공문, 고지서, 약관, 영수증, 견적서, 명함만이다. product에는 상자 제품명을 넣는다. bizNo는 숫자만.',
+          '사진에 인쇄된 값만 JSON으로 적는다. 추측하지 마라. {"kind":"document|book|food|product|other","topic":"insurance|auto|receipt|bill|quote|contract|telecom|none","bizNo":"","book":"","drug":"","food":"","product":"","school":""} 인공눈물·점안액·영양제·화장품 상자는 product다. document는 처방전, 약국 조제 봉투, 공문, 고지서, 약관, 영수증, 견적서, 명함, 보험증권, 계약서, 건강검진 결과다. 보험증권·보험약관·처방전·진료비 영수증·건강검진은 topic insurance, 자동차·자동차보험 서류는 auto, 결제 영수증·카드 명세는 receipt, 공과금 고지서는 bill, 통신비 고지서·렌탈은 telecom, 부동산·근로·용역 계약·이사·인테리어·가전 설치·견적서는 contract다. 글자가 안 보이면 topic은 none이다. product에는 상자 제품명을 넣는다. bizNo는 숫자만.',
         temperature: 0,
         maxOutputTokens: 180,
         responseMimeType: "application/json",
         abortSignal: AbortSignal.timeout(12000),
       },
     });
-    const parsed = JSON.parse(modelText(response) || "{}") as { kind?: string; bizNo?: string; book?: string; drug?: string; food?: string; product?: string; school?: string };
+    const parsed = JSON.parse(modelText(response) || "{}") as { kind?: string; topic?: string; bizNo?: string; book?: string; drug?: string; food?: string; product?: string; school?: string };
     const kind = parsed.kind || "";
+    const topic = parsed.topic && parsed.topic !== "none" ? parsed.topic : "";
     const biz = (parsed.bizNo ?? "").replace(/\D/g, "");
     const extra = [
       kind === "document" ? "공문 고지서 보조금 사업자 무인민원발급" : "",
+      topic === "insurance" ? "보험증권 약관 처방전" : "",
+      topic === "auto" ? "자동차보험" : "",
+      topic === "receipt" ? "영수증" : "",
+      topic === "bill" ? "고지서" : "",
+      topic === "quote" ? "견적서" : "",
+      topic === "contract" ? "계약서" : "",
+      topic === "telecom" ? "통신 고지서 렌탈" : "",
       biz.length === 10 ? `사업자번호 ${biz}` : "",
       parsed.book?.trim() ? `도서관소장 ${parsed.book.trim().slice(0, 40)}` : "",
       kind !== "product" && parsed.drug?.trim() ? `약품명 ${parsed.drug.trim().slice(0, 40)}` : "",
@@ -483,9 +515,9 @@ async function readPhotoClues(
     ]
       .filter(Boolean)
       .join(" ");
-    return { extra, lockButtons: kind === "document" || kind === "food", kind };
+    return { extra, lockButtons: kind === "document" || kind === "food" || Boolean(topic), kind, topic };
   } catch {
-    return { extra: "", lockButtons: false, kind: "" };
+    return { extra: "", lockButtons: false, kind: "", topic: "" };
   }
 }
 
@@ -499,6 +531,9 @@ export async function runAdviceAgent(input: {
   profileNote?: string;
   imageBase64?: string;
   mimeType?: string;
+  images?: { base64: string; mimeType: string }[];
+  pdfText?: string;
+  forceDocument?: boolean;
   plainPhoto?: boolean;
 }): Promise<AdviceAnswer> {
   const profile = cleanProfile(input.profile);
@@ -518,17 +553,20 @@ export async function runAdviceAgent(input: {
     }
     contents.push({ role, parts: [{ text: turn.text }] });
   }
-  const parts: Part[] = [{ text: contextText(input.text, input.context) }];
-  if (input.imageBase64 && input.mimeType) parts.push({ inlineData: { mimeType: input.mimeType, data: input.imageBase64 } });
+  const images = (input.images?.length ? input.images : input.imageBase64 && input.mimeType ? [{ base64: input.imageBase64, mimeType: input.mimeType }] : []).slice(0, 5);
+  const pdfNote = input.pdfText?.trim() ? `\n\nPDF에서 추출한 글:\n${input.pdfText.trim()}` : "";
+  const parts: Part[] = [{ text: `${contextText(input.text, input.context)}${pdfNote}` }];
+  for (const image of images) parts.push({ inlineData: { mimeType: image.mimeType, data: image.base64 } });
   contents.push({ role: "user", parts });
-  const gate = { userText: input.text, historyText: "", hasImage: Boolean(input.imageBase64) };
-  const clues =
-    input.plainPhoto && input.imageBase64 && input.mimeType
-      ? await readPhotoClues(ai, input.model, input.imageBase64, input.mimeType)
-      : { extra: "", lockButtons: false, kind: "" };
+  const gate = { userText: input.text, historyText: "", hasImage: images.length > 0 || Boolean(input.pdfText) };
+  const first = images.find((image) => image.mimeType.startsWith("image/"));
+  const clues = first
+    ? await readPhotoClues(ai, input.model, first.base64, first.mimeType)
+    : { extra: "", lockButtons: Boolean(input.pdfText || input.forceDocument), kind: input.pdfText || input.forceDocument ? "document" : "", topic: "" };
+  const docHint = clues.topic || documentTopic(`${input.text}\n${input.pdfText ?? ""}`);
   const facts = await gatherAssistantFacts({
     text: input.text,
-    extra: clues.extra,
+    extra: [clues.extra, bizMarkers(input.pdfText ?? "")].filter(Boolean).join(" "),
     lat: input.context.lat,
     lng: input.context.lng,
     sido: input.context.sido,
@@ -536,7 +574,7 @@ export async function runAdviceAgent(input: {
     lockButtons: clues.lockButtons,
   }).catch(() => null);
   const factNote = formatFactNote(facts);
-  if (facts?.locationNeeded && !input.imageBase64) {
+  if (facts?.locationNeeded && images.length === 0 && !input.pdfText) {
     return {
       reply: LOCATION_GUIDE,
       quickReplies: [],
@@ -554,8 +592,38 @@ export async function runAdviceAgent(input: {
     };
   }
 
-  if (input.imageBase64) {
-    return answerImage(ai, input.model, parts, profile, gate, undefined, undefined, true, factNote, facts, clues.kind);
+  if (images.length) {
+    const seen = await answerImage(
+      ai,
+      input.model,
+      parts,
+      profile,
+      gate,
+      undefined,
+      undefined,
+      true,
+      factNote,
+      facts,
+      input.forceDocument || clues.topic ? "document" : clues.kind,
+    );
+    return { ...seen, docHint };
+  }
+
+  if (input.pdfText) {
+    const response = await ai.models.generateContent({
+      model: input.model,
+      contents,
+      config: {
+        systemInstruction: [SYSTEM, DOCUMENT_AUDIT, factNote, input.profileNote].filter(Boolean).join("\n\n"),
+        temperature: 0.2,
+        maxOutputTokens: 8192,
+        abortSignal: AbortSignal.timeout(45000),
+      },
+    });
+    const text = modelText(response);
+    if (!text) throw new Error("empty");
+    const parsed = parseAdvice(text, profile, gate, facts);
+    return { ...parsed, lane: parsed.lane, docHint, model: input.model };
   }
 
   for (let step = 0; step < 4; step += 1) {
@@ -564,12 +632,12 @@ export async function runAdviceAgent(input: {
       model: input.model,
       contents,
       config: {
-        systemInstruction: [SYSTEM, factNote, input.profileNote].filter(Boolean).join("\n\n"),
+        systemInstruction: [SYSTEM, input.pdfText ? DOCUMENT_AUDIT : "", factNote, input.profileNote].filter(Boolean).join("\n\n"),
         temperature: 0.4,
-        maxOutputTokens: input.imageBase64 ? 8192 : 3072,
+        maxOutputTokens: input.pdfText ? 8192 : 3072,
         tools: [{ functionDeclarations: ADVICE_TOOL_DECLARATIONS }],
         toolConfig: forceText ? { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } : undefined,
-        abortSignal: AbortSignal.timeout(input.imageBase64 ? 45000 : 12000),
+        abortSignal: AbortSignal.timeout(input.pdfText ? 45000 : 12000),
       },
     });
     const calls = response.functionCalls ?? [];
@@ -592,6 +660,7 @@ export async function runAdviceAgent(input: {
       return {
         ...parsed,
         lane: parsed.lane,
+        docHint,
         model: input.model,
       };
     }

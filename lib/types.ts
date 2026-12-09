@@ -102,6 +102,8 @@ export interface SolveResult {
   action_query?: string;
   secondary_action_type?: "shopping" | "place" | "none" | null;
   secondary_action_query?: string | null;
+  docHint?: string;
+  affiliateOffer?: { label: string; href: string; disclosure?: string } | null;
 }
 
 export interface ChatTurn {
@@ -121,6 +123,8 @@ export interface SolveRequestBody {
   text?: string;
   imageBase64?: string;
   imageMimeType?: string;
+  images?: (string | { base64?: string; mimeType?: string })[];
+  pdfBase64?: string;
   lat?: number | null;
   lng?: number | null;
   hintIntent?: Intent;
