@@ -360,9 +360,9 @@ export function AdviceChat() {
     return Boolean(current.active && current.plan && current.plan !== "free");
   }
 
-  async function shareResult(answer: string) {
+  async function shareResult(answer: string, links: string[]) {
     try {
-      const mode = await shareAdviceResult(answer);
+      const mode = await shareAdviceResult(answer, links);
       setShareNote(mode === "copy" ? "핵심 요약과 링크를 복사했어요." : "");
     } catch {
       setShareNote("이 브라우저에서는 공유 창을 열지 못했어요. 링크를 길게 눌러 복사해 주세요.");
@@ -928,7 +928,16 @@ export function AdviceChat() {
                   ))}
                   </div>
                   <div className="mt-5 w-full min-w-0">
-                    <button type="button" onClick={() => void shareResult(preview?.open || latest.text)} className="max-w-full text-left text-[15px] font-medium break-keep text-[#F3F4F6]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const links = (latest.affiliateOffers?.length ? latest.affiliateOffers : latest.affiliate ? [latest.affiliate] : [])
+                          .map((offer) => offer.href)
+                          .filter((href) => /^https:\/\//i.test(href));
+                        void shareResult(preview?.open || latest.text, links);
+                      }}
+                      className="max-w-full text-left text-[15px] font-medium break-keep text-[#F3F4F6]"
+                    >
                       결과 공유하기
                     </button>
                     {shareNote ? <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{shareNote}</p> : null}

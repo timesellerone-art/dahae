@@ -214,24 +214,19 @@ export async function shareKakaoFeed(input: {
 
 const OBRA_ORIGIN = "https://dahae-omega.vercel.app";
 
-export function adviceShareText(answer: string): string {
-  const lines = answer
-    .replace(/\*\*/g, "")
-    .split(/\n+/)
-    .map((line) => line.replace(/\s+/g, " ").trim())
-    .filter(Boolean)
-    .slice(0, 3)
-    .map((line) => line.slice(0, 90));
-  const summary = lines.join("\n") || "OBRA가 생활 정보를 정리했어요.";
-  return `${summary}\n${OBRA_ORIGIN}`;
+export function adviceShareText(answer: string, links: string[] = []): string {
+  const summary = answer.replace(/\\n/g, "\n").replace(/\*\*/g, "").trim();
+  const body = summary || "OBRA가 서류에서 확인할 점을 정리했어요.";
+  const offers = [...new Set(links.map((href) => href.trim()).filter((href) => /^https:\/\//i.test(href)))].slice(0, 2);
+  const benefit = offers.map((href) => `👉 맞춤 혜택·견적 바로 확인하기: ${href}`);
+  return [body, ...benefit, `🔍 내 서류도 AI로 무료 분석하기: ${OBRA_ORIGIN}`].join("\n\n");
 }
 
-export async function shareAdviceResult(answer: string): Promise<"share" | "copy"> {
-  const text = adviceShareText(answer);
+export async function shareAdviceResult(answer: string, links: string[] = []): Promise<"share" | "copy"> {
+  const text = adviceShareText(answer, links);
   if (typeof navigator !== "undefined" && navigator.share) {
     try {
-      const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-      await navigator.share(ios ? { title: "OBRA", text: text.replace(`\n${OBRA_ORIGIN}`, ""), url: OBRA_ORIGIN } : { title: "OBRA", text });
+      await navigator.share({ title: "OBRA", text });
       return "share";
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return "share";
