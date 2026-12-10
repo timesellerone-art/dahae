@@ -24,8 +24,7 @@ import { extractPdfText } from "@/lib/pdf-text";
 import { countRiskPoints, maskPersonalIds } from "@/lib/privacy";
 import { resolvePlan } from "@/lib/billing";
 import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
-import { applyExactProductKeyword, coupangPartnersUrl } from "@/lib/coupang";
-import { allowsVideoShopping, pickCoupangKeyword, resolveButtons, videoOnlyAsk } from "@/lib/product-recommend";
+import { allowsVideoShopping, pickProductKeyword, resolveButtons, videoOnlyAsk } from "@/lib/product-recommend";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
 import { assertQuota, describeQuota, documentPreviewOnly, logUsage } from "@/lib/quota";
@@ -243,13 +242,10 @@ function applySituation(result: SolveResult, category: SolveCategory, mode: Acti
     (isCpaCategory(category) && mode === "doc_analyzed") ||
     (isolated && mode === "draft_copy");
   if (!shopping) {
-    displayBody = displayBody
-      .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
+    displayBody = displayBody.replace(/\n{3,}/g, "\n\n").trim();
   }
   let actions = result.actions.filter((action) => {
-    const commerce = action.type === "COUPANG_SEARCH" || action.type === "ITEM_BEG_SHARE" || /쿠팡 최저가|사달라고 조르기/.test(action.label);
+    const commerce = action.type === "ITEM_BEG_SHARE" || /사달라고 조르기/.test(action.label);
     return commerce ? shopping : true;
   });
   if (!copyable) {
@@ -262,7 +258,7 @@ function applySituation(result: SolveResult, category: SolveCategory, mode: Acti
     );
   }
   if (mode === "draft_copy" || category === "pharmacy_otc" || (isCpaCategory(category) && mode === "doc_analyzed")) {
-    actions = actions.filter((action) => action.type === "COPY_TEXT" || (shopping && (action.type === "COUPANG_SEARCH" || action.type === "ITEM_BEG_SHARE")));
+    actions = actions.filter((action) => action.type === "COPY_TEXT" || (shopping && action.type === "ITEM_BEG_SHARE"));
   }
   if (isCpaCategory(category)) {
     actions = actions.filter((action) => action.type === "COPY_TEXT");
@@ -270,10 +266,10 @@ function applySituation(result: SolveResult, category: SolveCategory, mode: Acti
   if (category === "smishing_guard") {
     actions = mode === "draft_copy" ? actions.filter((action) => action.type === "COPY_TEXT") : [];
   } else if (category === "general" && mode !== "draft_copy") {
-    actions = actions.filter((action) => action.type !== "COPY_TEXT" && action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
+    actions = actions.filter((action) => action.type !== "COPY_TEXT" && action.type !== "ITEM_BEG_SHARE");
   }
   if (mode === "need_photo" || mode === "blurry_photo") {
-    actions = actions.filter((action) => action.type !== "COPY_TEXT" && action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
+    actions = actions.filter((action) => action.type !== "COPY_TEXT" && action.type !== "ITEM_BEG_SHARE");
   }
   return { ...result, category, actionMode: mode, displayBody, summarySpeech, actions, userQuery };
 }
@@ -282,7 +278,7 @@ function itemNameOf(result: SolveResult): string {
   const named = result.itemName?.replace(/\s+/g, " ").trim() ?? "";
   if (named) return named.slice(0, 80);
   for (const action of result.actions) {
-    if (action.type !== "ITEM_BEG_SHARE" && action.type !== "COUPANG_SEARCH") continue;
+    if (action.type !== "ITEM_BEG_SHARE") continue;
     const line = action.payload.split("\n")[0]?.trim() ?? "";
     if (line && !/^https?:/i.test(line)) return line.slice(0, 80);
   }
@@ -382,15 +378,8 @@ export async function POST(request: Request) {
     });
     const locked = applySituation(ready, category, mode, text);
     if (body.advice) {
-      const disclosure = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g;
-      locked.displayBody = locked.displayBody.replace(disclosure, "").replace(/\n{3,}/g, "\n\n").trim();
-      locked.summarySpeech = locked.summarySpeech.replace(disclosure, "").replace(/\n{3,}/g, "\n\n").trim();
-      const linked = /https?:\/\/(?:[\w.-]+\.)?(?:coupang\.com|link\.coupang\.com)\b/i.test(
-        `${locked.displayBody}\n${locked.actions.map((action) => action.payload).join("\n")}`,
-      );
-      if (!linked) {
-        locked.actions = locked.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
-      }
+      locked.displayBody = locked.displayBody.replace(/\n{3,}/g, "\n\n").trim();
+      locked.summarySpeech = locked.summarySpeech.replace(/\n{3,}/g, "\n\n").trim();
     }
     const classified =
       result.lane ??
@@ -406,14 +395,14 @@ export async function POST(request: Request) {
     await logUsage({ deviceId, intent: locked.intent, hasImage: usedImage, model, adFreeExempt });
     const action = resolveButtons({
       type: locked.action_type,
-      keyword: locked.action_type === "place" ? locked.action_keyword || locked.action_query : locked.action_keyword || locked.action_query || locked.coupang_keyword,
+      keyword: locked.action_type === "place" ? locked.action_keyword || locked.action_query : locked.action_keyword || locked.action_query,
       secondaryType: locked.secondary_action_type,
       secondaryQuery: locked.secondary_action_query,
       reply: locked.displayBody,
       lane,
       userText: text,
     });
-    const shoppingKeyword = action.type === "shopping" ? action.keyword || pickCoupangKeyword(locked.coupang_keyword, locked.displayBody) : "";
+    const shoppingKeyword = action.type === "shopping" ? action.keyword || pickProductKeyword("", locked.displayBody) : "";
     const incomingQuery = locked.action_query?.trim() || "";
     const incomingName = locked.action_keyword?.trim() || action.keyword;
     const scopedPlace = Boolean(incomingQuery && incomingQuery !== incomingName && /시|군|구|동|읍|면|로|길/.test(incomingQuery));
@@ -424,25 +413,7 @@ export async function POST(request: Request) {
     locked.action_query = shoppingKeyword || placeQuery || (action.type === "video" ? action.keyword : "");
     locked.secondary_action_type = locked.action_type === "video" && action.secondaryType === "shopping" ? "shopping" : "none";
     locked.secondary_action_query = locked.secondary_action_type === "shopping" ? action.secondaryQuery : "";
-    if (locked.action_type === "shopping" && locked.action_keyword) {
-      locked.coupang_keyword = locked.action_keyword;
-      locked.actionCard = {
-        category: "coupang",
-        title: `${locked.action_keyword} 최저가`,
-        description: locked.actionCard?.description || "같은 상품의 판매가를 쿠팡에서 이어서 볼 수 있어요.",
-        ctaLabel: "쿠팡 최저가 보기",
-        url: coupangPartnersUrl(locked.action_keyword),
-        disclosureText: locked.actionCard?.disclosureText || "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.",
-        query: locked.action_keyword,
-      };
-      locked.actions = locked.actions.map((actionItem) =>
-        actionItem.type === "COUPANG_SEARCH" ? { ...actionItem, payload: locked.action_keyword || actionItem.payload } : actionItem,
-      );
-    } else {
-      locked.coupang_keyword = undefined;
-      if (locked.actionCard?.category === "coupang") locked.actionCard = undefined;
-      locked.actions = locked.actions.filter((actionItem) => actionItem.type !== "COUPANG_SEARCH" && actionItem.type !== "ITEM_BEG_SHARE");
-    }
+    locked.actionCard = undefined;
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
     locked.displayBody = maskPersonalIds(locked.displayBody);
     locked.summarySpeech = maskPersonalIds(locked.summarySpeech);
@@ -571,8 +542,7 @@ export async function POST(request: Request) {
         updatedProfile: answered.updatedProfile,
         lane: answered.lane,
         docHint: answered.docHint,
-        actionCard: answered.actionType === "shopping" ? answered.actionCard ?? undefined : undefined,
-        coupang_keyword: answered.coupangKeyword || undefined,
+        actionCard: undefined,
         action_type: answered.actionType,
         action_keyword: answered.actionKeyword,
         action_query: answered.actionQuery || answered.actionKeyword,
@@ -663,7 +633,7 @@ export async function POST(request: Request) {
       result.actions = [{ type: "COPY_TEXT", label: "내용 복사", payload: result.displayBody.slice(0, 1000) }];
     }
     const seen = { title: result.displayTitle, itemName: itemNameOf(result) };
-    return deliver(applyExactProductKeyword(result, hasImage), model, hasImage, seen);
+    return deliver(result, model, hasImage, seen);
   } catch (error) {
     if (attempts.length === 0) {
       attempts.push({ model: "(none)", status: errorStatus(error), body: errorBody(error) });

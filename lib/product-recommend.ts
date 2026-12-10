@@ -1,4 +1,55 @@
-import { cleanProductName, productScore } from "@/lib/coupang";
+const GENERIC_PRODUCT = new Set([
+  "프로틴바",
+  "단백질바",
+  "프로틴",
+  "과자",
+  "음료",
+  "생수",
+  "우유",
+  "빵",
+  "라면",
+  "상품",
+  "제품",
+  "간식",
+  "음식",
+  "영양제",
+  "건강식품",
+  "추천상품",
+  "추천 상품",
+  "마트",
+  "식품",
+]);
+
+const ASK_NOISE = /사달라고|조르|사진이야|사진|알려\s*줘|추천|최저가|해\s*줘|부탁|검색어/;
+
+export function cleanProductName(value: string): string {
+  const line = value
+    .split("\n")
+    .map((item) => item.trim())
+    .find(Boolean);
+  if (!line || /^https?:\/\//i.test(line)) return "";
+  return line
+    .replace(/^검색어:\s*/, "")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[🛒🎁]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
+export function productScore(value: string): number {
+  const name = cleanProductName(value);
+  if (name.length < 2) return -20;
+  const compact = name.replace(/\s/g, "");
+  if (GENERIC_PRODUCT.has(name) || GENERIC_PRODUCT.has(compact)) return -10;
+  let score = 0;
+  if (/\d+\s?(g|mg|kg|ml|l|팩|개입|개|포|입)\b/i.test(name)) score += 4;
+  if (name.split(" ").length >= 2) score += 3;
+  if (name.length >= 8) score += 2;
+  if (name.length <= 3) score -= 2;
+  if (ASK_NOISE.test(name)) score -= 6;
+  return score;
+}
 
 export const ACTION_TYPES = ["shopping", "place", "video", "none"] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
@@ -11,21 +62,21 @@ export const PRODUCT_RECOMMEND_RULE = `추천 규칙:
 - 한국에서 널리 팔리는 실제 브랜드와 제품명을 2~3개 번호로 적어라. 모델명이나 용량을 포함한다.
 - 각 제품은 핵심 스펙(함량, 주요 기능, 용량)과 추천 이유를 한 줄로 비교해라.
 - 마지막 줄은 "1순위: 제품명"이다.
-- action_type은 "shopping"이다. action_keyword와 coupang_keyword는 그 1순위 제품명과 글자 그대로 같다. 영양제, 화장품, 책처럼 범주만 넣지 마라.
-- lane은 product다. actionCard는 {"category":"coupang","query":"1순위 제품명"}만 넣는다.
+- action_type은 "shopping"이다. action_keyword는 그 1순위 제품명과 글자 그대로 같다. 영양제, 화장품, 책처럼 범주만 넣지 마라.
+- lane은 product다. actionCard는 null로 둔다.
 장소/카페/식당/병원 추천:
 - "근처 카페가 좋아요"처럼 매장명 없는 말로 끝내지 마라.
 - 질문 목적(카공, 대화, 디저트, 가성비 등)에 맞는 실제 브랜드·매장명 또는 지역 대표 장소 2~3곳을 번호로 적어라. 각 곳은 분위기, 좌석, 대표 메뉴 같은 특징을 한 줄로 적어라.
 - 사용자가 지역명을 말했거나 서버 조회 JSON에 실제 상호가 있으면 그 매장의 이름과 주소만 적는다. 사용자 GPS 시·도를 다른 지역 매장에 붙이지 마라.
 - 지역명도 좌표도 없으면 동네를 추측하지 마라. 전국 브랜드로 대신 채우지 마라.
 - 본문에 "1순위:"를 쓰지 마라. action_keyword는 상호명만이다.
-- action_type은 "place"다. action_query는 그 매장 주소의 시·군·구와 상호명만 붙인다. 시·도 이름은 빼라. 예: action_keyword "마블식당", action_query "서초구 마블식당". action_keyword "온궁한정식", action_query "아산시 온궁한정식". 매장 주소가 없으면 action_type은 none이다. coupang_keyword는 빈 문자열, actionCard는 null이다.
+- action_type은 "place"다. action_query는 그 매장 주소의 시·군·구와 상호명만 붙인다. 시·도 이름은 빼라. 예: action_keyword "마블식당", action_query "서초구 마블식당". action_keyword "온궁한정식", action_query "아산시 온궁한정식". 매장 주소가 없으면 action_type은 none이다. actionCard는 null이다.
 본문에 링크, 버튼, 제휴, 지도 안내는 쓰지 마라.
 shopping이면 action_query와 action_keyword는 1순위 제품명이다. video면 둘 다 영상 검색어다. none이나 null이면 둘 다 빈 값이다. place의 action_query는 지역이 붙은 검색어이고 action_keyword는 상호명이다.
 secondary_action_type은 shopping, place, null 중 하나다. 버튼이 없으면 action_type과 secondary_action_type을 null로 둔다. 억지로 버튼을 붙이지 마라.
 버튼은 아래 셋 중 하나만 고른다.
 - 규칙 A: 요리·베이킹 레시피, 헬스·웨이트·홈트 루틴, 가전·자동차 청소와 필터·부품 교체, 메이크업·헤어·네일 튜토리얼, 셀프 인테리어·공구·캠핑·낚시 세팅처럼 방법 영상과 재료·도구 구매가 둘 다 필요할 때만 action_type은 "video", secondary_action_type은 "shopping"이다. action_query는 영상 검색어, secondary_action_query는 네이버 쇼핑 조회에 있는 실제 품목명이다. 예: "김치찌개 레시피"와 "김치찌개용 돼지고기 앞다리살 묵은지".
-- 규칙 B: 버튼은 하나만. 응급처치·화상·심폐소생술·맨몸 스트레칭·스마트폰·PC·와이파이 설정·앱 사용법·악기 운지법은 action_type "video"만 두고 secondary_action_type은 null이다. 이 상황에는 쿠팡 버튼을 붙이지 마라. 사물·영양제·식품·책 촬영과 제품 비교는 action_type "shopping"만. 약국·병원·동물병원·주유소·식당·카페·주차장·도서관·무인민원발급기는 action_type "place"만.
+- 규칙 B: 버튼은 하나만. 응급처치·화상·심폐소생술·맨몸 스트레칭·스마트폰·PC·와이파이 설정·앱 사용법·악기 운지법은 action_type "video"만 두고 secondary_action_type은 null이다. 사물·영양제·식품·책 촬영과 제품 비교는 action_type "shopping"만. 약국·병원·동물병원·주유소·식당·카페·주차장·도서관·무인민원발급기는 action_type "place"만.
 - 규칙 C: 공문·고지서·계약서·보험 약관·처방전, 날씨·미세먼지·급식·학사일정·진로 상담은 action_type과 secondary_action_type을 모두 null로 둔다.
 동작 안내는 긴 절차 대신 핵심 2~3줄만 적는다.
 대충 답변 금지: "상황에 따라 다릅니다", "전문가와 상담하세요", "주변 가게를 찾아보세요"로 끝내지 마라.
@@ -86,7 +137,7 @@ function namedProduct(value: string): string {
   return productScore(name) >= 4 ? name : "";
 }
 
-export function pickCoupangKeyword(explicit: unknown, reply: string): string {
+export function pickProductKeyword(explicit: unknown, reply: string): string {
   const direct = namedProduct(typeof explicit === "string" ? explicit : "");
   if (direct) return direct;
   const rank = reply.match(RANK_LINE);
@@ -124,7 +175,7 @@ export function resolveAction(input: {
     if (!keyword || PLACE_GENERIC.test(keyword)) return { type: "none", keyword: "" };
     return { type: "place", keyword };
   }
-  const product = pickCoupangKeyword(explicit, input.reply);
+  const product = pickProductKeyword(explicit, input.reply);
   if ((rawType === "shopping" || input.lane === "product") && product) return { type: "shopping", keyword: product };
   if (!rawType && product) return { type: "shopping", keyword: product };
   return { type: "none", keyword: "" };

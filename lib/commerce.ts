@@ -1,5 +1,5 @@
 import { productSearchQuery } from "@/lib/affiliate";
-import { coupangPartnersUrl, productScore } from "@/lib/coupang";
+import { productScore } from "@/lib/product-recommend";
 import type { SolveResult } from "@/lib/types";
 
 const BEG_OFFERS = [
@@ -24,7 +24,7 @@ function keywordOf(result: SolveResult, text: string): string {
   const named = productSearchQuery(result);
   if (named) return named.slice(0, 80);
   const cleaned = text
-    .replace(/알려\s*줘|찾아\s*줘|추천해\s*줘|추천|해\s*줘|조르|사달라고|사\s*줘|최저가|얼마|가격|쿠팡/g, " ")
+    .replace(/알려\s*줘|찾아\s*줘|추천해\s*줘|추천|해\s*줘|조르|사달라고|사\s*줘|최저가|얼마|가격/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (cleaned.length >= 2 && productScore(cleaned) > -6) return cleaned.slice(0, 80);
@@ -44,17 +44,12 @@ export function withCommerceActions(result: SolveResult, text: string): SolveRes
   if (!isCommerce(result)) return result;
   const blob = `${text}\n${result.displayTitle}\n${result.displayBody}`;
   const keyword = keywordOf(result, text);
-  const coupang = coupangPartnersUrl(keyword);
   const shareType = /맛집|메뉴|식당|기프티콘|음식|배달/.test(blob) ? "food" : "shopping";
-  const rest = result.actions.filter((action) => action.type !== "COUPANG_SEARCH" && action.type !== "ITEM_BEG_SHARE");
-  const disclosure = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
-  const displayBody = result.displayBody.includes("파트너스") ? result.displayBody : `${result.displayBody}\n\n${disclosure}`;
+  const rest = result.actions.filter((action) => action.type !== "ITEM_BEG_SHARE");
   return {
     ...result,
-    displayBody,
     actions: [
       ...rest.slice(0, 4),
-      { type: "COUPANG_SEARCH", label: "🛒 쿠팡 최저가 바로 확인하기", payload: coupang },
       { type: "ITEM_BEG_SHARE", label: "🎁 가족·친구에게 사달라고 조르기", payload: `${keyword}\n${shareType}` },
     ],
   };

@@ -1,11 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { GiftJump } from "@/components/gift-jump";
 import { GiftPass } from "@/components/gift-pass";
-import { coupangPartnersUrl as coupangUrl } from "@/lib/coupang";
-import { cleanGiftItem, coupangOpenHref, giftMetadata, isPreviewCrawler } from "@/lib/gift-route";
+import { cleanGiftItem, giftMetadata } from "@/lib/gift-route";
 import { isGiftRequestId } from "@/lib/gift-labels";
 import { readGiftRequest } from "@/lib/gift-requests";
 
@@ -40,10 +36,10 @@ export default async function GiftItemPage({ params }: { params: Promise<{ item:
     );
   }
 
-  const userAgent = (await headers()).get("user-agent") ?? "";
-  const target = coupangUrl(item);
-  if (isPreviewCrawler(userAgent)) return null;
-  const href = coupangOpenHref(target, userAgent);
-  if (href.startsWith("http://") || href.startsWith("https://")) redirect(href);
-  return <GiftJump href={href} fallback={target} />;
+  return (
+    <main className="px-4 py-8">
+      <h1 className="text-[1.8rem] font-black">{item} 사주세요</h1>
+      <p className="mt-3 text-[1.1rem] font-bold">선물 요청을 확인했어요.</p>
+    </main>
+  );
 }

@@ -30,7 +30,6 @@ const STOP_NOUNS = new Set([
   "확인",
   "제품",
   "쇼핑",
-  "쿠팡",
 ]);
 
 function coreNouns(item: string): string[] {

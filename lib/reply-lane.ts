@@ -1,6 +1,6 @@
 import { REPLY_LANES, type ReplyLane } from "@/lib/types";
 
-const BUY = /구매|최저가|사\s*줘|쇼핑|장바구니|쿠팡/;
+const BUY = /구매|최저가|사\s*줘|쇼핑|장바구니/;
 const LIVING =
   /강아지|고양이|반려|애완|식물|화분|풍경|노을|하늘|바다|산\b|사람|얼굴|아기|아이|영수증|간판|메뉴판|음식점|식당|카페/;
 const GOODS =

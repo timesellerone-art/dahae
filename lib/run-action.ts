@@ -1,5 +1,4 @@
 import { begShareText } from "@/lib/commerce";
-import { coupangPartnersUrl } from "@/lib/coupang";
 import type { SolveAction } from "@/lib/types";
 import { currentBegPhoto } from "@/lib/beg-photo";
 import { kakaoShareDetail, shareKakaoFeed, shareKakaoText } from "@/lib/kakao";
@@ -100,12 +99,6 @@ export async function runAction(action: SolveAction): Promise<string> {
     case "MAP_DIRECTION":
       openExternal(mapUrl(action.payload));
       return "지도를 열었어요.";
-    case "COUPANG_SEARCH": {
-      const payload = action.payload.trim();
-      const url = /^https?:\/\//.test(payload) ? payload : coupangPartnersUrl(payload);
-      openExternal(url);
-      return "쿠팡 최저가를 열었어요.";
-    }
     case "COPY_TEXT":
       await copyText(action.payload);
       return "복사했어요.";

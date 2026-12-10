@@ -200,15 +200,15 @@ export function buildFallback(input: {
       actions: [{ type: "COPY_TEXT", label: "나눈 금액 복사", payload: message }],
     });
   }
-  if (/최저가|얼마|가격|쿠팡/.test(text)) {
-    const keyword = text.replace(/최저가|얼마|가격|알려\s*줘|찾아\s*줘|쿠팡/g, "").trim() || text;
+  if (/최저가|얼마|가격/.test(text)) {
+    const keyword = text.replace(/최저가|얼마|가격|알려\s*줘|찾아\s*줘/g, "").trim() || text;
     return result({
       intent: "PRICE_CHECK",
-      summarySpeech: `${keyword} 가격을 쿠팡에서 바로 검색할 수 있어요. 화면의 가격표가 있으면 그 금액을 먼저 보세요.`,
-      displayTitle: "가격 검색",
-      displayBody: `검색어: ${keyword}\n실시간 최저가는 검색 결과에서 확인해 주세요.`,
+      summarySpeech: `${keyword} 가격은 보이는 가격표를 먼저 확인해 주세요.`,
+      displayTitle: "가격 안내",
+      displayBody: `물어보신 품목: ${keyword}\n보이는 가격표가 있으면 그 금액을 먼저 보세요.`,
       riskLevel: "SAFE",
-      actions: [{ type: "COUPANG_SEARCH", label: "🛒 쿠팡 최저가 확인하기", payload: keyword }],
+      actions: [],
     });
   }
   if (/번역|영어로|일본어로|중국어로/.test(text)) {

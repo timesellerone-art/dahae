@@ -8,7 +8,6 @@ import { readPendingShare, sharedText } from "@/lib/share-client";
 import { getDeviceId } from "@/lib/device";
 import { FREE_DAILY_LIMIT, type PaidPlan } from "@/lib/constants";
 import { PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
-import { coupangPartnersUrl } from "@/lib/coupang";
 import { loadKakao, shareAdviceResult, shareKakaoFeed } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 import { metalLabel } from "@/lib/gift-labels";
@@ -29,8 +28,6 @@ import { AI_REPORT_NOTE, LIFE_AFFILIATE_DISCLOSURE } from "@/lib/affiliate";
 
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
 const RISK_CLAUSE = /독소|위약금|손해배상|자동\s*갱신|원상\s*복구|면책|감액|실손\s*중복|실손의료비|좁은\s*담보|휴업|폐업|불리/;
-const COUPANG_DISCLOSURE = "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
-
 const PLAN_FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = {
   plus: {
     idle: "border-[1.5px] border-[#CD7F32]/65 bg-[#12161F]/90",
@@ -52,7 +49,7 @@ const PLAN_FACE: Record<PaidPlan, { idle: string; active: string; price: string 
 type Shot = { base64: string; mimeType: string };
 type Outbox = { photos: Shot[]; pdfBase64?: string };
 
-type Shop = { query: string; url: string; disclosureText: string; photo?: Shot };
+type Shop = { query: string; photo?: Shot };
 
 type Bubble = {
   role: "user" | "assistant";
@@ -61,7 +58,6 @@ type Bubble = {
   actionCard?: AdviceActionCard;
   shop?: Shop;
   lane?: "product" | "living" | "general";
-  coupangKeyword?: string;
   actionType?: "shopping" | "place" | "video" | "none";
   actionKeyword?: string;
   actionQuery?: string;
@@ -76,7 +72,7 @@ type Bubble = {
   noteSaved?: boolean;
 };
 
-const DISCLOSURE_LINE = /쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?|일정액의 수수료를 제공받을 수 있습니다\.?/g;
+const DISCLOSURE_LINE = /일정액의 수수료를 제공받을 수 있습니다\.?/g;
 
 function previewParts(text: string): { open: string; locked: string } {
   const marker = text.search(/\n\s*2[).]/);
@@ -90,7 +86,7 @@ function plainAnswer(text: string) {
 
 function dropFalseLink(text: string): string {
   return text
-    .replace(/[^\n.!?。]*((아래|하단|밑).{0,20}(링크|카드|버튼|제휴)|제휴\s*링크|쿠팡\s*제휴)[^\n.!?。]*[.!?。]?/g, "")
+    .replace(/[^\n.!?。]*((아래|하단|밑).{0,20}(링크|카드|버튼|제휴)|제휴\s*링크)[^\n.!?。]*[.!?。]?/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -102,7 +98,6 @@ function adviceReply(result: {
   quickReplies?: string[];
   actionCard?: AdviceActionCard;
   lane?: Bubble["lane"];
-  coupang_keyword?: string;
   action_type?: "shopping" | "place" | "video" | "none" | null;
   action_keyword?: string;
   action_query?: string;
@@ -116,18 +111,12 @@ function adviceReply(result: {
   const lane = result.lane ?? "general";
   const text = plainAnswer(result.displayBody || result.summarySpeech || "");
   const quickReplies = (result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
-  const card =
-    lane === "product" && result.actionCard?.category === "coupang" && /^https:\/\//i.test(result.actionCard.url)
-      ? result.actionCard
-      : undefined;
   const spoken = (result.ttsSummary || result.summarySpeech || "").replace(/[$\\^_{}#*`~|]/g, " ").replace(/\s+/g, " ").trim();
   return {
     role: "assistant",
     text: text || "어떤 점을 더 알려주시면 이어서 찾아볼게요.",
     quickReplies,
-    actionCard: card,
     lane,
-    coupangKeyword: result.coupang_keyword?.trim() || undefined,
     actionType: result.action_type || undefined,
     actionKeyword: (result.action_type === "place" ? result.action_keyword : result.action_keyword || result.action_query)?.trim() || undefined,
     actionQuery: (result.action_type === "place" ? result.action_query : result.action_query || result.action_keyword)?.trim() || undefined,
@@ -143,15 +132,9 @@ function adviceReply(result: {
 
 function shopFor(image: Shot | null, reply: Bubble): Shop | undefined {
   if (reply.actionType !== "shopping") return undefined;
-  const coupang = reply.actionCard?.category === "coupang" ? reply.actionCard : undefined;
-  const query = (reply.actionKeyword || reply.coupangKeyword || coupang?.query || "").trim();
+  const query = (reply.actionKeyword || "").trim();
   if (!query) return undefined;
-  return {
-    query,
-    url: coupangPartnersUrl(query),
-    disclosureText: coupang?.disclosureText || COUPANG_DISCLOSURE,
-    photo: image ?? undefined,
-  };
+  return { query, photo: image ?? undefined };
 }
 
 export function AdviceChat() {
@@ -894,9 +877,6 @@ export function AdviceChat() {
                   ) : null}
                   {latest.actionType === "shopping" && latest.shop ? (
                     <div className="mt-5">
-                      <a href={latest.shop.url} target="_blank" rel="noopener noreferrer" className="text-[15px] font-medium text-[#2DD4BF]">
-                        → {latest.shop.query} 쿠팡 최저가 보기
-                      </a>
                       <button
                         type="button"
                         onClick={() =>
@@ -911,7 +891,6 @@ export function AdviceChat() {
                       >
                         💛 카카오톡 조르기
                       </button>
-                      <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{latest.shop.disclosureText}</p>
                     </div>
                   ) : null}
                   {latest.actionType === "place" && latest.actionKeyword && latest.actionQuery && latest.actionQuery !== latest.actionKeyword ? (
@@ -963,14 +942,6 @@ export function AdviceChat() {
                       <button type="button" onClick={openTogether} className="mt-2 block text-left text-[14px] leading-snug font-medium break-keep text-[#2DD4BF]">
                         투게더 가족 공유 시작하기
                       </button>
-                    </div>
-                  ) : null}
-                  {latest.secondaryType === "shopping" && latest.secondaryQuery ? (
-                    <div className="mt-4">
-                      <a href={coupangPartnersUrl(latest.secondaryQuery)} target="_blank" rel="noopener noreferrer" className="text-[15px] font-medium text-[#2DD4BF]">
-                        → {latest.secondaryQuery} 쿠팡 최저가 보기
-                      </a>
-                      <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{COUPANG_DISCLOSURE}</p>
                     </div>
                   ) : null}
                 </div>

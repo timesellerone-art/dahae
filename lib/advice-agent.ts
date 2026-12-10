@@ -1,9 +1,7 @@
 import { FunctionCallingConfigMode, GoogleGenAI, Type, type Content, type GenerateContentResponse, type Part } from "@google/genai";
 import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib/advice-tools";
-import { resolveActionCard } from "@/lib/monetization";
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { looksLikeJson, parseLooseJson, salvageStudyText } from "@/lib/json-repair";
-import { coupangPartnersUrl } from "@/lib/coupang";
 import { PRODUCT_RECOMMEND_RULE, resolveButtons, type ActionType, type SecondaryType } from "@/lib/product-recommend";
 import { documentTopic } from "@/lib/affiliate";
 import { bindPlaceAction, formatFactNote, gatherAssistantFacts, LOCATION_GUIDE, NO_STORE, type AssistantFacts } from "@/lib/assistant-facts";
@@ -20,7 +18,6 @@ export type AdviceAnswer = {
   lane: ReplyLane;
   speech: string;
   model: string;
-  coupangKeyword: string;
   actionType: ActionType;
   actionKeyword: string;
   actionQuery: string;
@@ -40,22 +37,21 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 주변 도서관은 library_search, 책 소장 여부는 library_holdings를 호출한다.
 도구 결과에 fallback이 gemini이면 그 안내대로 기본 지식으로 답한다. 확인되지 않은 숫자, 날짜, 도서관 이름, 합격선, 급식 메뉴는 만들지 않는다.
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
-{"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{},"action_type":null,"action_query":null,"action_keyword":null,"secondary_action_type":null,"secondary_action_query":null,"coupang_keyword":""}
+{"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{},"action_type":null,"action_query":null,"action_keyword":null,"secondary_action_type":null,"secondary_action_query":null}
 reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·장소 추천이 아니면 짧게 답한다. 상품 추천, 사물 사진, 카페·식당·장소 추천은 도구를 호출하지 말고 바로 JSON으로 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
-action_type은 shopping, place, video, none 중 하나다. shopping이면 action_query와 action_keyword는 1순위 제품명이다. place면 action_keyword는 상호명만, action_query는 그 매장 주소에서 뽑은 시·군·구와 상호명이다. 사용자 GPS 시·도를 붙이지 마라. 본문에 1순위: 를 쓰지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. shopping일 때만 coupang_keyword도 그 제품명으로 둔다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
+action_type은 shopping, place, video, none 중 하나다. shopping이면 action_query와 action_keyword는 1순위 제품명이다. place면 action_keyword는 상호명만, action_query는 그 매장 주소에서 뽑은 시·군·구와 상호명이다. 사용자 GPS 시·도를 붙이지 마라. 본문에 1순위: 를 쓰지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
 ${PRODUCT_RECOMMEND_RULE}
 speech는 빈 문자열로 둔다.
 lane은 product, living, general 중 하나다.
-- product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 쿠팡에서 살 수 있는 실제 판매 상품일 때.
+- product: 포장 식품, 전자제품, 화장품, 옷, 생활용품처럼 실제로 살 수 있는 상품일 때.
 - living: 강아지·고양이 등 반려동물, 사람, 식물, 풍경, 음식점 간판, 영수증처럼 구매 상품이 아닌 장면일 때.
 - general: 그 외 일반 대화.
-living이나 study에는 actionCard를 null로 둔다. 쿠팡 카드는 product일 때만 넣는다.
-actionCard는 제휴 카드다. 주소와 고지 문구는 서버가 채우므로 너는 category와 query만 넣는다. 예: {"category":"coupang","query":"서울우유 1L"}. 필요 없으면 null이다.
-reply 본문에는 링크, 카드, 버튼, 제휴 페이지를 안내하지 않는다. "아래 링크", "아래 카드", "제휴 링크에서 확인", "쿠팡 제휴 링크" 같은 문장은 쓰지 않는다. 연결이 필요하면 actionCard만 채우고 본문에는 정보만 쓴다.
+actionCard는 null로 둔다.
+reply 본문에는 링크, 카드, 버튼, 제휴 페이지를 안내하지 않는다. "아래 링크", "아래 카드", "제휴 링크에서 확인" 같은 문장은 쓰지 않는다.
 
 광고 노출:
 1. 약국, 응급실, 주차장, 충전소, 날씨, 버스, 지원금, 단순 시세처럼 정보를 안내하는 답에는 actionCard를 null로 둔다.
-2. 물건 추천이거나 이번 질문에 상품 사진이 있거나, 구매·최저가·렌탈·보험 가입 비교·장기렌트·카드 혜택을 찾은 경우에만 카드 하나를 고른다. coupang, rental, auto_lease, insurance, card 중 이번 질문에 맞는 하나만. 상품 추천의 쿠팡 query는 action_keyword와 같은 1순위 제품명이다. 카페·식당·장소 추천은 actionCard를 null로 둔다.
+2. 물건 추천이거나 상품 사진이 있어도 actionCard는 null로 둔다. 카페·식당·장소 추천도 actionCard는 null이다.
 3. 아직 조건을 고르는 중이면 카드를 붙이지 않는다. quickReplies가 있으면 actionCard는 null이다.
 4. 보험과 카드는 특정 상품이 좋다고 말하지 않는다. 숫자와 조건을 객관적으로 말한 뒤, 카드 데이터만 둔다. 본문에서 링크를 열라고 말하지 않는다.
 
@@ -104,7 +100,7 @@ function contextText(text: string, ctx: ToolContext): string {
 function dropFalseLink(reply: string, card: AdviceActionCard | null): string {
   if (card) return reply;
   const cleaned = reply
-    .replace(/[^\n.!?。]*((아래|하단|밑).{0,20}(링크|카드|버튼|제휴)|제휴\s*링크|쿠팡\s*제휴)[^\n.!?。]*[.!?。]?/g, "")
+    .replace(/[^\n.!?。]*((아래|하단|밑).{0,20}(링크|카드|버튼|제휴)|제휴\s*링크)[^\n.!?。]*[.!?。]?/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return cleaned || reply;
@@ -139,7 +135,6 @@ const IMAGE_RESPONSE_SCHEMA = {
       },
       required: ["category", "query"],
     },
-    coupang_keyword: { type: Type.STRING },
     action_type: { type: Type.STRING, enum: ["shopping", "place", "video", "none"] },
     action_keyword: { type: Type.STRING },
     action_query: { type: Type.STRING },
@@ -164,7 +159,6 @@ function shapeAdvice(
     actionCard?: unknown;
     speech?: unknown;
     updatedProfile?: unknown;
-    coupang_keyword?: unknown;
     action_type?: unknown;
     action_keyword?: unknown;
     action_query?: unknown;
@@ -183,11 +177,7 @@ function shapeAdvice(
         return text ? [text] : [];
       }).slice(0, 5)
     : [];
-  const cleanReply = reply
-    .replace(/쿠팡 파트너스 활동의 일환으로[\s\S]*?수수료를 제공받습니다\.?/g, "")
-    .replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const cleanReply = reply.replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "").replace(/\n{3,}/g, "\n\n").trim();
   const modelLane = typeof parsed.lane === "string" ? parsed.lane : "";
   let lane = classifyReplyLane({
     text: gate.userText,
@@ -198,7 +188,7 @@ function shapeAdvice(
   const shopHint = facts?.packs.find((pack) => pack.source === "naver-shop")?.rows.find((row) => row.name)?.name ?? "";
   const action = resolveButtons({
     type: parsed.action_type,
-    keyword: parsed.action_keyword || parsed.action_query || parsed.coupang_keyword,
+    keyword: parsed.action_keyword || parsed.action_query,
     secondaryType: parsed.secondary_action_type,
     secondaryQuery: parsed.secondary_action_query,
     shopHint,
@@ -207,48 +197,18 @@ function shapeAdvice(
     userText: gate.userText,
   });
   if (action.type === "shopping" && lane === "general") lane = "product";
-  const rawCard =
-    action.type === "shopping" &&
-    (!parsed.actionCard || typeof parsed.actionCard !== "object" || (parsed.actionCard as { category?: unknown }).category === "coupang")
-      ? { category: "coupang", query: action.keyword }
-      : parsed.actionCard;
-  const actionCard =
-    action.type === "shopping"
-      ? resolveActionCard({
-          raw: rawCard,
-          userText: gate.userText,
-          historyText: "",
-          reply: cleanReply,
-          hasImage: gate.hasImage,
-          asking: quickReplies.length > 0 && !action.keyword,
-        })
-      : null;
   const place = action.type === "place" ? bindPlaceAction(action.keyword, facts) : null;
   const actionType = place ? (place.query ? "place" : "none") : action.type;
   const actionKeyword = actionType === "place" ? place?.label || "" : actionType === "none" ? "" : action.keyword;
   const actionQuery = actionType === "place" ? place?.query || "" : actionKeyword;
-  const linked = actionCard?.category === "coupang" ? actionCard : null;
-  const productCard =
-    action.type === "shopping"
-      ? {
-          category: "coupang" as const,
-          title: `${action.keyword} 최저가`,
-          description: linked?.description ?? "같은 상품의 판매가를 쿠팡에서 이어서 볼 수 있어요.",
-          ctaLabel: linked?.ctaLabel ?? "쿠팡 최저가 보기",
-          url: coupangPartnersUrl(action.keyword),
-          disclosureText: linked?.disclosureText ?? "쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.",
-          query: action.keyword,
-        }
-      : null;
   return guardActions(
     {
-      reply: dropFalseLink(cleanReply, productCard),
+      reply: dropFalseLink(cleanReply, null),
       quickReplies,
-      actionCard: productCard,
+      actionCard: null,
       updatedProfile: cleanProfile(parsed.updatedProfile),
       lane,
       speech: "",
-      coupangKeyword: actionType === "shopping" ? action.keyword : "",
       actionType,
       actionKeyword,
       actionQuery,
@@ -270,7 +230,6 @@ function guardActions(
   const clear = {
     ...answer,
     actionCard: null,
-    coupangKeyword: "",
     actionType: "none" as const,
     actionKeyword: "",
     actionQuery: "",
@@ -288,7 +247,6 @@ function guardActions(
       return {
         ...answer,
         actionCard: null,
-        coupangKeyword: "",
         actionType: "place",
         actionKeyword: place.label,
         actionQuery: place.query,
@@ -340,7 +298,6 @@ function parseAdvice(
       updatedProfile: profile,
       lane: "general",
       speech: "",
-      coupangKeyword: "",
       actionType: "none",
       actionKeyword: "",
       actionQuery: "",
@@ -357,7 +314,6 @@ function parseAdvice(
       updatedProfile: profile,
       lane,
       speech: "",
-      coupangKeyword: "",
       actionType: "none",
       actionKeyword: "",
       actionQuery: "",
@@ -453,7 +409,6 @@ async function answerImage(
       updatedProfile: profile,
       lane: "general",
       speech: "",
-      coupangKeyword: "",
       actionType: "none",
       actionKeyword: "",
       actionQuery: "",
@@ -578,7 +533,6 @@ export async function runAdviceAgent(input: {
       updatedProfile: profile,
       lane: "general",
       speech: "",
-      coupangKeyword: "",
       actionType: "none",
       actionKeyword: "",
       actionQuery: "",

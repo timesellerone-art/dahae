@@ -24,9 +24,7 @@ export const BLURRY_COPY = "글씨가 흐려서 잘 안 보여요. 밝은 곳에
 
 const EXPLAIN_TAIL = /약사|의사|안내|참고용|이에요|제품이에요/;
 
-export function productSearchQuery(result: { itemName?: string; displayTitle?: string; title?: string; coupang_keyword?: string }): string {
-  const named = result.coupang_keyword?.replace(/\s+/g, " ").trim();
-  if (named) return named;
+export function productSearchQuery(result: { itemName?: string; displayTitle?: string; title?: string }): string {
   const titleSource = result.displayTitle || result.title || "";
   const titleLine = titleSource.split("\n")[0]?.replace(/\s+/g, " ").trim() ?? "";
   const productQuery = (result.itemName || titleSource).replace(/\s+/g, " ").trim();
@@ -142,27 +140,27 @@ type OfferCode = "MOVING" | "HOME_SERVICE" | "TRAVEL" | "BUSINESS" | "CREDIT";
 const OFFER_META: Record<OfferCode, { keys: string[]; label: string; finance: boolean }> = {
   MOVING: {
     keys: ["NEXT_PUBLIC_AFFILIATE_MOVING_URL"],
-    label: "포장이사·전입 견적 정보 확인하기",
+    label: "포장이사 무료 견적 비교하기",
     finance: false,
   },
   HOME_SERVICE: {
     keys: ["NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL"],
-    label: "수리·청소 견적 정보 확인하기",
+    label: "전문가 무료 견적 받아보기",
     finance: false,
   },
   TRAVEL: {
     keys: ["NEXT_PUBLIC_AFFILIATE_TRAVEL_URL"],
-    label: "항공·숙박 정보 확인하기",
+    label: "항공·숙박 최저가 한눈에 비교",
     finance: false,
   },
   BUSINESS: {
     keys: ["NEXT_PUBLIC_AFFILIATE_BUSINESS_URL"],
-    label: "사업자·세금계산서 정보 확인하기",
+    label: "사업자 공동인증서 빠른 발급",
     finance: false,
   },
   CREDIT: {
     keys: ["NEXT_PUBLIC_AFFILIATE_CREDIT_URL"],
-    label: "대출·카드 조건 비교 페이지로 이동",
+    label: "내 신용점수·카드 혜택 무료 확인",
     finance: true,
   },
 };
@@ -213,10 +211,10 @@ export function documentAffiliateOffers(text: string, hint?: string | null): Aff
   const scores = new Map<OfferCode, number>();
   const add = (code: OfferCode, amount: number) => scores.set(code, (scores.get(code) ?? 0) + amount);
   if (/포장\s*이사|이사|전입|임대차|부동산\s*계약|전세(?!계)|월세\s*계약/.test(q)) add("MOVING", 6);
-  if (/인테리어|집\s*수리|수리\s*견적|청소|생활\s*견적|설비|보일러|에어컨/.test(q) && !/자동차|차량/.test(q)) add("HOME_SERVICE", 6);
+  if (/인테리어|시공|집\s*수리|수리\s*견적|청소|생활\s*견적|설비|보일러|에어컨/.test(q) && !/자동차|차량/.test(q)) add("HOME_SERVICE", 6);
   if (/항공권|항공|숙박|여행/.test(q)) add("TRAVEL", 6);
   if (/사업자\s*(계약|등록)|세금계산서|인증서/.test(q)) add("BUSINESS", 6);
-  if (/대출|신용카드|신용\s*카드|금융\s*고지|이자\s*고지|카드\s*명세/.test(q)) add("CREDIT", 7);
+  if (/대출|신용카드|신용\s*카드|금융\s*고지|이자\s*고지|카드\s*명세|명세서/.test(q)) add("CREDIT", 7);
   const slug = docSlug(q);
   const ranked = [...scores.entries()].filter(([, score]) => score > 0).sort((left, right) => right[1] - left[1]);
   const links: AffiliateLink[] = [];

@@ -16,7 +16,6 @@ export const ACTION_TYPES = [
   "ITEM_BEG_SHARE",
   "PHONE_CALL",
   "MAP_DIRECTION",
-  "COUPANG_SEARCH",
   "COPY_TEXT",
   "SAVE_MEMO",
   "SET_ALARM",
@@ -64,7 +63,7 @@ export interface PublicItem {
   detailUrl?: string;
 }
 
-export const AFFILIATE_CATEGORIES = ["coupang", "rental", "auto_lease", "insurance", "card"] as const;
+export const AFFILIATE_CATEGORIES = ["rental", "auto_lease", "insurance", "card"] as const;
 export type AffiliateCategory = (typeof AFFILIATE_CATEGORIES)[number];
 
 export interface AdviceActionCard {
@@ -96,7 +95,6 @@ export interface SolveResult {
   updatedProfile?: Record<string, string>;
   actionCard?: AdviceActionCard;
   remaining?: number;
-  coupang_keyword?: string;
   action_type?: "shopping" | "place" | "video" | "none" | null;
   action_keyword?: string;
   action_query?: string;
