@@ -81,7 +81,7 @@ function previewParts(text: string): { open: string; locked: string } {
 }
 
 function plainAnswer(text: string) {
-  return text.replace(/\*\*/g, "").replace(DISCLOSURE_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
+  return text.replace(/\\n/g, "\n").replace(/\*\*/g, "").replace(DISCLOSURE_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function dropFalseLink(text: string): string {
@@ -826,12 +826,12 @@ export function AdviceChat() {
                       <p className="text-[11px] leading-snug break-keep text-[#9CA3AF]">분석 후 원본 즉시 파기 · 개인정보 비저장</p>
                       {preview ? (
                         <>
-                          <p className="mt-3 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{preview.open}</p>
+                          <p className="mt-3 whitespace-pre-line text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{preview.open}</p>
                           <p className="mt-3 text-[14px] leading-snug font-medium break-keep text-[#F5D061]">
                             총 {latest.riskCount ?? 0}건의 주의·독소조항 및 절감 포인트 발견
                           </p>
                           {preview.locked ? (
-                            <p className="mt-3 max-w-full whitespace-pre-wrap text-[16px] leading-[1.65] font-medium break-words text-[#F3F4F6] blur-sm select-none">{preview.locked}</p>
+                            <p className="mt-3 max-w-full whitespace-pre-line text-[16px] leading-[1.65] font-medium break-words text-[#F3F4F6] blur-sm select-none">{preview.locked}</p>
                           ) : null}
                           <button
                             type="button"
@@ -845,7 +845,7 @@ export function AdviceChat() {
                           </button>
                         </>
                       ) : (
-                        <p className="mt-3 whitespace-pre-wrap text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{latest.text}</p>
+                        <p className="mt-3 whitespace-pre-line text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{latest.text}</p>
                       )}
                       <p className="mt-3 text-[12px] leading-snug break-keep text-[#9CA3AF]">{AI_REPORT_NOTE}</p>
                     </div>
