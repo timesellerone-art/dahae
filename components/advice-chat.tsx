@@ -222,7 +222,10 @@ export function AdviceChat() {
   const exitTimer = useRef(0);
   const sendRef = useRef<(raw: string, attachment?: Outbox | null) => Promise<void>>(async () => {});
   placeRef.current = place;
-  useDahaeStack([], () => {}, () => {
+  const showingResult = messages.some((item) => item.role === "assistant");
+  useDahaeStack(showingResult ? ["result"] : [], (id) => {
+    if (id === "result") resetChat();
+  }, () => {
     setExitHint("뒤로 가기를 한 번 더 누르면 종료됩니다");
     window.clearTimeout(exitTimer.current);
     exitTimer.current = window.setTimeout(() => setExitHint(""), 2500);
@@ -296,6 +299,13 @@ export function AdviceChat() {
       stop();
     };
   }, []);
+
+  useEffect(() => {
+    if (!showingResult) return;
+    const current = (window.history.state ?? {}) as { view?: string };
+    if (current.view === "result") return;
+    window.history.pushState({ ...current, view: "result" }, "");
+  }, [showingResult]);
 
   useEffect(() => {
     if (planOpen) {
@@ -421,7 +431,17 @@ export function AdviceChat() {
     setMessages([]);
     setDraft("");
     setShot(null);
+    setShareNote("");
     setBusy(false);
+  }
+
+  function leaveResult() {
+    const state = window.history.state as { view?: string } | null;
+    if (state?.view === "result") {
+      window.history.back();
+      return;
+    }
+    resetChat();
   }
 
   function releaseMic() {
@@ -726,11 +746,11 @@ export function AdviceChat() {
   return (
     <>
         <main
-          className="orba-hud fixed inset-0 z-[80] flex flex-col bg-[#07090E] pt-[env(safe-area-inset-top)] text-[#F3F4F6]"
+          className="orba-hud fixed inset-0 z-[80] flex max-w-[100vw] touch-pan-y flex-col overflow-x-hidden bg-[#07090E] pt-[env(safe-area-inset-top)] text-[#F3F4F6]"
           style={{ colorScheme: "dark", height: "var(--dahae-h, 100lvh)" }}
           aria-label="OBRA"
         >
-          <header className="flex h-[48px] shrink-0 items-center justify-between px-4">
+          <header className="sticky top-0 z-40 flex h-[48px] shrink-0 items-center justify-between bg-[#07090E] px-4">
             <span className="inline-block bg-gradient-to-r from-white via-white/90 to-[#7CE0C3] bg-clip-text text-[15px] font-medium tracking-[0.28em] text-transparent">
               OBRA
             </span>
@@ -784,7 +804,8 @@ export function AdviceChat() {
             </div>
           </header>
           {notice ? <p className="px-4 pb-1 text-[12px] leading-snug text-[#9CA3AF]">{notice}</p> : null}
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto">
+            {!latest ? (
             <div className="flex min-h-full flex-col items-center justify-center px-6 py-8">
               <button
                 type="button"
@@ -819,8 +840,13 @@ export function AdviceChat() {
               </button>
               <p className="mt-2 max-w-full px-4 text-center text-[11px] leading-snug break-keep text-[#9CA3AF]">분석 후 원본 즉시 파기 · 개인정보 비저장</p>
               {shot ? <p className="mt-4 text-[12px] text-[#9CA3AF]">사진이 첨부됐어요</p> : null}
-              {latest ? (
-                <div className="mt-10 w-full max-w-[420px]">
+            </div>
+            ) : (
+            <div className="mx-auto flex w-full max-w-[420px] flex-col px-6 pt-4 pb-10">
+              <button type="button" onClick={leaveResult} className={`w-fit text-left text-[15px] font-medium text-[#F3F4F6] ${flat}`}>
+                ← 새 질문 / 처음으로
+              </button>
+              <div className="mt-4 w-full">
                   <div className="flex items-start gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-[11px] leading-snug break-keep text-[#9CA3AF]">분석 후 원본 즉시 파기 · 개인정보 비저장</p>
@@ -953,9 +979,9 @@ export function AdviceChat() {
                       </button>
                     </div>
                   ) : null}
-                </div>
-              ) : null}
+              </div>
             </div>
+            )}
           </div>
           {profileOpen ? (
             <ProfileSheet
