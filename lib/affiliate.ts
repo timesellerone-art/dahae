@@ -152,6 +152,8 @@ type OfferCode =
   | "BUSINESS_POS_TAX"
   | "LEGAL_CONSULT"
   | "PET_KIDS_CARE"
+  | "HOME_SERVICE"
+  | "CREDIT"
   | "SHOPPING_COUPANG";
 
 const OFFER_META: Record<OfferCode, { keys: string[]; label: string; finance: boolean; coupang?: boolean }> = {
@@ -184,9 +186,19 @@ const OFFER_META: Record<OfferCode, { keys: string[]; label: string; finance: bo
     finance: false,
   },
   MOVING_CLEANING: {
-    keys: ["NEXT_PUBLIC_AFFILIATE_MOVING_URL", "NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL", "NEXT_PUBLIC_CPA_HOME_URL"],
-    label: "이사·청소 견적 정보 확인하기",
+    keys: ["NEXT_PUBLIC_AFFILIATE_MOVING_URL"],
+    label: "이사·입주 견적 정보 확인하기",
     finance: false,
+  },
+  HOME_SERVICE: {
+    keys: ["NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL"],
+    label: "수리·청소 견적 정보 확인하기",
+    finance: false,
+  },
+  CREDIT: {
+    keys: ["NEXT_PUBLIC_AFFILIATE_CREDIT_URL"],
+    label: "대출·카드 조건 비교 페이지로 이동",
+    finance: true,
   },
   TRAVEL_LIFESTYLE: {
     keys: ["NEXT_PUBLIC_AFFILIATE_TRAVEL_URL", "NEXT_PUBLIC_CPA_TRAVEL_URL"],
@@ -195,7 +207,7 @@ const OFFER_META: Record<OfferCode, { keys: string[]; label: string; finance: bo
   },
   BUSINESS_POS_TAX: {
     keys: ["NEXT_PUBLIC_AFFILIATE_BUSINESS_URL"],
-    label: "카드단말기·세무 정보 확인하기",
+    label: "사업자·세금계산서 정보 확인하기",
     finance: false,
   },
   LEGAL_CONSULT: {
@@ -211,11 +223,19 @@ const OFFER_META: Record<OfferCode, { keys: string[]; label: string; finance: bo
   SHOPPING_COUPANG: { keys: [], label: "관련 상품 최저가 보기", finance: false, coupang: true },
 };
 
-const DEV_PREVIEW = "https://dahae-omega.vercel.app/";
+function trackingKey(url: string): string {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === "lase.kr" || host.endsWith(".lase.kr") || host === "newtip.net" || host.endsWith(".newtip.net")) return "u_id";
+  } catch {
+    // 주소가 아니면 기본 키를 쓴다.
+  }
+  const key = process.env.NEXT_PUBLIC_AFFILIATE_SUBID_KEY?.trim() || "subid";
+  return /^[\w.-]{1,40}$/.test(key) ? key : "subid";
+}
 
 function tracked(url: string, code: OfferCode, docType: string): string {
-  const key = process.env.NEXT_PUBLIC_AFFILIATE_SUBID_KEY?.trim() || "subid";
-  if (!/^[\w.-]{1,40}$/.test(key)) return url;
+  const key = trackingKey(url);
   const hashAt = url.indexOf("#");
   const hash = hashAt >= 0 ? url.slice(hashAt) : "";
   const base = hashAt >= 0 ? url.slice(0, hashAt) : url;
@@ -252,9 +272,7 @@ function shoppingKeyword(text: string): string {
 
 function offerHref(meta: { keys: string[]; coupang?: boolean }, code: OfferCode, slug: string, keyword: string): string | null {
   const raw = meta.coupang ? coupangPartnersUrl(keyword) : envUrl(...meta.keys);
-  if (raw) return tracked(raw, code, slug);
-  if (process.env.NODE_ENV === "development" && !meta.coupang) return tracked(`${DEV_PREVIEW}?preview=1`, code, slug);
-  return null;
+  return raw ? tracked(raw, code, slug) : null;
 }
 
 export function documentAffiliateOffers(text: string, hint?: string | null): AffiliateLink[] {
@@ -264,15 +282,17 @@ export function documentAffiliateOffers(text: string, hint?: string | null): Aff
   if (/보험\s*증권|보험증권|보험\s*약관|진료비|건강검진|처방전|실손|진단서/.test(q)) add("INSURANCE", 5);
   if (/자동차\s*보험|차량\s*보험|다이렉트\s*보험|주유\s*영수증|정비\s*영수증|과태료/.test(q)) add("CAR_INSURANCE", 6);
   if (/자동차\s*등록|자동차등록증|정비\s*명세|노후\s*차|주행거리|중고차/.test(q)) add("USED_CAR", 5);
-  if (/대출|이자\s*고지|부채\s*증명|전세\s*자금|전세(?!계)|급여\s*명세|원천징수/.test(q)) add("LOAN_REFINANCE", 4);
+  if (/부채\s*증명|전세\s*자금|급여\s*명세|원천징수/.test(q)) add("LOAN_REFINANCE", 4);
+  if (/대출|신용카드|신용\s*카드|금융\s*고지|이자\s*고지|명세서|카드\s*명세/.test(q)) add("CREDIT", 7);
   if (/원천징수|종합소득|부가세|재산세|연말정산|세금\s*고지|환급/.test(q)) add("TAX_REFUND", 5);
-  if (/영수증|결제\s*내역|카드\s*명세|마트|식당|카페|주유|배달|할부/.test(q)) add("CARD", 4);
+  if (/영수증|결제\s*내역|마트|식당|카페|주유|배달|할부/.test(q) && !/명세서|신용카드|금융\s*고지/.test(q)) add("CARD", 4);
   if (/통신비|휴대폰|인터넷|IPTV|약정\s*만료|알뜰폰|결합/.test(q)) add("TELECOM_INTERNET", 5);
   if (/전세(?!계)|임대차/.test(q)) add("TELECOM_INTERNET", 2);
   if (/렌탈|정수기|비데|가전\s*견적|사무\s*기기|할부/.test(q)) add("RENTAL", 5);
-  if (/전세(?!계)|임대차|매매\s*계약|이사|잔금|입주/.test(q)) add("MOVING_CLEANING", 4);
-  if (/항공|숙박|바우처|청첩|예식|상조|여행/.test(q)) add("TRAVEL_LIFESTYLE", 5);
-  if (/사업자\s*등록|상가\s*임대|가맹|세금계산서|식자재|포스|단말기/.test(q)) add("BUSINESS_POS_TAX", 6);
+  if (/이사|전입|임대차|부동산|전세(?!계)/.test(q)) add("MOVING_CLEANING", 6);
+  if (/인테리어|수리|청소|설비|보일러|에어컨/.test(q)) add("HOME_SERVICE", 6);
+  if (/항공권|항공|숙박|여행|예약\s*확인|예약확인|바우처|청첩|예식|상조/.test(q)) add("TRAVEL_LIFESTYLE", 6);
+  if (/사업자\s*(등록|계약)|세금계산서|인증서|가맹|식자재|포스|단말기/.test(q)) add("BUSINESS_POS_TAX", 6);
   if (/내용증명|지급명령|소장|독촉|임금\s*체불|전세\s*사기/.test(q)) add("LEGAL_CONSULT", 6);
   if (/동물\s*병원|반려|펫|산후조리|어린이집|학원비/.test(q)) add("PET_KIDS_CARE", 6);
   if (/건강검진|처방전|영양제|혈압|생필품|이사|반려|자동차/.test(q)) add("SHOPPING_COUPANG", 3);
@@ -289,7 +309,7 @@ export function documentAffiliateOffers(text: string, hint?: string | null): Aff
     add("LOAN_REFINANCE", 2);
     add("MOVING_CLEANING", 2);
   }
-  if (hint === "quote") add("RENTAL", 2);
+  if (hint === "quote") add("HOME_SERVICE", 3);
   const slug = docSlug(q);
   const ranked = [...scores.entries()].filter(([, score]) => score > 0).sort((left, right) => right[1] - left[1]);
   const links: AffiliateLink[] = [];
@@ -346,8 +366,8 @@ export function affiliateOffer(category: SolveCategory | undefined): AffiliateLi
   }
   if (category === "home_service") {
     return offer(
-      "이사·청소 견적 정보 확인하기",
-      envUrl("NEXT_PUBLIC_AFFILIATE_MOVING_URL", "NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL", "NEXT_PUBLIC_CPA_HOME_URL"),
+      "수리·청소 견적 정보 확인하기",
+      envUrl("NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL"),
       LIFE_AFFILIATE_DISCLOSURE,
     );
   }
