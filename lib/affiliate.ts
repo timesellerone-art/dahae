@@ -105,14 +105,18 @@ export function resolveActionMode(input: {
   return "simple_qa";
 }
 
-function envUrl(...keys: string[]): string | null {
-  for (const key of keys) {
-    const trimmed = process.env[key]?.trim() ?? "";
-    if (!trimmed || trimmed === "#" || trimmed === "undefined") continue;
-    if (/^https:\/\//i.test(trimmed)) return trimmed;
-  }
-  return null;
+function httpsUrl(value: string | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed || trimmed === "#" || trimmed === "undefined") return null;
+  return /^https:\/\//i.test(trimmed) ? trimmed : null;
 }
+
+const MOVING_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_MOVING_URL);
+const HOME_SERVICE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL);
+const TRAVEL_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_TRAVEL_URL);
+const BUSINESS_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_BUSINESS_URL);
+const CREDIT_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CREDIT_URL);
+const AFFILIATE_SUBID_KEY = process.env.NEXT_PUBLIC_AFFILIATE_SUBID_KEY;
 
 export type DocTopic = "insurance" | "auto" | "receipt" | "bill" | "quote" | "contract" | "telecom" | "";
 
@@ -137,32 +141,12 @@ export function documentTopic(text: string): DocTopic {
 
 type OfferCode = "MOVING" | "HOME_SERVICE" | "TRAVEL" | "BUSINESS" | "CREDIT";
 
-const OFFER_META: Record<OfferCode, { keys: string[]; label: string; finance: boolean }> = {
-  MOVING: {
-    keys: ["NEXT_PUBLIC_AFFILIATE_MOVING_URL"],
-    label: "포장이사 무료 견적 비교하기",
-    finance: false,
-  },
-  HOME_SERVICE: {
-    keys: ["NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL"],
-    label: "전문가 무료 견적 받아보기",
-    finance: false,
-  },
-  TRAVEL: {
-    keys: ["NEXT_PUBLIC_AFFILIATE_TRAVEL_URL"],
-    label: "항공·숙박 최저가 한눈에 비교",
-    finance: false,
-  },
-  BUSINESS: {
-    keys: ["NEXT_PUBLIC_AFFILIATE_BUSINESS_URL"],
-    label: "사업자 공동인증서 빠른 발급",
-    finance: false,
-  },
-  CREDIT: {
-    keys: ["NEXT_PUBLIC_AFFILIATE_CREDIT_URL"],
-    label: "내 신용점수·카드 혜택 무료 확인",
-    finance: true,
-  },
+const OFFER_META: Record<OfferCode, { url: string | null; label: string; finance: boolean }> = {
+  MOVING: { url: MOVING_URL, label: "포장이사 무료 견적 비교하기", finance: false },
+  HOME_SERVICE: { url: HOME_SERVICE_URL, label: "전문가 무료 견적 받아보기", finance: false },
+  TRAVEL: { url: TRAVEL_URL, label: "항공·숙박 최저가 한눈에 비교", finance: false },
+  BUSINESS: { url: BUSINESS_URL, label: "사업자 공동인증서 빠른 발급", finance: false },
+  CREDIT: { url: CREDIT_URL, label: "내 신용점수·카드 혜택 무료 확인", finance: true },
 };
 
 function trackingKey(url: string): string {
@@ -172,7 +156,8 @@ function trackingKey(url: string): string {
   } catch {
     // 주소가 아니면 subid 를 쓴다.
   }
-  return "subid";
+  const key = AFFILIATE_SUBID_KEY?.trim() || "subid";
+  return /^[\w.-]{1,40}$/.test(key) ? key : "subid";
 }
 
 function tracked(url: string, code: OfferCode, docType: string): string {
@@ -201,8 +186,8 @@ function docSlug(text: string): string {
   return "doc";
 }
 
-function offerHref(keys: string[], code: OfferCode, slug: string): string | null {
-  const raw = envUrl(...keys);
+function offerHref(code: OfferCode, slug: string): string | null {
+  const raw = OFFER_META[code].url;
   return raw ? tracked(raw, code, slug) : null;
 }
 
@@ -213,7 +198,7 @@ export function documentAffiliateOffers(text: string, hint?: string | null): Aff
   if (/포장\s*이사|이사|전입|임대차|부동산\s*계약|전세(?!계)|월세\s*계약/.test(q)) add("MOVING", 6);
   if (/인테리어|시공|집\s*수리|수리\s*견적|청소|생활\s*견적|설비|보일러|에어컨/.test(q) && !/자동차|차량/.test(q)) add("HOME_SERVICE", 6);
   if (/항공권|항공|숙박|여행/.test(q)) add("TRAVEL", 6);
-  if (/사업자\s*(계약|등록)|세금계산서|인증서/.test(q)) add("BUSINESS", 6);
+  if (/사업자|세금계산서|인증서/.test(q)) add("BUSINESS", 6);
   if (/대출|신용카드|신용\s*카드|금융\s*고지|이자\s*고지|카드\s*명세|명세서/.test(q)) add("CREDIT", 7);
   const slug = docSlug(q);
   const ranked = [...scores.entries()].filter(([, score]) => score > 0).sort((left, right) => right[1] - left[1]);
@@ -221,7 +206,7 @@ export function documentAffiliateOffers(text: string, hint?: string | null): Aff
   for (const [code] of ranked) {
     if (links.length >= 2) break;
     const meta = OFFER_META[code];
-    const href = offerHref(meta.keys, code, slug);
+    const href = offerHref(code, slug);
     if (!href) continue;
     links.push({
       label: meta.label,
