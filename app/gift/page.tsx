@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { GiftJump } from "@/components/gift-jump";
-import { coupangUrl } from "@/lib/affiliate";
+import { coupangPartnersUrl as coupangUrl } from "@/lib/coupang";
 import { cleanGiftItem, coupangOpenHref, isPreviewCrawler } from "@/lib/gift-route";
 
 export const instant = false;

@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { GiftJump } from "@/components/gift-jump";
 import { GiftPass } from "@/components/gift-pass";
-import { coupangUrl } from "@/lib/affiliate";
+import { coupangPartnersUrl as coupangUrl } from "@/lib/coupang";
 import { cleanGiftItem, coupangOpenHref, giftMetadata, isPreviewCrawler } from "@/lib/gift-route";
 import { isGiftRequestId } from "@/lib/gift-labels";
 import { readGiftRequest } from "@/lib/gift-requests";
