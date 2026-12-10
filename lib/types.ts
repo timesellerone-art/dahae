@@ -104,6 +104,9 @@ export interface SolveResult {
   secondary_action_query?: string | null;
   docHint?: string;
   affiliateOffer?: { label: string; href: string; disclosure?: string } | null;
+  affiliateOffers?: { label: string; href: string; disclosure?: string }[];
+  lockedPreview?: boolean;
+  riskCount?: number;
 }
 
 export interface ChatTurn {

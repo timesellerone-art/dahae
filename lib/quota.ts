@@ -52,6 +52,10 @@ function untilSeoulMidnight(now = new Date()): string {
   return `${hours}시간 ${mins}분 뒤`;
 }
 
+export function documentPreviewOnly(plan: PlanName): boolean {
+  return plan === "free";
+}
+
 function limits(plan: PlanName): { daily: number; monthly: number | null } {
   if (plan === "together_unlimited") return { daily: Number.POSITIVE_INFINITY, monthly: null };
   if (plan === "together") return { daily: TOGETHER_DAILY_LIMIT, monthly: TOGETHER_MONTHLY_LIMIT };

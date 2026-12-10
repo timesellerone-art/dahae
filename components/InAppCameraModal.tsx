@@ -396,7 +396,7 @@ export function InAppCameraModal({
             type="button"
             aria-label={`${index + 1}번째 사진 빼기`}
             onClick={() => removeAt(index)}
-            className="absolute -top-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-black text-white"
+            className="absolute top-0.5 right-0.5 grid h-5 w-5 place-items-center rounded-full bg-black text-white"
           >
             <X size={12} strokeWidth={2.6} aria-hidden />
           </button>
@@ -437,6 +437,7 @@ export function InAppCameraModal({
             찍어 둔 사진을 골라 주세요
           </h2>
           <p className="max-w-sm font-medium text-[#4B5563]">지금 이 기기에서는 카메라를 바로 열 수 없어요. 앨범에 있는 사진으로 이어서 물어볼 수 있어요.</p>
+          <p className="max-w-sm text-[12px] leading-snug font-medium break-keep text-[#6B7280]">분석 후 원본 즉시 파기 · 개인정보 비저장</p>
           <button
             type="button"
             onClick={() => albumRef.current?.click()}
@@ -477,6 +478,9 @@ export function InAppCameraModal({
         <X size={18} strokeWidth={2.4} aria-hidden />
         닫기
       </button>
+      <p className="pointer-events-none absolute inset-x-6 top-[max(4.5rem,calc(env(safe-area-inset-top)+3.2rem))] z-10 text-center text-[11px] leading-snug font-semibold break-keep text-white/80">
+        분석 후 원본 즉시 파기 · 개인정보 비저장
+      </p>
       <p className="pointer-events-none absolute inset-x-8 top-[62%] z-10 text-center text-[0.92rem] leading-snug font-semibold text-balance text-white/65 drop-shadow-[0_1px_8px_rgba(0,0,0,0.45)]">
         {phase === "starting" ? "카메라를 켜는 중" : "물건이나 글자가 잘 보이게 비춰주세요"}
       </p>

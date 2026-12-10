@@ -1,6 +1,6 @@
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const CAPTURE_MAX_EDGE = 2048;
-const CAPTURE_QUALITY = 0.88;
+const CAPTURE_MAX_EDGE = 1600;
+const CAPTURE_QUALITY = 0.82;
 const CAPTURE_TARGET_BYTES = 1_600_000;
 
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -59,8 +59,8 @@ async function renderJpeg(source: CanvasImageSource, width: number, height: numb
   }, targetWidth, targetHeight, quality);
 }
 
-const SHUTTER_MAX_EDGE = 3072;
-const SHUTTER_QUALITY = 0.92;
+const SHUTTER_MAX_EDGE = 1600;
+const SHUTTER_QUALITY = 0.82;
 const SHUTTER_TARGET_BYTES = 3_200_000;
 
 export async function jpegFromSource(
@@ -74,7 +74,7 @@ export async function jpegFromSource(
   let result = await renderJpeg(source, width, height, edge, quality);
   for (let step = 0; step < 2 && jpegBytes(result.base64) > CAPTURE_TARGET_BYTES; step += 1) {
     quality = Math.max(0.78, quality - 0.06);
-    if (step === 1) edge = 1792;
+    if (step === 1) edge = 1280;
     result = await renderJpeg(source, width, height, edge, quality);
   }
   return result;
@@ -90,8 +90,8 @@ export async function jpegFromCapture(
   let quality = SHUTTER_QUALITY;
   let result = await renderJpeg(source, width, height, edge, quality);
   for (let step = 0; step < 2 && jpegBytes(result.base64) > SHUTTER_TARGET_BYTES; step += 1) {
-    quality = Math.max(0.86, quality - 0.03);
-    if (step === 1) edge = 2560;
+    quality = Math.max(0.7, quality - 0.06);
+    if (step === 1) edge = 1280;
     result = await renderJpeg(source, width, height, edge, quality);
   }
   return result;

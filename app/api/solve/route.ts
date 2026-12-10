@@ -19,15 +19,16 @@ import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
 import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { notifyLinkedPartner } from "@/lib/alerts";
-import { BLURRY_COPY, NEED_PHOTO_COPY, documentAffiliateOffer, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
-import { extractPdfScanPages, extractPdfText } from "@/lib/pdf-text";
+import { BLURRY_COPY, NEED_PHOTO_COPY, documentAffiliateOffers, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
+import { extractPdfText } from "@/lib/pdf-text";
+import { countRiskPoints, maskPersonalIds } from "@/lib/privacy";
 import { resolvePlan } from "@/lib/billing";
 import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { applyExactProductKeyword, coupangPartnersUrl } from "@/lib/coupang";
 import { allowsVideoShopping, pickCoupangKeyword, resolveButtons, videoOnlyAsk } from "@/lib/product-recommend";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
-import { assertQuota, describeQuota, logUsage } from "@/lib/quota";
+import { assertQuota, describeQuota, documentPreviewOnly, logUsage } from "@/lib/quota";
 import { looksLikeScam } from "@/lib/safety";
 import { parseSolveResult, SOLVE_RESPONSE_SCHEMA, stripDangerousCalls } from "@/lib/solve-schema";
 import { cleanDeviceId } from "@/lib/device";
@@ -292,7 +293,7 @@ export async function POST(request: Request) {
   let body: SolveRequestBody;
   try {
     const raw = await request.text();
-    if (raw.length > 14_000_000) {
+    if (raw.length > 18_000_000) {
       return NextResponse.json({ error: "내용이 너무 커요. 사진은 5장 이하로 보내 주세요." }, { status: 413 });
     }
     body = JSON.parse(raw) as SolveRequestBody;
@@ -332,8 +333,12 @@ export async function POST(request: Request) {
   if (images.some((image) => image.base64.length > 5_500_000)) {
     return NextResponse.json({ error: "사진 한 장이 너무 커요. 더 작게 찍거나 압축한 뒤 다시 보내 주세요." }, { status: 413 });
   }
-  if (pdfBase64 && pdfBase64.length > 8_000_000) {
-    return NextResponse.json({ error: "PDF가 너무 커요. 더 작은 파일로 보내 주세요." }, { status: 413 });
+  if (pdfBase64) {
+    const padding = pdfBase64.endsWith("==") ? 2 : pdfBase64.endsWith("=") ? 1 : 0;
+    const pdfSize = Math.floor((pdfBase64.length * 3) / 4) - padding;
+    if (pdfSize > 10 * 1024 * 1024) {
+      return NextResponse.json({ error: "PDF는 10MB 이하로 보내 주세요." }, { status: 413 });
+    }
   }
 
   const deviceId = cleanDeviceId(body.deviceId || request.headers.get("x-device-id"));
@@ -343,14 +348,10 @@ export async function POST(request: Request) {
   }
   const claimedPlan = request.headers.get("x-dahae-plan");
   const deepScan = images.length >= 2 || Boolean(pdfBase64);
+  let previewLocked = false;
   if (deepScan && !UNLIMITED_TEST_MODE) {
     const plan = await resolvePlan(deviceId, claimedPlan);
-    if (plan === "free") {
-      return NextResponse.json(
-        { error: "2장 이상과 PDF 정밀 분석은 플러스부터 이용할 수 있어요.", code: "UPGRADE_REQUIRED" },
-        { status: 402 },
-      );
-    }
+    previewLocked = documentPreviewOnly(plan);
   }
   const quota = await assertQuota(deviceId, claimedPlan);
   if (!quota.ok) {
@@ -443,12 +444,23 @@ export async function POST(request: Request) {
       locked.actions = locked.actions.filter((actionItem) => actionItem.type !== "COUPANG_SEARCH" && actionItem.type !== "ITEM_BEG_SHARE");
     }
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
-    const affiliate = documentAffiliateOffer(`${text}\n${locked.displayBody}`, locked.docHint);
+    locked.displayBody = maskPersonalIds(locked.displayBody);
+    locked.summarySpeech = maskPersonalIds(locked.summarySpeech);
+    const offers = documentAffiliateOffers(`${text}\n${locked.displayBody}`, locked.docHint);
+    const riskCount = countRiskPoints(locked.displayBody);
+    if (previewLocked) {
+      const cut = locked.displayBody.search(/\n\s*2[).]/);
+      const teaser = (cut > 40 ? locked.displayBody.slice(0, cut) : locked.displayBody.slice(0, 320)).trim();
+      locked.summarySpeech = teaser || locked.summarySpeech;
+    }
     return NextResponse.json({
       ...locked,
       lane,
       remaining: quotaAfter.remaining,
-      affiliateOffer: affiliate,
+      affiliateOffer: offers[0] ?? null,
+      affiliateOffers: offers,
+      lockedPreview: previewLocked,
+      riskCount,
     });
   };
 
@@ -480,15 +492,11 @@ export async function POST(request: Request) {
       pdfText = "";
     }
     if (pdfText.replace(/\s/g, "").length < 100) {
-      try {
-        scanPages = await extractPdfScanPages(pdfBase64, 5);
-      } catch (error) {
-        console.error("pdf scan pages failed", error);
-      }
-      if (!scanPages.length) scanPages = [{ base64: pdfBase64, mimeType: "application/pdf" }];
+      scanPages = [{ base64: pdfBase64, mimeType: "application/pdf" }];
     }
   }
-  const vision = [...images, ...scanPages].slice(0, 5);
+  const room = Math.max(0, 5 - scanPages.length);
+  const vision = [...images.slice(0, room), ...scanPages].slice(0, 5);
   const hasImage = vision.length > 0;
   const hintedPlace = body.hintIntent === "PHARMACY_SEARCH" ? "pharmacy" : null;
   const placeKinds = hasImage ? [] : classifyPlaceQueries(text);
@@ -573,6 +581,9 @@ export async function POST(request: Request) {
       }, answered.model, hasImage);
     } catch (error) {
       console.error("advice solve failed", error);
+      if (vision.some((item) => item.mimeType === "application/pdf")) {
+        return NextResponse.json({ error: "PDF를 읽지 못했어요. 글자가 보이게 사진으로 찍어 주세요." }, { status: 502 });
+      }
       if (hasImage) {
         return NextResponse.json({ error: "사진은 핵심만 다시 찍어 주세요." }, { status: 502 });
       }
