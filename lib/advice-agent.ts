@@ -39,7 +39,7 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
 {"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{},"action_type":null,"action_query":null,"action_keyword":null,"secondary_action_type":null,"secondary_action_query":null}
 reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·장소 추천이 아니면 짧게 답한다. 상품 추천, 사물 사진, 카페·식당·장소 추천은 도구를 호출하지 말고 바로 JSON으로 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
-action_type은 shopping, place, video, none 중 하나다. shopping이면 action_query와 action_keyword는 1순위 제품명이다. place면 action_keyword는 상호명만, action_query는 그 매장 주소에서 뽑은 시·군·구와 상호명이다. 사용자 GPS 시·도를 붙이지 마라. 본문에 1순위: 를 쓰지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
+action_type은 place, video, none 중 하나다. 상품 비교에도 쇼핑 버튼은 만들지 말고 action_type은 none, action_query와 action_keyword는 빈 문자열이다. place면 action_keyword는 상호명만, action_query는 그 매장 주소에서 뽑은 시·군·구와 상호명이다. 사용자 GPS 시·도를 붙이지 마라. 순위 꼬리표는 본문에 쓰지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
 ${PRODUCT_RECOMMEND_RULE}
 speech는 빈 문자열로 둔다.
 lane은 product, living, general 중 하나다.
@@ -348,7 +348,7 @@ function photoBrief(kind: string, pages: number): string {
     return `이 자료는 생활·비즈니스 서류 ${pages}장이다. 시험 풀이는 하지 마라. 약봉투, 처방전, 공문, 고지서, 계약서, 견적서, 명함, 약관, 영수증, 보험증권, 영양성분표, 책 표지에 아래 감사를 적용한다.\n${DOCUMENT_AUDIT}`;
   }
   const pagesNote = pages > 1 ? `사진 ${pages}장은 같은 사물로 이어서 봐라.` : "";
-  return `이 사진은 생활 속 사물이나 제품 상자다. 시험 풀이는 하지 마라. ${pagesNote} 무엇인지 식별하고 특징을 요약한 뒤, 한국에서 파는 실제 모델 2~3개를 비교하고 마지막 줄에 1순위: 제품명을 적어라. action_type은 shopping, action_keyword는 그 1순위 제품명이다. 보조금·무인민원·도서관 문구는 쓰지 마라. 약봉투·처방전·공문·고지서·계약서·영수증·보험증권·영양성분표·책 표지일 때만 서류 감사를 쓴다.`;
+  return `이 사진은 생활 속 사물이나 제품 상자다. 시험 풀이는 하지 마라. ${pagesNote} 무엇인지 식별하고 특징을 요약한 뒤, 한국에서 파는 실제 모델 2~3개를 스펙과 이유로 비교해라. 순위 꼬리표는 쓰지 마라. action_type은 none이고 action_keyword는 빈 문자열이다. 보조금·무인민원·도서관 문구는 쓰지 마라. 약봉투·처방전·공문·고지서·계약서·영수증·보험증권·영양성분표·책 표지일 때만 서류 감사를 쓴다.`;
 }
 
 async function answerImage(

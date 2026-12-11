@@ -1,56 +1,8 @@
-import { productSearchQuery } from "@/lib/affiliate";
-import { productScore } from "@/lib/product-recommend";
 import type { SolveResult } from "@/lib/types";
 
-const BEG_OFFERS = [
-  (name: string) => `${name} 하나만 사 주면 안마 쿠폰 하나 드릴게요.`,
-  (name: string) => `${name} 사 주면 다음에 커피는 내가 쏠게요.`,
-  (name: string) => `${name} 부탁해요. 심부름 1회권 바로 쓸게요.`,
-  (name: string) => `${name}, 이번에는 사 주면 다음엔 내가 살게요.`,
-  (name: string) => `${name} 간식 세금이라고 치고 하나만 부탁해요.`,
-  (name: string) => `${name} 보고 참는 중이에요. 하나만 구해 줄래요?`,
-  (name: string) => `${name} 있으면 오늘 기분이 살아나요. 부탁해도 될까요?`,
-  (name: string) => `${name} 하나만 건네 주면 저녁은 내가 차릴게요.`,
-  (name: string) => `${name} 눈여겨보고 있었어요. 부담 없으면 하나만 부탁해요.`,
-  (name: string) => `${name} 사 주면 칭찬은 세 번 바로 갈게요.`,
-];
-
-function isCommerce(result: SolveResult): boolean {
-  if (result.riskLevel === "DANGER") return false;
-  return result.category === "shopping_general" || result.category === "shopping_health" || result.category === "shopping_gift";
-}
-
-function keywordOf(result: SolveResult, text: string): string {
-  const named = productSearchQuery(result);
-  if (named) return named.slice(0, 80);
-  const cleaned = text
-    .replace(/알려\s*줘|찾아\s*줘|추천해\s*줘|추천|해\s*줘|조르|사달라고|사\s*줘|최저가|얼마|가격/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (cleaned.length >= 2 && productScore(cleaned) > -6) return cleaned.slice(0, 80);
-  const compact = text.replace(/\s+/g, " ").trim();
-  if (compact.length >= 2 && productScore(compact) > -6) return compact.slice(0, 80);
-  return "추천 상품";
-}
-
-export function begShareText(name: string, url: string): string {
-  const product = name.replace(/\s+/g, " ").trim() || "이거";
-  const offer = BEG_OFFERS[Math.floor(Math.random() * BEG_OFFERS.length)] ?? BEG_OFFERS[0];
-  const line = offer(product);
-  return url ? `${line}\n${url}` : line;
-}
-
-export function withCommerceActions(result: SolveResult, text: string): SolveResult {
-  if (!isCommerce(result)) return result;
-  const blob = `${text}\n${result.displayTitle}\n${result.displayBody}`;
-  const keyword = keywordOf(result, text);
-  const shareType = /맛집|메뉴|식당|기프티콘|음식|배달/.test(blob) ? "food" : "shopping";
-  const rest = result.actions.filter((action) => action.type !== "ITEM_BEG_SHARE");
+export function withCommerceActions(result: SolveResult, _text: string): SolveResult {
   return {
     ...result,
-    actions: [
-      ...rest.slice(0, 4),
-      { type: "ITEM_BEG_SHARE", label: "🎁 가족·친구에게 사달라고 조르기", payload: `${keyword}\n${shareType}` },
-    ],
+    actions: result.actions.filter((action) => action.type !== "ITEM_BEG_SHARE"),
   };
 }

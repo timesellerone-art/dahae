@@ -1,5 +1,4 @@
 export const BUSINESS = {
-  name: "상호명을 입력하세요",
   owner: "대표자명을 입력하세요",
   registrationNumber: "사업자등록번호",
   mailOrderNumber: "통신판매업신고번호",

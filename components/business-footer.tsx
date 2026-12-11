@@ -10,9 +10,7 @@ const LINKS = [
 export function BusinessFooter() {
   return (
     <footer className="shrink-0 px-5 pt-3 pb-2 text-[11px] leading-relaxed text-[#6B7280]">
-      <p>
-        {BUSINESS.name} · 대표 {BUSINESS.owner}
-      </p>
+      <p>대표 {BUSINESS.owner}</p>
       <p>
         {BUSINESS.registrationNumber} · {BUSINESS.mailOrderNumber}
       </p>

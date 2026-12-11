@@ -1,7 +1,5 @@
-import { begShareText } from "@/lib/commerce";
 import type { SolveAction } from "@/lib/types";
-import { currentBegPhoto } from "@/lib/beg-photo";
-import { kakaoShareDetail, shareKakaoFeed, shareKakaoText } from "@/lib/kakao";
+import { shareKakaoText } from "@/lib/kakao";
 import { copyText, saveLocalMemo } from "@/lib/local-store";
 import { getDeviceId } from "@/lib/device";
 import { speak } from "@/lib/speech";
@@ -68,18 +66,8 @@ function scheduleAlarm(payload: string): string {
 
 export async function runAction(action: SolveAction): Promise<string> {
   switch (action.type) {
-    case "ITEM_BEG_SHARE": {
-      const [nameLine = "", typeLine = ""] = action.payload.split("\n").map((line) => line.trim());
-      const name = nameLine.replace(/https?:\/\/\S+/g, "").trim() || "이거";
-      const type = typeLine === "food" || typeLine === "pass" ? typeLine : "shopping";
-      const message = begShareText(name, "");
-      const photo = currentBegPhoto();
-      const channel = await shareKakaoFeed({ itemName: name, type, message, photo: photo ?? undefined });
-      const detail = kakaoShareDetail();
-      if (detail) return detail;
-      if (channel === "copy") return "공유 창이 없어 조르기 링크를 복사했어요.";
-      return channel === "kakao" ? "Kakao.Share.sendDefault 성공" : "navigator.share로 넘김";
-    }
+    case "ITEM_BEG_SHARE":
+      return "결과 공유하기로 보낼 수 있어요.";
     case "KAKAO_SHARE":
     case "NOTIFY_PARTNER": {
       const text = action.type === "NOTIFY_PARTNER" ? `함께 확인해요.\n${action.payload}` : action.payload;

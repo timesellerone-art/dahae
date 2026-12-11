@@ -160,10 +160,7 @@ export function buildFallback(input: {
       displayTitle: "부탁 문장",
       displayBody: message,
       riskLevel: "SAFE",
-      actions: [
-        { type: "ITEM_BEG_SHARE", label: "🎁 가족·친구에게 사달라고 조르기", payload: message },
-        { type: "COPY_TEXT", label: "문장 복사", payload: message },
-      ],
+      actions: [{ type: "COPY_TEXT", label: "문장 복사", payload: message }],
     });
   }
   if (hint === "MEMO" || /기억|메모|비번|비밀번호/.test(text)) {

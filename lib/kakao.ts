@@ -1,4 +1,3 @@
-import { lightweightGiftJpeg } from "@/lib/image";
 import { copyText } from "@/lib/local-store";
 
 export type KakaoShare = {
@@ -74,12 +73,6 @@ function plainSentence(text: string): string {
   return text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
 }
 
-function shortProductName(itemName: string, title = ""): string {
-  const raw = (itemName || title).replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim();
-  const line = raw.split(/[.!?]/)[0]?.trim() || raw;
-  return line.slice(0, 40) || "이 상품";
-}
-
 async function sendKakaoText(text: string, linkUrl: string, title: string): Promise<"kakao" | "share" | "copy"> {
   const link = { mobileWebUrl: linkUrl, webUrl: linkUrl };
   const kakaoKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY ?? "";
@@ -108,107 +101,6 @@ async function sendKakaoText(text: string, linkUrl: string, title: string): Prom
     }
   }
   await copyText(text.includes(linkUrl) ? text : `${text}\n${linkUrl}`);
-  return "copy";
-}
-
-async function uploadGiftPhoto(photo: { base64: string; mimeType: string }): Promise<string | null> {
-  let imageBase64 = photo.base64;
-  let mimeType = photo.mimeType || "image/jpeg";
-  try {
-    const light = await lightweightGiftJpeg(photo.base64, mimeType);
-    imageBase64 = light.base64;
-    mimeType = light.mimeType;
-  } catch {
-    // 줄이지 못하면 원본을 그대로 올린다.
-  }
-  try {
-    const response = await fetch("/api/gift-photo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageBase64, mimeType }),
-    });
-    const data = (await response.json()) as { id?: string; url?: string };
-    if (response.ok && data.id && /^[a-f0-9]{32}$/i.test(data.id)) return data.id;
-    const matched = data.url?.match(/\/api\/gift-photo\/([a-f0-9]{32})$/i);
-    if (response.ok && matched?.[1]) return matched[1];
-  } catch {
-    // 원본을 올리지 못하면 검색 사진 대신 기본 선물 이미지를 쓴다.
-  }
-  return null;
-}
-
-let shareDetail = "";
-
-function errorText(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return String(error);
-}
-
-function showShareToast(message: string) {
-  shareDetail = message;
-  if (typeof document === "undefined") return;
-  const node = document.createElement("p");
-  node.setAttribute("role", "status");
-  node.textContent = message;
-  node.style.position = "fixed";
-  node.style.left = "50%";
-  node.style.bottom = "5.6rem";
-  node.style.transform = "translateX(-50%)";
-  node.style.zIndex = "90";
-  node.style.width = "min(22rem, calc(100% - 2.5rem))";
-  node.style.background = "#1F2937";
-  node.style.color = "#fff";
-  node.style.borderRadius = "1rem";
-  node.style.padding = "0.75rem 1rem";
-  node.style.textAlign = "center";
-  node.style.fontWeight = "700";
-  node.style.fontSize = "14px";
-  node.style.lineHeight = "1.45";
-  node.style.whiteSpace = "pre-wrap";
-  document.body.appendChild(node);
-  window.setTimeout(() => node.remove(), 6500);
-}
-
-export function kakaoShareDetail(): string {
-  return shareDetail;
-}
-
-export async function shareKakaoFeed(input: {
-  itemName: string;
-  title?: string;
-  type: string;
-  message: string;
-  photo?: { base64: string; mimeType: string };
-}): Promise<"kakao" | "share" | "copy"> {
-  const named = shortProductName(input.itemName, input.title);
-  const cleanItem = input.type === "food" && !named.includes("기프티콘") ? `${named} 기프티콘` : named;
-  const giftUrl = `https://dahae-omega.vercel.app/gift?item=${encodeURIComponent(cleanItem)}`;
-  const photoId = input.photo?.base64 ? await uploadGiftPhoto(input.photo) : null;
-  const shareUrl = photoId ? `${giftUrl}&pid=${photoId}` : giftUrl;
-  const shareTitle = "OBRA";
-  const shareText = `${cleanItem} 사주세요!`;
-  if (typeof navigator !== "undefined" && navigator.share) {
-    try {
-      const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-      await navigator.share(
-        ios
-          ? { title: shareTitle, text: shareText, url: shareUrl }
-          : { title: shareTitle, text: `${shareText}\n${shareUrl}` },
-      );
-      showShareToast("기기 공유 창을 열었어요.");
-      return "share";
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        showShareToast("공유를 취소했어요.");
-        return "share";
-      }
-      console.error(error);
-      showShareToast(errorText(error));
-      return "share";
-    }
-  }
-  await copyText(`${shareTitle}\n${shareText}\n${shareUrl}`);
-  showShareToast("공유 창이 없어 링크를 복사했어요.");
   return "copy";
 }
 

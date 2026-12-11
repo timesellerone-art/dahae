@@ -8,7 +8,7 @@ import { readPendingShare, sharedText } from "@/lib/share-client";
 import { getDeviceId } from "@/lib/device";
 import { FREE_DAILY_LIMIT, type PaidPlan } from "@/lib/constants";
 import { PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
-import { loadKakao, shareAdviceResult, shareKakaoFeed } from "@/lib/kakao";
+import { shareAdviceResult } from "@/lib/kakao";
 import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
 import { metalLabel } from "@/lib/gift-labels";
 import { adFreeLeft, applyFreeRemaining, emptyRemainSnapshot, hydrateRemain, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
@@ -81,7 +81,13 @@ function previewParts(text: string): { open: string; locked: string } {
 }
 
 function plainAnswer(text: string) {
-  return text.replace(/\\n/g, "\n").replace(/\*\*/g, "").replace(DISCLOSURE_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
+  return text
+    .replace(/\\n/g, "\n")
+    .replace(/\*\*/g, "")
+    .replace(DISCLOSURE_LINE, "")
+    .replace(/(^|\n)\s*1\s*순위\s*[:：][^\n]*/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function dropFalseLink(text: string): string {
@@ -262,7 +268,6 @@ export function AdviceChat() {
     });
     void locate();
     void refreshAccount();
-    void loadKakao().catch(() => {});
     const boot = window.setTimeout(() => {
       void (async () => {
         const shared = await readPendingShare();
@@ -899,48 +904,6 @@ export function AdviceChat() {
                           {chip}
                         </button>
                       ))}
-                    </div>
-                  ) : null}
-                  {latest.actionType === "shopping" && latest.shop ? (
-                    <div className="mt-5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void shareKakaoFeed({
-                            itemName: latest.shop?.query || "상품",
-                            type: "item",
-                            message: latest.shop?.query || "상품",
-                            photo: latest.shop?.photo,
-                          })
-                        }
-                        className="mt-2 block text-[15px] font-medium text-[#F3F4F6]"
-                      >
-                        💛 카카오톡 조르기
-                      </button>
-                    </div>
-                  ) : null}
-                  {latest.actionType === "place" && latest.actionKeyword && latest.actionQuery && latest.actionQuery !== latest.actionKeyword ? (
-                    <div className="mt-5">
-                      <a
-                        href={`https://m.map.naver.com/search2/search.naver?query=${encodeURIComponent(latest.actionQuery)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[15px] font-medium text-[#2DD4BF]"
-                      >
-                        📍 {latest.actionQuery} 네이버 지도로 보기
-                      </a>
-                    </div>
-                  ) : null}
-                  {latest.actionType === "video" && (latest.actionQuery || latest.actionKeyword) ? (
-                    <div className="mt-5">
-                      <a
-                        href={`https://www.youtube.com/results?search_query=${encodeURIComponent(latest.actionQuery || latest.actionKeyword || "")}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[15px] font-medium text-[#2DD4BF]"
-                      >
-                        ▶ {latest.actionQuery || latest.actionKeyword} 영상으로 보기
-                      </a>
                     </div>
                   ) : null}
                   <div className="relative z-10 w-full min-w-0 max-w-full">

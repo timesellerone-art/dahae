@@ -525,7 +525,7 @@ export function formatFactNote(facts: AssistantFacts | null): string {
     ? `장소 조회 결과가 비었다. reply는 이 문장만 써라: ${NO_STORE}`
     : facts.placeFailed
       ? `장소 API가 응답하지 않았다. 매장이 없다고 쓰지 마라. 지도 지역은 ${facts.askedDistrict || facts.deviceDistrict}만 쓴다. 다른 지역 GPS를 붙이지 마라. 전화번호와 유가처럼 응답에 없는 숫자는 만들지 마라.`
-      : "장소의 지도 검색 지역은 각 매장 row의 district다. 사용자 GPS의 시·도를 다른 지역 매장에 붙이지 마라. 본문에 1순위: 라는 문구를 쓰지 마라.";
+      : "장소의 지도 검색 지역은 각 매장 row의 district다. 사용자 GPS의 시·도를 다른 지역 매장에 붙이지 마라. 순위 꼬리표는 쓰지 마라.";
   return [
     `서버 조회 위치: ${where}. 아래 JSON은 방금 받은 값이다.`,
     placeLine,
