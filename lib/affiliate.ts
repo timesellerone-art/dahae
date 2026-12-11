@@ -187,7 +187,7 @@ function docSlug(text: string): string {
   if (/세금|원천/.test(text)) return "tax";
   if (/통신|인터넷/.test(text)) return "telecom";
   if (/영수증|결제/.test(text)) return "receipt";
-  if (/항공|숙박|여행/.test(text)) return "travel";
+  if (/항공|호텔|숙박|여행/.test(text)) return "travel";
   if (/계약/.test(text)) return "contract";
   return "doc";
 }
@@ -197,16 +197,33 @@ function offerHref(code: OfferCode, slug: string): string | null {
   return raw ? tracked(raw, code, slug) : null;
 }
 
-export function documentAffiliateOffers(text: string, hint?: string | null): AffiliateLink[] {
-  const q = compact(`${hint || ""}\n${text}`);
+const TRAVEL_ASK = /항공권|항공|호텔|숙박|여행/;
+const HOME_ASK = /인테리어|시공|집\s*수리|수리\s*견적|청소|생활\s*견적|설비|보일러|에어컨/;
+
+export function documentAffiliateOffers(text: string, hint?: string | null, userQuery?: string | null): AffiliateLink[] {
+  const query = compact(userQuery || "");
+  const body = compact(`${hint || ""}\n${text}`);
+  const travelAsked = TRAVEL_ASK.test(query);
   const scores = new Map<OfferCode, number>();
   const add = (code: OfferCode, amount: number) => scores.set(code, (scores.get(code) ?? 0) + amount);
-  if (/포장\s*이사|이사|전입|임대차|부동산\s*계약|전세(?!계)|월세\s*계약/.test(q)) add("MOVING", 6);
-  if (/인테리어|시공|집\s*수리|수리\s*견적|청소|생활\s*견적|설비|보일러|에어컨/.test(q) && !/자동차|차량/.test(q)) add("HOME_SERVICE", 6);
-  if (/항공권|항공|숙박|여행/.test(q)) add("TRAVEL", 6);
-  if (/사업자|세금계산서|인증서/.test(q)) add("BUSINESS", 6);
-  if (/대출|신용카드|신용\s*카드|금융\s*고지|이자\s*고지|카드\s*명세|명세서/.test(q)) add("CREDIT", 7);
-  const slug = docSlug(q);
+  const scoreSource = (source: string, weight: number, fromBody: boolean) => {
+    if (!source) return;
+    if (/포장\s*이사|이사|전입|임대차|부동산\s*계약|전세(?!계)|월세\s*계약/.test(source)) add("MOVING", weight);
+    if (HOME_ASK.test(source) && !/자동차|차량/.test(source) && !(fromBody && travelAsked)) add("HOME_SERVICE", weight);
+    if (TRAVEL_ASK.test(source)) add("TRAVEL", weight);
+    if (/사업자|세금계산서|인증서/.test(source)) add("BUSINESS", weight);
+    if (/대출|신용카드|신용\s*카드|금융\s*고지|이자\s*고지|카드\s*명세|명세서/.test(source)) add("CREDIT", weight);
+  };
+  scoreSource(query, 10, false);
+  scoreSource(body, 4, true);
+  if (travelAsked) {
+    for (const code of [...scores.keys()]) {
+      if (code !== "TRAVEL" && (scores.get(code) ?? 0) < 10) scores.delete(code);
+    }
+    scores.delete("HOME_SERVICE");
+    add("TRAVEL", 10);
+  }
+  const slug = docSlug(query || body);
   const ranked = [...scores.entries()].filter(([, score]) => score > 0).sort((left, right) => right[1] - left[1]);
   const links: AffiliateLink[] = [];
   for (const [code] of ranked) {

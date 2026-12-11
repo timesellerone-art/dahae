@@ -417,7 +417,7 @@ export async function POST(request: Request) {
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
     locked.displayBody = maskPersonalIds(locked.displayBody);
     locked.summarySpeech = maskPersonalIds(locked.summarySpeech);
-    const offers = documentAffiliateOffers(`${text}\n${locked.displayBody}`, locked.docHint);
+    const offers = documentAffiliateOffers(locked.displayBody, locked.docHint, text);
     const riskCount = countRiskPoints(locked.displayBody);
     if (previewLocked) {
       const cut = locked.displayBody.search(/\n\s*2[).]/);
