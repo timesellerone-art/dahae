@@ -111,11 +111,17 @@ function httpsUrl(value: string | undefined): string | null {
   return /^https:\/\//i.test(trimmed) ? trimmed : null;
 }
 
-const MOVING_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_MOVING_URL);
-const HOME_SERVICE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL);
-const TRAVEL_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_TRAVEL_URL);
-const BUSINESS_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_BUSINESS_URL);
-const CREDIT_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CREDIT_URL);
+const FALLBACK_MOVING_URL = "https://dbdbdeep.com/ma/link.php?lncd=S00280362TC06129895V";
+const FALLBACK_HOME_SERVICE_URL = "https://lase.kr/click.php?m=soomgo&a=A100711543&l=0000";
+const FALLBACK_TRAVEL_URL = "https://lase.kr/click.php?m=hcombine2&a=A100711543&l=0000";
+const FALLBACK_BUSINESS_URL = "https://newtip.net/click.php?m=signgate&a=A100711543&l=0000";
+const FALLBACK_CREDIT_URL = "https://newtip.net/click.php?m=allcredit&a=A100711543&l=0000";
+
+const MOVING_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_MOVING_URL) ?? FALLBACK_MOVING_URL;
+const HOME_SERVICE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_HOME_SERVICE_URL) ?? FALLBACK_HOME_SERVICE_URL;
+const TRAVEL_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_TRAVEL_URL) ?? FALLBACK_TRAVEL_URL;
+const BUSINESS_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_BUSINESS_URL) ?? FALLBACK_BUSINESS_URL;
+const CREDIT_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CREDIT_URL) ?? FALLBACK_CREDIT_URL;
 const AFFILIATE_SUBID_KEY = process.env.NEXT_PUBLIC_AFFILIATE_SUBID_KEY;
 
 export type DocTopic = "insurance" | "auto" | "receipt" | "bill" | "quote" | "contract" | "telecom" | "";
