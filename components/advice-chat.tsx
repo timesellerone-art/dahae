@@ -27,6 +27,37 @@ import { compressCaptureFile } from "@/lib/image";
 import { AI_REPORT_NOTE, LIFE_AFFILIATE_DISCLOSURE } from "@/lib/affiliate";
 
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
+
+let listenCtx: AudioContext | null = null;
+
+function listenContext(): AudioContext | null {
+  const Ctor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  if (!listenCtx || listenCtx.state === "closed") listenCtx = new Ctor();
+  if (listenCtx.state === "suspended") void listenCtx.resume();
+  return listenCtx;
+}
+
+function playListenCue(kind: "start" | "stop") {
+  const ctx = listenContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const notes = kind === "start" ? [523.25, 783.99] : [392, 261.63];
+  notes.forEach((freq, index) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const at = now + index * 0.08;
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, at);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.16, at + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(at);
+    osc.stop(at + 0.12);
+  });
+}
 const RISK_CLAUSE = /독소|위약금|손해배상|자동\s*갱신|원상\s*복구|면책|감액|실손\s*중복|실손의료비|좁은\s*담보|휴업|폐업|불리/;
 const PLAN_FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = {
   plus: {
@@ -222,6 +253,7 @@ export function AdviceChat() {
   const pendingProfileSend = useRef<{ raw: string; outbox?: Outbox | null } | null>(null);
   const orbPress = useRef({ timer: 0, start: 0, long: false, handled: false });
   const recRef = useRef<SpeechRec | null>(null);
+  const hearingLive = useRef(false);
   const silenceTimer = useRef(0);
   const voiceTimer = useRef(0);
   const locating = useRef<Promise<AdviceLocation | null> | null>(null);
@@ -431,10 +463,26 @@ export function AdviceChat() {
     void send(draft.trim() || PHOTO_PROMPT, { photos });
   }
 
+  function beginHearing() {
+    if (hearingLive.current) return;
+    hearingLive.current = true;
+    setHearing(true);
+    playListenCue("start");
+  }
+
+  function endHearing() {
+    if (!hearingLive.current) {
+      setHearing(false);
+      return;
+    }
+    hearingLive.current = false;
+    setHearing(false);
+    playListenCue("stop");
+  }
+
   function resetChat() {
     recRef.current?.abort();
     recRef.current = null;
-    setHearing(false);
     setVoicing(false);
     setHeard("");
     setVoiceNote("");
@@ -443,6 +491,7 @@ export function AdviceChat() {
     window.clearTimeout(voiceTimer.current);
     window.speechSynthesis?.cancel();
     setIsSpeaking(false);
+    endHearing();
     setMessages([]);
     setDraft("");
     setShot(null);
@@ -485,7 +534,7 @@ export function AdviceChat() {
     setCameraOpen(false);
     if (recRef.current) {
       releaseMic();
-      setHearing(false);
+      endHearing();
       return;
     }
     const host = window as Window & {
@@ -529,7 +578,6 @@ export function AdviceChat() {
     recRef.current = recognition;
     setVoiceNote("");
     setHeard("");
-    setHearing(true);
     recognition.onresult = (event) => {
       let finalText = "";
       let interim = "";
@@ -552,7 +600,7 @@ export function AdviceChat() {
       window.clearTimeout(silenceTimer.current);
       window.clearTimeout(voiceTimer.current);
       if (recRef.current === recognition) recRef.current = null;
-      setHearing(false);
+      endHearing();
       setVoicing(false);
       setHeard("");
       const denied = event.error === "not-allowed" || event.error === "service-not-allowed" || event.error === "audio-capture";
@@ -564,7 +612,7 @@ export function AdviceChat() {
       window.clearTimeout(silenceTimer.current);
       window.clearTimeout(voiceTimer.current);
       if (recRef.current === recognition) recRef.current = null;
-      setHearing(false);
+      endHearing();
       setVoicing(false);
       const text = spoken.trim();
       setHeard("");
@@ -588,6 +636,7 @@ export function AdviceChat() {
     };
     try {
       recognition.start();
+      beginHearing();
     } catch {
       recRef.current = null;
       setHearing(false);
@@ -597,7 +646,7 @@ export function AdviceChat() {
 
   function openCamera() {
     releaseMic();
-    setHearing(false);
+    endHearing();
     setVoicing(false);
     setCameraOpen(true);
   }
@@ -609,6 +658,7 @@ export function AdviceChat() {
 
   function onOrbPointerDown(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0) return;
+    listenContext();
     event.currentTarget.setPointerCapture(event.pointerId);
     orbPress.current.start = performance.now();
     orbPress.current.long = false;
@@ -669,7 +719,7 @@ export function AdviceChat() {
     window.speechSynthesis?.cancel();
     setIsSpeaking(false);
     releaseMic();
-    setHearing(false);
+    endHearing();
     setHeard("");
     const shown = spoken || (pdfBase64 ? "이 PDF 좀 봐줘" : "이 사진 좀 봐줘");
     const attached = pdfBase64 ? "(PDF를 첨부했어요)" : photos.length > 1 ? `(사진 ${photos.length}장을 첨부했어요)` : image ? "(사진을 첨부했어요)" : "";
