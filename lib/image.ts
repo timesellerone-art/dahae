@@ -1,7 +1,4 @@
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const CAPTURE_MAX_EDGE = 1600;
-const CAPTURE_QUALITY = 0.82;
-const CAPTURE_TARGET_BYTES = 1_600_000;
 
 async function blobToBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -47,23 +44,6 @@ const SHUTTER_MAX_EDGE = 1600;
 const SHUTTER_QUALITY = 0.82;
 const SHUTTER_TARGET_BYTES = 3_200_000;
 
-export async function jpegFromSource(
-  source: CanvasImageSource,
-  width: number,
-  height: number,
-): Promise<{ base64: string; mimeType: "image/jpeg" }> {
-  if (width < 1 || height < 1) throw new Error("empty");
-  let edge = CAPTURE_MAX_EDGE;
-  let quality = CAPTURE_QUALITY;
-  let result = await renderJpeg(source, width, height, edge, quality);
-  for (let step = 0; step < 2 && jpegBytes(result.base64) > CAPTURE_TARGET_BYTES; step += 1) {
-    quality = Math.max(0.78, quality - 0.06);
-    if (step === 1) edge = 1280;
-    result = await renderJpeg(source, width, height, edge, quality);
-  }
-  return result;
-}
-
 export async function jpegFromCapture(
   source: CanvasImageSource,
   width: number,
@@ -84,7 +64,7 @@ export async function jpegFromCapture(
 export async function compressCaptureFile(file: File): Promise<{ base64: string; mimeType: "image/jpeg" }> {
   const bitmap = await createImageBitmap(file);
   try {
-    return await jpegFromSource(bitmap, bitmap.width, bitmap.height);
+    return await jpegFromCapture(bitmap, bitmap.width, bitmap.height);
   } finally {
     bitmap.close();
   }

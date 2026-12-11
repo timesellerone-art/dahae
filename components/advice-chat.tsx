@@ -150,6 +150,7 @@ export function AdviceChat() {
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Bubble[]>([]);
   const [shot, setShot] = useState<Shot | null>(null);
+  const [fileQueue, setFileQueue] = useState<Shot[]>([]);
   const [place, setPlace] = useState<AdviceLocation | null>(null);
   const [dots, setDots] = useState(FREE_DAILY_LIMIT);
   const [planOpen, setPlanOpen] = useState(false);
@@ -412,12 +413,21 @@ export function AdviceChat() {
       if (pdfBase64) void send("이 서류의 핵심과 주의할 조항만 짚어줘", { photos: [], pdfBase64 });
       return;
     }
-    const photos: Shot[] = [];
-    for (const file of files.filter((item) => item.type.startsWith("image/")).slice(0, 5)) {
+    const images = files.filter((item) => item.type.startsWith("image/"));
+    if (!images.length) return;
+    const room = Math.max(0, 5 - fileQueue.length);
+    const next: Shot[] = [];
+    for (const file of images.slice(0, room)) {
       const photo = await compressCaptureFile(file);
-      if (photo) photos.push(photo);
+      if (photo) next.push(photo);
     }
-    if (!photos.length) return;
+    if (next.length) setFileQueue((prev) => [...prev, ...next].slice(0, 5));
+  }
+
+  function analyzeFiles() {
+    if (!fileQueue.length || busy) return;
+    const photos = fileQueue.slice(0, 5);
+    setFileQueue([]);
     void send(draft.trim() || PHOTO_PROMPT, { photos });
   }
 
@@ -436,6 +446,7 @@ export function AdviceChat() {
     setMessages([]);
     setDraft("");
     setShot(null);
+    setFileQueue([]);
     setShareNote("");
     setBusy(false);
   }
@@ -843,6 +854,32 @@ export function AdviceChat() {
               <button type="button" onClick={() => homeFileRef.current?.click()} className="mt-4 max-w-full px-4 text-center text-[13px] font-medium text-[#7CE0C3]">
                 사진·PDF 첨부
               </button>
+              {fileQueue.length ? (
+                <div className="mt-4 flex w-full max-w-[320px] flex-col items-center gap-3">
+                  <div className="flex w-full flex-wrap justify-center gap-2">
+                    {fileQueue.map((photo, index) => (
+                      <div key={`${photo.base64.slice(0, 24)}-${index}`} className="relative h-14 w-14 shrink-0">
+                        <img src={`data:${photo.mimeType};base64,${photo.base64}`} alt={`${index + 1}번째 사진`} className="h-14 w-14 rounded-lg object-cover" />
+                        <button
+                          type="button"
+                          aria-label={`${index + 1}번째 사진 빼기`}
+                          onClick={() => setFileQueue((current) => current.filter((_, item) => item !== index))}
+                          className="absolute top-0.5 right-0.5 grid h-5 w-5 place-items-center rounded-full bg-black text-[11px] text-white"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] text-white/70">{fileQueue.length}/5장</span>
+                    <button type="button" onClick={analyzeFiles} disabled={busy} className="rounded-full bg-[#2DD4BF] px-4 py-2 text-[14px] font-semibold text-[#07090E] disabled:opacity-60">
+                      {fileQueue.length}장 분석
+                    </button>
+                  </div>
+                  <p className="text-center text-[12px] text-white/45">촬영과 같이 최대 5장까지 담고 분석을 눌러 주세요</p>
+                </div>
+              ) : null}
               <p className="mt-2 max-w-full px-4 text-center text-[11px] leading-snug break-keep text-[#9CA3AF]">분석 후 원본 즉시 파기 · 개인정보 비저장</p>
               {shot ? <p className="mt-4 text-[12px] text-[#9CA3AF]">사진이 첨부됐어요</p> : null}
             </div>
