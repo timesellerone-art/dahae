@@ -122,7 +122,12 @@ const HOME_SERVICE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_HOME_SERVICE
 const TRAVEL_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_TRAVEL_URL) ?? FALLBACK_TRAVEL_URL;
 const BUSINESS_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_BUSINESS_URL) ?? FALLBACK_BUSINESS_URL;
 const CREDIT_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CREDIT_URL) ?? FALLBACK_CREDIT_URL;
-const AFFILIATE_SUBID_KEY = process.env.NEXT_PUBLIC_AFFILIATE_SUBID_KEY;
+const FALLBACK_INSURANCE_URL = "https://globalapi.adalba.co.kr/EQ8375GHTNKV";
+const FALLBACK_INTERNET_URL = "https://globalapi.adalba.co.kr/J6G74WC4VG5K";
+const FALLBACK_FINANCE_URL = "https://globalapi.adalba.co.kr/7HDDQS7M147N";
+const INSURANCE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_INSURANCE_URL) ?? FALLBACK_INSURANCE_URL;
+const INTERNET_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_INTERNET_URL) ?? FALLBACK_INTERNET_URL;
+const FINANCE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_FINANCE_URL) ?? FALLBACK_FINANCE_URL;
 
 export type DocTopic = "insurance" | "auto" | "receipt" | "bill" | "quote" | "contract" | "telecom" | "";
 
@@ -145,29 +150,34 @@ export function documentTopic(text: string): DocTopic {
   return "";
 }
 
-type OfferCode = "MOVING" | "HOME_SERVICE" | "TRAVEL" | "BUSINESS" | "CREDIT";
+type OfferCode = "MOVING" | "HOME_SERVICE" | "TRAVEL" | "BUSINESS" | "CREDIT" | "INSURANCE" | "INTERNET" | "FINANCE";
 
 const OFFER_META: Record<OfferCode, { url: string | null; label: string; finance: boolean }> = {
-  MOVING: { url: MOVING_URL, label: "포장이사 무료 견적 비교하기", finance: false },
-  HOME_SERVICE: { url: HOME_SERVICE_URL, label: "전문가 무료 견적 받아보기", finance: false },
-  TRAVEL: { url: TRAVEL_URL, label: "항공·숙박 최저가 한눈에 비교", finance: false },
-  BUSINESS: { url: BUSINESS_URL, label: "사업자 공동인증서 빠른 발급", finance: false },
-  CREDIT: { url: CREDIT_URL, label: "내 신용점수·카드 혜택 무료 확인", finance: true },
+  MOVING: { url: MOVING_URL, label: "👉 포장이사 무료 견적 비교하기", finance: false },
+  HOME_SERVICE: { url: HOME_SERVICE_URL, label: "👉 전문가 무료 견적 받아보기", finance: false },
+  TRAVEL: { url: TRAVEL_URL, label: "👉 항공·숙박 최저가 한눈에 비교", finance: false },
+  BUSINESS: { url: BUSINESS_URL, label: "👉 사업자 공동인증서 빠른 발급", finance: false },
+  CREDIT: { url: CREDIT_URL, label: "👉 내 신용점수·카드 혜택 무료 확인", finance: true },
+  INSURANCE: { url: INSURANCE_URL, label: "👉 내 보험료·보장 내역 무료 비교하기", finance: true },
+  INTERNET: { url: INTERNET_URL, label: "👉 인터넷·TV 가입 사은품·요금 무료 비교", finance: false },
+  FINANCE: { url: FINANCE_URL, label: "👉 무료 재무설계·자산관리 상담 신청", finance: true },
 };
 
-function trackingKey(url: string): string {
+function trackingKey(url: string): string | null {
   try {
     const host = new URL(url).hostname.toLowerCase();
-    if (host === "lase.kr" || host.endsWith(".lase.kr") || host === "newtip.net" || host.endsWith(".newtip.net")) return "u_id";
+    if (host.includes("adalba.co.kr")) return null;
+    if (host.includes("lase.kr") || host.includes("newtip.net")) return "u_id";
+    if (host.includes("dbdbdeep.com")) return "subid";
   } catch {
-    // 주소가 아니면 subid 를 쓴다.
+    // 주소가 아니면 파라미터를 붙이지 않는다.
   }
-  const key = AFFILIATE_SUBID_KEY?.trim() || "subid";
-  return /^[\w.-]{1,40}$/.test(key) ? key : "subid";
+  return null;
 }
 
 function tracked(url: string, code: OfferCode, docType: string): string {
   const key = trackingKey(url);
+  if (!key) return url;
   const hashAt = url.indexOf("#");
   const hash = hashAt >= 0 ? url.slice(hashAt) : "";
   const base = hashAt >= 0 ? url.slice(0, hashAt) : url;
@@ -197,36 +207,68 @@ function offerHref(code: OfferCode, slug: string): string | null {
   return raw ? tracked(raw, code, slug) : null;
 }
 
-const TRAVEL_ASK = /항공권|항공|호텔|숙박|여행/;
-const HOME_ASK = /인테리어|시공|집\s*수리|수리\s*견적|청소|생활\s*견적|설비|보일러|에어컨/;
+const MOVING_WORDS = ["이사", "포장이사", "이삿짐", "이사짐", "이삿짐센터", "이사짐센터", "이사센터", "반포장이사", "반포장", "일반이사", "보관이사", "원룸이사", "투룸이사", "아파트이사", "사무실이사", "가정이사", "용달", "화물이사", "사다리차", "이사견적", "이사비", "이사비용", "손없는날", "전입", "전입신고", "확정일자", "임대차", "전세", "월세", "매매계약", "부동산", "중개수수료", "복비", "보증금", "잔금", "등기부등본", "건축물대장"];
+const HOME_WORDS = ["인테리어", "리모델링", "올수리", "부분수리", "시공", "도배", "장판", "마루", "강마루", "타일", "욕실", "화장실리모델링", "싱크대", "주방시공", "샷시", "창호", "중문", "페인트", "단열", "결로", "곰팡이", "철거", "공사견적", "시공견적", "청소", "입주청소", "이사청소", "거주청소", "상가청소", "에어컨청소", "세탁기청소", "매트리스청소", "줄눈", "탄성코트", "새집증후군", "수리", "설비", "누수", "배관", "하수구", "변기", "수도꼭지", "보일러", "전기공사", "조명", "도어락", "방충망", "해충", "방역", "정리수납"];
+const TRAVEL_WORDS = ["항공", "항공권", "비행기", "비행기표", "티켓", "항공예약", "탑승권", "이티켓", "여권", "수하물", "면세점", "저가항공", "특가항공", "직항", "경유", "렌터카", "렌트카", "숙박", "숙소", "호텔", "리조트", "펜션", "풀빌라", "모텔", "게스트하우스", "에어비앤비", "호캉스", "체크인", "체크아웃", "조식", "여행", "해외여행", "국내여행", "예약확인서", "바우처", "여행자보험"];
+const BUSINESS_WORDS = ["사업자", "개인사업자", "법인사업자", "법인", "사업자등록", "사업자등록증", "개업", "창업", "폐업", "휴업", "대표자", "상호", "업태", "종목", "통신판매업", "사업장", "4대보험", "원천세", "급여명세서", "근로계약서", "용역계약서", "세금계산서", "전자세금계산서", "계산서", "현금영수증", "지출증빙", "부가세", "부가가치세", "종합소득세", "종소세", "법인세", "세무", "세무사", "기장", "홈택스", "공동인증서", "범용인증서", "사업자인증서", "공인인증서", "전자서명", "나라장터", "입찰"];
+const CREDIT_WORDS = ["신용카드", "체크카드", "법인카드", "카드추천", "카드혜택", "연회비", "전월실적", "할부", "무이자할부", "리볼빙", "일부결제금액이월약정", "카드론", "현금서비스", "카드명세서", "이용대금명세서", "결제대금", "포인트적립", "캐시백", "교통카드", "대출", "신용대출", "담보대출", "주택담보대출", "주담대", "전세대출", "전세자금대출", "버팀목", "햇살론", "사잇돌", "비상금대출", "마이너스통장", "마통", "학자금대출", "대환대출", "갈아타기", "금리", "이자", "원리금", "상환", "연체", "신용점수", "신용등급", "신용조회", "올크레딧", "나이스신용", "금융고지서"];
+const INSURANCE_WORDS = ["보험", "실손", "실비", "실손보험", "실비보험", "보험금", "보험청구", "보험증권", "보험료", "보험리모델링", "보장분석", "특약", "진료비", "진료비영수증", "외래진료", "비급여", "자동차보험", "운전자보험", "암보험", "태아보험", "어린이보험", "건강보험", "치아보험", "화재보험", "간병보험"];
+const INSURANCE_EXCLUDE_WORDS = ["종신보험", "정기보험", "연금보험", "연금저축", "저축보험", "변액보험"];
+const INTERNET_WORDS = ["인터넷", "인터넷가입", "인터넷설치", "인터넷변경", "인터넷약정", "약정만료", "초고속인터넷", "기가인터넷", "와이파이", "공유기", "IPTV", "인터넷티비", "인터넷TV", "통신사", "통신비", "통신요금", "통신요금명세서", "결합할인", "가족결합", "위약금", "KT인터넷", "SK브로드밴드", "SKB", "LG유플러스", "LGU+", "인터넷사은품"];
+const FINANCE_WORDS = ["재무설계", "자산관리", "포트폴리오", "목돈", "시드머니", "노후준비", "은퇴설계", "연금", "연금저축", "IRP", "ISA", "저축", "적금", "예금", "재테크", "가계부", "지출관리", "월급관리", "소득공제", "세액공제", "연말정산"];
+const OFFER_ORDER: OfferCode[] = ["TRAVEL", "MOVING", "HOME_SERVICE", "BUSINESS", "CREDIT", "INSURANCE", "INTERNET", "FINANCE"];
+
+function squash(text: string): string {
+  return text.replace(/\s+/g, "").toLowerCase();
+}
+
+function hasWord(source: string, word: string): boolean {
+  const q = squash(source);
+  const token = squash(word);
+  if (token === "전세") return /전세(?!계)|전세계약/.test(q);
+  return q.includes(token);
+}
+
+function hasAny(source: string, words: readonly string[]): boolean {
+  return words.some((word) => hasWord(source, word));
+}
+
+function mentionsInsurance(source: string): boolean {
+  let q = squash(source);
+  for (const word of INSURANCE_EXCLUDE_WORDS) q = q.split(word).join(" ");
+  return INSURANCE_WORDS.some((word) => q.includes(squash(word)));
+}
+
+function matchCodes(source: string): OfferCode[] {
+  if (!squash(source)) return [];
+  const found: OfferCode[] = [];
+  if (hasAny(source, MOVING_WORDS)) found.push("MOVING");
+  if (hasAny(source, HOME_WORDS)) found.push("HOME_SERVICE");
+  if (hasAny(source, TRAVEL_WORDS)) found.push("TRAVEL");
+  if (hasAny(source, BUSINESS_WORDS)) found.push("BUSINESS");
+  if (hasAny(source, CREDIT_WORDS)) found.push("CREDIT");
+  if (mentionsInsurance(source)) found.push("INSURANCE");
+  if (hasAny(source, INTERNET_WORDS)) found.push("INTERNET");
+  if (hasAny(source, FINANCE_WORDS)) found.push("FINANCE");
+  return found;
+}
 
 export function documentAffiliateOffers(text: string, hint?: string | null, userQuery?: string | null): AffiliateLink[] {
   const query = compact(userQuery || "");
   const body = compact(`${hint || ""}\n${text}`);
-  const travelAsked = TRAVEL_ASK.test(query);
-  const scores = new Map<OfferCode, number>();
-  const add = (code: OfferCode, amount: number) => scores.set(code, (scores.get(code) ?? 0) + amount);
-  const scoreSource = (source: string, weight: number, fromBody: boolean) => {
-    if (!source) return;
-    if (/포장\s*이사|이사|전입|임대차|부동산\s*계약|전세(?!계)|월세\s*계약/.test(source)) add("MOVING", weight);
-    if (HOME_ASK.test(source) && !/자동차|차량/.test(source) && !(fromBody && travelAsked)) add("HOME_SERVICE", weight);
-    if (TRAVEL_ASK.test(source)) add("TRAVEL", weight);
-    if (/사업자|세금계산서|인증서/.test(source)) add("BUSINESS", weight);
-    if (/대출|신용카드|신용\s*카드|금융\s*고지|이자\s*고지|카드\s*명세|명세서/.test(source)) add("CREDIT", weight);
-  };
-  scoreSource(query, 10, false);
-  scoreSource(body, 4, true);
-  if (travelAsked) {
-    for (const code of [...scores.keys()]) {
-      if (code !== "TRAVEL" && (scores.get(code) ?? 0) < 10) scores.delete(code);
-    }
-    scores.delete("HOME_SERVICE");
-    add("TRAVEL", 10);
+  const plainQuery = squash(query);
+  const insuranceBlocked = Boolean(query) && hasAny(query, INSURANCE_EXCLUDE_WORDS) && !mentionsInsurance(query);
+  let chosen = matchCodes(query);
+  if (plainQuery.includes("호텔") || plainQuery.includes("항공")) {
+    chosen = chosen.filter((code) => code !== "HOME_SERVICE");
+    if (!chosen.includes("TRAVEL")) chosen.unshift("TRAVEL");
   }
+  if (chosen.length === 0) chosen = matchCodes(body);
+  if (insuranceBlocked) chosen = chosen.filter((code) => code !== "INSURANCE");
   const slug = docSlug(query || body);
-  const ranked = [...scores.entries()].filter(([, score]) => score > 0).sort((left, right) => right[1] - left[1]);
+  const ranked = OFFER_ORDER.filter((code) => chosen.includes(code));
   const links: AffiliateLink[] = [];
-  for (const [code] of ranked) {
+  for (const code of ranked) {
     if (links.length >= 2) break;
     const meta = OFFER_META[code];
     const href = offerHref(code, slug);
