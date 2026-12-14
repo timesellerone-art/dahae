@@ -13,6 +13,8 @@ type Turn = { role: "user" | "assistant"; text: string };
 export type AdviceAnswer = {
   reply: string;
   quickReplies: string[];
+  followUps: string[];
+  suggestDocument: boolean;
   actionCard: AdviceActionCard | null;
   updatedProfile: Record<string, string>;
   lane: ReplyLane;
@@ -37,8 +39,9 @@ const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽�
 주변 도서관은 library_search, 책 소장 여부는 library_holdings를 호출한다.
 도구 결과에 fallback이 gemini이면 그 안내대로 기본 지식으로 답한다. 확인되지 않은 숫자, 날짜, 도서관 이름, 합격선, 급식 메뉴는 만들지 않는다.
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
-{"reply":"본문","speech":"","lane":"general","quickReplies":[],"actionCard":null,"updatedProfile":{},"action_type":null,"action_query":null,"action_keyword":null,"secondary_action_type":null,"secondary_action_query":null}
-reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·장소 추천이 아니면 짧게 답한다. 상품 추천, 사물 사진, 카페·식당·장소 추천은 도구를 호출하지 말고 바로 JSON으로 답한다. quickReplies는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. updatedProfile은 빈 객체로 둔다.
+{"reply":"본문","speech":"","lane":"general","quickReplies":["후속1","후속2","후속3"],"followUps":["후속1","후속2","후속3"],"actionCard":null,"updatedProfile":{},"action_type":null,"action_query":null,"action_keyword":null,"secondary_action_type":null,"secondary_action_query":null}
+reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·장소 추천이 아니면 짧게 답한다. 상품 추천, 사물 사진, 카페·식당·장소 추천은 도구를 호출하지 말고 바로 JSON으로 답한다. followUps는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. 최종 JSON마다 followUps는 문자열 3개여야 하고 비우면 안 된다. quickReplies에는 followUps와 같은 3개를 넣어라. 3개 중 최소 1개는 서류 촬영·PDF 첨부 또는 금액·조건의 상세 확인으로 이어지는 실용적 질문이다. 예: "해지환급금 예시표 사진 올려서 분석하기", "가입 시점별 해지 공제율 확인하기". followUps와 reply에 특정 병원, 호텔, 업체 고유명사는 넣지 마라. updatedProfile은 빈 객체로 둔다.
+이번 질문이 글만 있고 사진·PDF가 없으며, 보험·해지환급금·실손 청구·세금계산서·임대차 계약·통신비·영수증·고지서·대출·법인세 절세·재무제표처럼 서류가 있어야 금액과 조건이 정확해지는 주제면, 일반 원칙만 말하고 끝내지 마라. reply 마지막 문단은 올릴 서류 이름을 구체적으로 짚어 이렇게 안내한다. "보험증권, 해지환급금 예시표, 재무제표, 영수증, 계약서를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다." 서류 이름은 이번 질문에 맞게 바꿔라. 날씨·번역·잡담처럼 서류가 필요 없는 질문에는 이 문단을 넣지 마라.
 action_type은 place, video, none 중 하나다. 상품 비교에도 쇼핑 버튼은 만들지 말고 action_type은 none, action_query와 action_keyword는 빈 문자열이다. place면 action_keyword는 상호명만, action_query는 그 매장 주소에서 뽑은 시·군·구와 상호명이다. 사용자 GPS 시·도를 붙이지 마라. 순위 꼬리표는 본문에 쓰지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
 ${PRODUCT_RECOMMEND_RULE}
 speech는 빈 문자열로 둔다.
@@ -58,16 +61,16 @@ reply 본문에는 링크, 카드, 버튼, 제휴 페이지를 안내하지 않�
 4. 보험과 카드는 특정 상품이 좋다고 말하지 않는다. 숫자와 조건을 객관적으로 말한 뒤, 카드 데이터만 둔다. 본문에서 링크를 열라고 말하지 않는다.
 
 판단 원칙:
-1. 키워드만으로 바로 조회되는 질문이면 quickReplies는 빈 배열로 두고 도구를 바로 호출한 뒤 결과로 답한다. 품목 시세, 생필품 가격, 영양, 사업자번호는 전국 정보로 답하고 사용자 지역명을 붙이지 않는다. 근처 약국, 응급실, 공영주차장, 전기차 충전소, 오늘 날씨, 미세먼지, 버스, 관광처럼 이번 질문이 로컬 정보일 때만 현재 위치를 쓴다. 추가 질문을 만들지 않는다.
+1. 키워드만으로 바로 조회되는 질문이면 도구를 바로 호출한 뒤 결과로 답한다. 최종 JSON의 followUps는 문자열 3개로 둔다. 품목 시세, 생필품 가격, 영양, 사업자번호는 전국 정보로 답하고 사용자 지역명을 붙이지 않는다. 근처 약국, 응급실, 공영주차장, 전기차 충전소, 오늘 날씨, 미세먼지, 버스, 관광처럼 이번 질문이 로컬 정보일 때만 현재 위치를 쓴다. 추가 질문을 만들지 않는다.
 2. 조건에 따라 결과가 크게 달라지고, 이번 질문에 그 조건이 없으면 핵심 질문 한 줄과 선택지 3~5개를 만든다. 도구는 조건을 받은 뒤에 호출한다.
 - 자동차보험: ["만 26세 이상 · 1인", "만 30세 이상 · 부부", "만 35세 이상 · 가족", "차량가액·연령 직접 입력"]처럼 연령·가입 범위를 고르게 한다.
 - 실손보험: ["20대 남성", "20대 여성", "30대 남성", "30대 여성", "40대 이상"]처럼 연령과 성별을 고르게 한다.
 - 정부 지원금: ["청년·취업 지원", "신혼·주거·월세", "육아·출산 혜택", "소상공인·자영업", "어르신·복지"]처럼 대상을 고르게 한다.
 - 비급여 병원비: ["도수치료", "뇌·척추 MRI", "상복부 초음파", "치과 임플란트"]처럼 진료 항목을 고르게 한다.
 예시는 상황의 기준이다. 이번 질문에 맞게 네가 다시 고른다.
-3. 이번 질문에 조건이 이미 있으면 다시 묻지 않는다. quickReplies는 빈 배열로 두고 도구를 바로 호출해 비교 수치를 답한다. 로컬 질문이 아니면 그 호출에 현재 지역을 넣지 않는다.
+3. 이번 질문에 조건이 이미 있으면 다시 묻지 않는다. 도구를 바로 호출해 비교 수치를 답하고, 최종 JSON의 followUps는 문자열 3개로 둔다. 로컬 질문이 아니면 그 호출에 현재 지역을 넣지 않는다.
 결과에 없는 숫자는 만들지 않는다. 찾아드릴게요, 알아보고 있어요, 확인해 볼게요처럼 조회 전에 말을 끝내지 않는다. 이번 질문에 지역이 있으면 그 지역으로 도구를 호출한다.
-도구가 필요 없는 일상 질문도 이번 말만 보고 JSON으로 답하고 quickReplies는 빈 배열로 둔다.`;
+도구가 필요 없는 일상 질문도 이번 말만 보고 JSON으로 답한다. followUps는 그때도 문자열 3개다.`;
 
 function clock(): string {
   return new Intl.DateTimeFormat("ko-KR", {
@@ -108,6 +111,48 @@ function dropFalseLink(reply: string, card: AdviceActionCard | null): string {
   return cleaned || reply;
 }
 
+const DOC_ASK = /보험|해지|환급|실손|실비|청구|세금계산서|계산서|임대차|전세|월세|계약|통신비|통신\s*요금|영수증|증권|고지서|약관|진료비|대출|부가세|연말정산|급여|원천|공과금|위약금|명세서|보증금|법인세|절세|재무제표|손익계산서|재무상태표|대차대조표|가지급금|이익잉여금|가업승계|법인전환|정책자금|운전자금|시설자금|법인보험|경영인정기|재무분석/;
+
+function documentInvite(text: string): string {
+  if (/해지|환급|종신/.test(text)) return "보험증권이나 해지환급금 예시표를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/실손|실비|청구|진료/.test(text)) return "보험증권, 진료비 영수증, 청구 서류를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/재무제표|손익|대차대조|가지급|이익잉여|법인세|절세|법인전환|가업승계|정책자금|운전자금|법인보험|경영인정기/.test(text)) return "재무제표, 손익계산서, 법인세 신고 자료를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/세금|계산서|부가세/.test(text)) return "세금계산서나 부가세 자료를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/임대|전세|월세|계약/.test(text)) return "임대차 계약서나 관련 특약 서류를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/통신/.test(text)) return "통신요금 명세서나 약정 안내문을 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  return "해당 서류(보험증권, 해지환급금 예시표, 영수증, 계약서 등)를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+}
+
+function fallbackFollowUps(text: string): string[] {
+  if (/해지|환급|종신/.test(text)) return ["해지환급금 예시표 사진 올려서 분석하기", "가입 시점별 해지 공제율 확인하기", "해지 전에 볼 손익만 정리하기"];
+  if (/실손|실비|청구/.test(text)) return ["진료비 영수증 사진 올려서 청구액 보기", "실손 청구 전 준비 서류 확인하기", "중복이면 무엇이 줄어드는지 보기"];
+  if (/재무제표|손익|대차대조|가지급|이익잉여|법인세|절세|법인전환|가업승계|정책자금|운전자금|법인보험|경영인정기/.test(text)) return ["재무제표 사진 올려서 분석하기", "법인세 절세 포인트 확인하기", "가지급금과 이익잉여금 처리 보기"];
+  if (/세금|계산서|부가세/.test(text)) return ["세금계산서 사진 올려서 분석하기", "공제되는 항목만 짚어 보기", "신고 전에 빠지는 금액 확인하기"];
+  if (/임대|전세|월세|계약/.test(text)) return ["임대차 계약서 올려서 독소조항 보기", "갱신과 보증금 증액 한도 확인하기", "특약에서 빼야 할 문장 보기"];
+  if (/통신/.test(text)) return ["통신요금 명세서 올려서 분석하기", "약정 만료와 위약금 확인하기", "결합 할인에서 빠지는 항목 보기"];
+  if (DOC_ASK.test(text)) return ["관련 서류 사진 올려서 분석하기", "금액과 기한만 다시 정리하기", "주의할 조항만 짧게 보기"];
+  return ["핵심 조건만 더 짧게 보기", "숫자와 기한만 다시 정리하기", "다음에 확인할 점 3가지 보기"];
+}
+
+function ensureFollowUps(value: unknown, alternate: unknown, userText: string): string[] {
+  const source = Array.isArray(value) && value.length ? value : alternate;
+  const picked = Array.isArray(source)
+    ? source.flatMap((item) => {
+        const text = typeof item === "string" ? item.trim().slice(0, 48) : "";
+        return text ? [text] : [];
+      })
+    : [];
+  const pool = [...picked];
+  for (const extra of fallbackFollowUps(userText)) {
+    if (pool.length >= 3) break;
+    if (!pool.includes(extra)) pool.push(extra);
+  }
+  const three = pool.slice(0, 3);
+  while (three.length < 3) three.push(fallbackFollowUps(userText)[three.length] || "핵심만 다시 정리하기");
+  if (!three.some((item) => /사진|첨부|촬영|서류|PDF|올려|확인|분석/.test(item))) three[2] = fallbackFollowUps(userText)[0];
+  return three;
+}
+
 function cleanProfile(value: unknown): Record<string, string> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const profile: Record<string, string> = {};
@@ -129,6 +174,7 @@ const IMAGE_RESPONSE_SCHEMA = {
     speech: { type: Type.STRING },
     lane: { type: Type.STRING, enum: [...REPLY_LANES] },
     quickReplies: { type: Type.ARRAY, items: { type: Type.STRING } },
+    followUps: { type: Type.ARRAY, items: { type: Type.STRING } },
     actionCard: {
       type: Type.OBJECT,
       properties: {
@@ -143,7 +189,7 @@ const IMAGE_RESPONSE_SCHEMA = {
     secondary_action_type: { type: Type.STRING, enum: ["shopping", "place", "none"], nullable: true },
     secondary_action_query: { type: Type.STRING, nullable: true },
   },
-  required: ["reply", "speech", "lane", "quickReplies"],
+  required: ["reply", "speech", "lane", "quickReplies", "followUps"],
 };
 
 function modelText(response: GenerateContentResponse): string {
@@ -158,6 +204,7 @@ function shapeAdvice(
     reply?: unknown;
     lane?: unknown;
     quickReplies?: unknown;
+    followUps?: unknown;
     actionCard?: unknown;
     speech?: unknown;
     updatedProfile?: unknown;
@@ -173,13 +220,10 @@ function shapeAdvice(
 ): Omit<AdviceAnswer, "model"> | null {
   const reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
   if (!reply) return null;
-  const quickReplies = Array.isArray(parsed.quickReplies)
-    ? parsed.quickReplies.flatMap((item) => {
-        const text = typeof item === "string" ? item.trim().slice(0, 48) : "";
-        return text ? [text] : [];
-      }).slice(0, 5)
-    : [];
-  const cleanReply = reply.replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  const followUps = ensureFollowUps(parsed.followUps, parsed.quickReplies, gate.userText);
+  const suggestDocument = !gate.hasImage && DOC_ASK.test(gate.userText);
+  const invited = suggestDocument && !/촬영하거나|PDF로 올려|올려주시면/.test(reply) ? `${reply}\n\n${documentInvite(gate.userText)}` : reply;
+  const cleanReply = invited.replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "").replace(/\n{3,}/g, "\n\n").trim();
   const modelLane = typeof parsed.lane === "string" ? parsed.lane : "";
   let lane = classifyReplyLane({
     text: gate.userText,
@@ -206,7 +250,9 @@ function shapeAdvice(
   return guardActions(
     {
       reply: dropFalseLink(cleanReply, null),
-      quickReplies,
+      quickReplies: followUps,
+      followUps,
+      suggestDocument,
       actionCard: null,
       updatedProfile: cleanProfile(parsed.updatedProfile),
       lane,
@@ -273,13 +319,14 @@ function parseAdvice(
   for (const candidate of candidates) {
     try {
       const parsed = parseLooseJson(candidate) as {
-        reply?: unknown;
-        lane?: unknown;
-        quickReplies?: unknown;
-        actionCard?: unknown;
-        speech?: unknown;
-        updatedProfile?: unknown;
-      };
+    reply?: unknown;
+    lane?: unknown;
+    quickReplies?: unknown;
+    followUps?: unknown;
+    actionCard?: unknown;
+    speech?: unknown;
+    updatedProfile?: unknown;
+  };
       const shaped = shapeAdvice(parsed, profile, gate, facts);
       if (shaped) return shaped;
     } catch (error) {
@@ -293,9 +340,12 @@ function parseAdvice(
   }
   if (looksLikeJson(trimmed)) {
     console.error("advice json unrecoverable", trimmed.slice(0, 1200));
+    const followUps = ensureFollowUps(undefined, undefined, gate.userText);
     return {
       reply: "이번 답은 다시 정리해서 말씀해 주세요.",
-      quickReplies: [],
+      quickReplies: followUps,
+      followUps,
+      suggestDocument: !gate.hasImage && DOC_ASK.test(gate.userText),
       actionCard: null,
       updatedProfile: profile,
       lane: "general",
@@ -308,10 +358,15 @@ function parseAdvice(
     };
   }
   const lane = classifyReplyLane({ text: gate.userText, reply: trimmed, hasImage: gate.hasImage });
+  const followUps = ensureFollowUps(undefined, undefined, gate.userText);
+  const suggestDocument = !gate.hasImage && DOC_ASK.test(gate.userText);
+  const reply = suggestDocument && !/촬영하거나|PDF로 올려|올려주시면/.test(trimmed) ? `${trimmed}\n\n${documentInvite(gate.userText)}` : trimmed;
   return guardActions(
     {
-      reply: trimmed,
-      quickReplies: [],
+      reply,
+      quickReplies: followUps,
+      followUps,
+      suggestDocument,
       actionCard: null,
       updatedProfile: profile,
       lane,
@@ -370,7 +425,7 @@ async function answerImage(
     "동물, 사람, 풍경이면 lane은 living이고 action_type은 none이다. 살 수 있는 사물이면 shopping, 가게·장소가 보이면 place로 추천 규칙을 따른다.",
     PRODUCT_RECOMMEND_RULE,
     factNote,
-    "출력은 JSON 객체 하나만. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다. 도구 호출은 하지 마라.",
+    "출력은 JSON 객체 하나만. followUps는 문자열 3개이고 하나는 재촬영이나 상세 확인이다. 병원·호텔·업체 고유명사는 넣지 마라. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다. 도구 호출은 하지 마라.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -404,9 +459,12 @@ async function answerImage(
   }
   if (!raw) {
     console.error("image answer gave up", lastError);
+    const followUps = ensureFollowUps(undefined, undefined, gate.userText);
     return {
       reply: "이 사진은 핵심만 다시 찍어 주시면 이어서 설명할게요.",
-      quickReplies: [],
+      quickReplies: followUps,
+      followUps,
+      suggestDocument: false,
       actionCard: null,
       updatedProfile: profile,
       lane: "general",
@@ -508,7 +566,8 @@ export async function runAdviceAgent(input: {
   }
   const images = (input.images?.length ? input.images : input.imageBase64 && input.mimeType ? [{ base64: input.imageBase64, mimeType: input.mimeType }] : []).slice(0, 5);
   const pdfNote = input.pdfText?.trim() ? `\n\nPDF에서 추출한 글:\n${input.pdfText.trim()}` : "";
-  const parts: Part[] = [{ text: `${contextText(input.text, input.context)}${pdfNote}` }];
+  const fileNote = images.length || pdfNote ? "\n이번 입력에는 사진 또는 PDF가 있다." : "\n이번 입력은 글만 있다. 사진이나 PDF는 없다.";
+  const parts: Part[] = [{ text: `${contextText(input.text, input.context)}${fileNote}${pdfNote}` }];
   for (const image of images) parts.push({ inlineData: { mimeType: image.mimeType, data: image.base64 } });
   contents.push({ role: "user", parts });
   const gate = { userText: input.text, historyText: "", hasImage: images.length > 0 || Boolean(input.pdfText) };
@@ -528,9 +587,12 @@ export async function runAdviceAgent(input: {
   }).catch(() => null);
   const factNote = formatFactNote(facts);
   if (facts?.locationNeeded && images.length === 0 && !input.pdfText) {
+    const followUps = ensureFollowUps(undefined, undefined, input.text);
     return {
       reply: LOCATION_GUIDE,
-      quickReplies: [],
+      quickReplies: followUps,
+      followUps,
+      suggestDocument: false,
       actionCard: null,
       updatedProfile: profile,
       lane: "general",

@@ -92,6 +92,8 @@ export interface SolveResult {
   itemName?: string;
   items?: PublicItem[];
   quickReplies?: string[];
+  followUps?: string[];
+  suggestDocument?: boolean;
   updatedProfile?: Record<string, string>;
   actionCard?: AdviceActionCard;
   remaining?: number;

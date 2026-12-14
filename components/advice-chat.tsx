@@ -85,6 +85,8 @@ type Bubble = {
   role: "user" | "assistant";
   text: string;
   quickReplies?: string[];
+  followUps?: string[];
+  suggestDocument?: boolean;
   actionCard?: AdviceActionCard;
   shop?: Shop;
   lane?: "product" | "living" | "general";
@@ -132,6 +134,8 @@ function adviceReply(result: {
   summarySpeech: string;
   ttsSummary?: string;
   quickReplies?: string[];
+  followUps?: string[];
+  suggestDocument?: boolean;
   actionCard?: AdviceActionCard;
   lane?: Bubble["lane"];
   action_type?: "shopping" | "place" | "video" | "none" | null;
@@ -146,12 +150,14 @@ function adviceReply(result: {
 }): Bubble {
   const lane = result.lane ?? "general";
   const text = plainAnswer(result.displayBody || result.summarySpeech || "");
-  const quickReplies = (result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
+  const followUps = (result.followUps?.length ? result.followUps : result.quickReplies ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
   const spoken = (result.ttsSummary || result.summarySpeech || "").replace(/[$\\^_{}#*`~|]/g, " ").replace(/\s+/g, " ").trim();
   return {
     role: "assistant",
     text: text || "어떤 점을 더 알려주시면 이어서 찾아볼게요.",
-    quickReplies,
+    quickReplies: followUps,
+    followUps,
+    suggestDocument: Boolean(result.suggestDocument),
     lane,
     actionType: result.action_type || undefined,
     actionKeyword: (result.action_type === "place" ? result.action_keyword : result.action_keyword || result.action_query)?.trim() || undefined,
@@ -756,7 +762,7 @@ export function AdviceChat() {
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
   const preview = latest?.lockedPreview ? previewParts(latest.text) : null;
 
-  const chips = latest && !busy ? (latest.quickReplies ?? []).slice(0, 3) : [];
+  const chips = (latest?.followUps?.length ? latest.followUps : latest?.quickReplies ?? []).slice(0, 3);
   const statusText = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : busy ? "답변을 준비하고 있어요..." : "");
   const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
   const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
@@ -930,13 +936,24 @@ export function AdviceChat() {
                         <button
                           key={chip}
                           type="button"
+                          disabled={busy}
                           onClick={() => void send(chip)}
-                          className="rounded-full bg-[rgba(243,244,246,0.08)] px-3 py-1 text-[13px] font-medium text-[rgba(243,244,246,0.8)]"
+                          className="rounded-full bg-[rgba(243,244,246,0.08)] px-3 py-1 text-left text-[13px] font-medium text-[rgba(243,244,246,0.8)] disabled:opacity-60"
                         >
                           {chip}
                         </button>
                       ))}
                     </div>
+                  ) : null}
+                  {latest.suggestDocument ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={openCamera}
+                      className="mt-4 w-full rounded-2xl bg-[rgba(45,212,191,0.12)] px-4 py-3 text-left text-[15px] font-medium break-keep text-[#2DD4BF] disabled:opacity-60"
+                    >
+                      📷 관련 서류 촬영·첨부해서 정확히 분석하기
+                    </button>
                   ) : null}
                   <div className="relative z-10 w-full min-w-0 max-w-full">
                   {(latest.affiliateOffers?.length ? latest.affiliateOffers : latest.affiliate ? [latest.affiliate] : []).slice(0, 2).map((offer, index) => (
