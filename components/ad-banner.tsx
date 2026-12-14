@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-
 export function AdBanner() {
   return (
     <aside
@@ -12,16 +10,13 @@ export function AdBanner() {
       <div className="min-w-0 flex-1 overflow-hidden">
         <div className="ad-marquee flex w-max">
           <span className="pr-10 text-[0.78rem] font-semibold whitespace-nowrap">
-            매일 첫 3회 무광고 바로 답변 · 이후 광고 보고 무제한 이용
+            생활과 비즈니스 질문을 바로 확인할 수 있어요
           </span>
           <span className="pr-10 text-[0.78rem] font-semibold whitespace-nowrap" aria-hidden>
-            매일 첫 3회 무광고 바로 답변 · 이후 광고 보고 무제한 이용
+            생활과 비즈니스 질문을 바로 확인할 수 있어요
           </span>
         </div>
       </div>
-      <Link href="/pricing" className="shrink-0 text-[0.86rem] font-bold whitespace-nowrap text-[#1B4332]">
-        플러스
-      </Link>
     </aside>
   );
 }

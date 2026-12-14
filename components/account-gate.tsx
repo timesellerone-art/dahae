@@ -36,7 +36,7 @@ export function AccountGate({ onClose, notice = "" }: { onClose: () => void; not
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h2 id="account-gate-title" className="text-[16px] font-semibold">결제 전에 한 번만 연결해 주세요</h2>
+          <h2 id="account-gate-title" className="text-[16px] font-semibold">계정을 연결해 주세요</h2>
           <button type="button" aria-label="닫기" onClick={onClose} className="text-[#9CA3AF]">
             <X aria-hidden size={18} />
           </button>

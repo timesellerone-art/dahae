@@ -43,7 +43,7 @@ export function ConnectScreen() {
         setActivePlan(data.plan, data.currentPeriodEnd);
       }
       if (data.link?.status === "active") {
-        setMessage(data.plan === "together" ? "두 계정을 연결했어요. 투게더로 함께 쓸 수 있어요." : "두 계정을 연결했어요.");
+        setMessage("두 계정을 연결했어요.");
         return;
       }
       setMessage("링크를 확인했어요. 다른 분이 같은 링크를 열면 두 계정이 연결돼요.");

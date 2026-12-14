@@ -484,7 +484,7 @@ export function InAppCameraModal({
           >
             사진 파일 선택하기
           </button>
-          <p className="max-w-sm text-[13px] font-medium text-[#4B5563]">사진과 PDF를 함께 고를 수 있어요. 무료는 사진 1장까지이고, 2장 이상과 PDF는 플러스부터예요.</p>
+          <p className="max-w-sm text-[13px] font-medium text-[#4B5563]">사진과 PDF를 함께 고를 수 있어요.</p>
           {albumNote ? <p className="max-w-sm text-[13px] font-medium break-keep text-[#9F1239]">{albumNote}</p> : null}
           {thumbs}
           {queueBar}

@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CreditCard, House, StickyNote, Users } from "lucide-react";
+import { House, StickyNote, Users } from "lucide-react";
 
 const TABS = [
   { href: "/", label: "홈", icon: House },
   { href: "/memos", label: "메모", icon: StickyNote },
   { href: "/family", label: "함께 쓰기", icon: Users },
-  { href: "/pricing", label: "요금제", icon: CreditCard },
 ] as const;
 
 export function TabBar() {
@@ -16,7 +15,7 @@ export function TabBar() {
   const router = useRouter();
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 mx-auto grid w-full max-w-lg shrink-0 grid-cols-4 bg-white/95 px-1 pt-1.5 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_30px_-20px_rgba(31,41,55,0.45)] backdrop-blur-xl">
+    <nav className="fixed bottom-0 left-0 right-0 z-50 mx-auto grid w-full max-w-lg shrink-0 grid-cols-3 bg-white/95 px-1 pt-1.5 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_30px_-20px_rgba(31,41,55,0.45)] backdrop-blur-xl">
       {TABS.map(({ href, label, icon: Icon }) => {
         const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
         return (

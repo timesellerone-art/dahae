@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { getDeviceId } from "@/lib/device";
 
@@ -78,13 +77,6 @@ export function RewardedAdModal({
           ✕ 닫기
         </button>
       ) : null}
-      <Link
-        href="/pricing"
-        className="mx-5 mb-[max(1rem,env(safe-area-inset-bottom))] flex min-h-14 items-center justify-center rounded-full bg-white px-4 text-center text-[0.98rem] font-black text-[#1B4332]"
-        style={{ boxShadow: "0 14px 28px -18px rgba(31,41,55,0.4)" }}
-      >
-        광고 없이 바로 보기 · 플러스 구독
-      </Link>
     </div>
   );
 }

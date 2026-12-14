@@ -1,21 +1,14 @@
 import { NextResponse } from "next/server";
-import { activateSubscription, readSubscription, resolvePlan } from "@/lib/billing";
+import { activateSubscription, readSubscription } from "@/lib/billing";
 import { isPairPlan } from "@/lib/constants";
 import { cleanDeviceId } from "@/lib/device";
-import { findLinkByCode, joinLink } from "@/lib/links";
+import { joinLink } from "@/lib/links";
 
 export async function POST(request: Request) {
   const body = (await request.json()) as { code?: string; deviceId?: string };
   const deviceId = cleanDeviceId(body.deviceId);
   const code = body.code ?? "";
   if (!deviceId) return NextResponse.json({ error: "기기 정보가 필요해요." }, { status: 400 });
-  const preview = await findLinkByCode(code);
-  if (preview) {
-    const ownerPlan = await resolvePlan(preview.owner_device_id, null);
-    if (!isPairPlan(ownerPlan)) {
-      return NextResponse.json({ error: "2인 초대코드는 투게더와 투게더 무제한에서만 등록할 수 있어요." }, { status: 403 });
-    }
-  }
   const joined = await joinLink(code, deviceId);
   if ("error" in joined) return NextResponse.json({ error: joined.error }, { status: joined.status });
   const link = joined.link;

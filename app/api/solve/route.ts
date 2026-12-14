@@ -22,12 +22,10 @@ import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, documentAffiliateOffers, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
 import { extractPdfText } from "@/lib/pdf-text";
 import { countRiskPoints, maskPersonalIds } from "@/lib/privacy";
-import { resolvePlan } from "@/lib/billing";
-import { UNLIMITED_TEST_MODE } from "@/lib/test-mode";
 import { allowsVideoShopping, pickProductKeyword, resolveButtons, videoOnlyAsk } from "@/lib/product-recommend";
 import { withCommerceActions } from "@/lib/commerce";
 import { isAdFreeExempt } from "@/lib/ad-free";
-import { assertQuota, describeQuota, documentPreviewOnly, logUsage } from "@/lib/quota";
+import { logUsage } from "@/lib/quota";
 import { looksLikeScam } from "@/lib/safety";
 import { parseSolveResult, SOLVE_RESPONSE_SCHEMA, stripDangerousCalls } from "@/lib/solve-schema";
 import { cleanDeviceId } from "@/lib/device";
@@ -343,19 +341,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "같은 내용을 방금 보냈어요. 10초 뒤에 다시 보내 주세요.", code: "BURST" }, { status: 429 });
   }
   const claimedPlan = request.headers.get("x-dahae-plan");
-  const deepScan = images.length >= 2 || Boolean(pdfBase64);
-  let previewLocked = false;
-  if (deepScan && !UNLIMITED_TEST_MODE) {
-    const plan = await resolvePlan(deviceId, claimedPlan);
-    previewLocked = documentPreviewOnly(plan);
-  }
-  const quota = await assertQuota(deviceId, claimedPlan);
-  if (!quota.ok) {
-    return NextResponse.json(
-      { error: quota.message, code: "QUOTA", canReward: quota.canReward, offerGift: quota.offerGift },
-      { status: 429 },
-    );
-  }
+  const previewLocked = false;
 
   const deliver = async (
     result: SolveResult,
@@ -415,7 +401,6 @@ export async function POST(request: Request) {
     locked.secondary_action_type = locked.action_type === "video" && action.secondaryType === "shopping" ? "shopping" : "none";
     locked.secondary_action_query = locked.secondary_action_type === "shopping" ? action.secondaryQuery : "";
     locked.actionCard = undefined;
-    const quotaAfter = await describeQuota(deviceId, claimedPlan);
     locked.displayBody = maskPersonalIds(locked.displayBody);
     locked.summarySpeech = maskPersonalIds(locked.summarySpeech);
     const documentText = basis?.documentText?.trim() ?? "";
@@ -429,7 +414,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ...locked,
       lane,
-      remaining: quotaAfter.remaining,
+      remaining: null,
       affiliateOffer: offers[0] ?? null,
       affiliateOffers: offers,
       lockedPreview: previewLocked,

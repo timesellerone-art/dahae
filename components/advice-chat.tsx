@@ -1,26 +1,18 @@
 "use client";
 
-import { Plus, Settings, Volume2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
+import { Settings, Volume2 } from "lucide-react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { useDahaeStack } from "@/lib/dahae-history";
 import { readPendingShare, sharedText } from "@/lib/share-client";
 import { getDeviceId } from "@/lib/device";
-import { FREE_DAILY_LIMIT, type PaidPlan } from "@/lib/constants";
-import { PLAN_CARDS, plansForAge } from "@/lib/plan-catalog";
 import { shareAdviceResult } from "@/lib/kakao";
-import { emptyPlanSnapshot, planSnapshot, subscribePlan } from "@/lib/local-store";
-import { metalLabel } from "@/lib/gift-labels";
-import { adFreeLeft, applyFreeRemaining, emptyRemainSnapshot, hydrateRemain, refreshAccount, remainSnapshot, subscribeRemain } from "@/lib/remain";
+import { refreshAccount } from "@/lib/remain";
 import { speechErrorMessage, type SpeechRec } from "@/lib/speech";
-import type { AuthPending } from "@/lib/account";
 import type { AdviceActionCard, AdviceLocation, ChatTurn } from "@/lib/types";
-import { useAccount, useAuthResume } from "@/components/account-provider";
 import { ProfileSheet } from "@/components/profile-sheet";
-import { TossCheckout, type CheckoutPlan } from "@/components/toss-checkout";
-import { ENABLE_INTERSTITIAL_AD, UNLIMITED_TEST_MODE } from "@/lib/test-mode";
+import { ENABLE_INTERSTITIAL_AD } from "@/lib/test-mode";
 import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
-import { MinorConsent } from "@/components/minor-consent";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { InAppCameraModal } from "@/components/InAppCameraModal";
 import { AFFILIATE_DISCLOSURE, AI_REPORT_NOTE } from "@/lib/affiliate";
@@ -59,23 +51,6 @@ function playListenCue(kind: "start" | "stop") {
   });
 }
 const RISK_CLAUSE = /독소|위약금|손해배상|자동\s*갱신|원상\s*복구|면책|감액|실손\s*중복|실손의료비|좁은\s*담보|휴업|폐업|불리/;
-const PLAN_FACE: Record<PaidPlan, { idle: string; active: string; price: string }> = {
-  plus: {
-    idle: "border-[1.5px] border-[#CD7F32]/65 bg-[#12161F]/90",
-    active: "border-2 border-[#D98A3C] shadow-[0_0_20px_rgba(205,127,50,0.3)] bg-[#191718]",
-    price: "text-[#E2A165]",
-  },
-  together: {
-    idle: "border-[1.5px] border-[#CBD5E1]/70 bg-[#12161F]/90",
-    active: "border-2 border-[#E2E8F0] shadow-[0_0_22px_rgba(203,213,225,0.3)] bg-[#161B24]",
-    price: "text-[#E2E8F0]",
-  },
-  together_unlimited: {
-    idle: "border-[1.5px] border-[#F5D061]/75 bg-[#131918]/95",
-    active: "border-2 border-[#FDE047] shadow-[0_0_26px_rgba(245,208,97,0.35)] bg-[#1A1C16]",
-    price: "text-[#F5D061]",
-  },
-};
 
 type Shot = { base64: string; mimeType: string };
 type Outbox = { photos: Shot[]; pdfBase64?: string };
@@ -112,12 +87,6 @@ const FILE_FOLLOW_UP = /사진|촬영|첨부|pdf|올려/i;
 
 function wantsUploadedFile(text: string): boolean {
   return FILE_FOLLOW_UP.test(text);
-}
-
-function previewParts(text: string): { open: string; locked: string } {
-  const marker = text.search(/\n\s*2[).]/);
-  if (marker > 40) return { open: text.slice(0, marker).trim(), locked: text.slice(marker).trim() };
-  return { open: text.slice(0, 320).trim(), locked: text.slice(320).trim() };
 }
 
 function plainAnswer(text: string) {
@@ -192,8 +161,6 @@ function shopFor(image: Shot | null, reply: Bubble): Shop | undefined {
 }
 
 export function AdviceChat() {
-  const remain = useSyncExternalStore(subscribeRemain, remainSnapshot, emptyRemainSnapshot);
-  const planRaw = useSyncExternalStore(subscribePlan, planSnapshot, emptyPlanSnapshot);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [textOnlyQuestion, setTextOnlyQuestion] = useState(false);
@@ -205,39 +172,10 @@ export function AdviceChat() {
   const queuedSend = useRef<{ raw: string; outbox?: Outbox | null; followUp?: boolean } | null>(null);
   const [messages, setMessages] = useState<Bubble[]>([]);
   const [place, setPlace] = useState<AdviceLocation | null>(null);
-  const [dots, setDots] = useState(FREE_DAILY_LIMIT);
-  const [planOpen, setPlanOpen] = useState(false);
-  const [upgradeNote, setUpgradeNote] = useState("");
-  const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(PLAN_CARDS[1]);
-  const [begNote, setBegNote] = useState("");
-  const [lockNote, setLockNote] = useState("");
   const [adOpen, setAdOpen] = useState(false);
-  const [adultOk, setAdultOk] = useState(false);
-  const [payNote, setPayNote] = useState("");
   const [shareNote, setShareNote] = useState("");
   const adBlocking = useRef(false);
   const pendingReply = useRef<Bubble | null>(null);
-  const planAfterAd = useRef(false);
-  const { account, requestAccount } = useAccount();
-  const payRef = useRef<(plan: CheckoutPlan) => Promise<void>>(async () => {});
-  const resumePay = useCallback((pending: AuthPending) => {
-    if (pending.kind !== "pay" || pending.returnTo !== "/") return;
-    const monthly = PLAN_CARDS.find((item) => item.id === pending.planId);
-    const plan = monthly
-      ? { id: monthly.id, amount: monthly.amount, orderName: monthly.orderName, label: monthly.label }
-      : null;
-    if (plan) void payRef.current(plan);
-  }, []);
-  useAuthResume(resumePay);
-  function payPlan(plan: CheckoutPlan) {
-    if (!adultOk) {
-      setPayNote("미성년자 결제 안내에 동의해 주세요.");
-      return;
-    }
-    setPayNote("");
-    if (!requestAccount({ kind: "pay", planId: plan.id, returnTo: "/" })) return;
-    void payRef.current(plan);
-  }
   function queueAssistant(bubble: Bubble) {
     if (adBlocking.current) {
       pendingReply.current = bubble;
@@ -251,14 +189,7 @@ export function AdviceChat() {
     const ready = pendingReply.current;
     pendingReply.current = null;
     if (ready) setMessages((current) => [...current, ready]);
-    if (planAfterAd.current) {
-      planAfterAd.current = false;
-      setPlanOpen(true);
-    }
   }
-  const bindPay = useCallback((pay: (plan: CheckoutPlan) => Promise<void>) => {
-    payRef.current = pay;
-  }, []);
   const [exitHint, setExitHint] = useState("");
   const [notice, setNotice] = useState("");
   const [scanning, setScanning] = useState(false);
@@ -323,8 +254,6 @@ export function AdviceChat() {
   }
 
   useEffect(() => {
-    hydrateRemain();
-    setDots(adFreeLeft());
     void restoreUserProfile().then((saved) => {
       setSavedProfile(saved);
       if (!saved) setProfileOpen(true);
@@ -362,67 +291,11 @@ export function AdviceChat() {
   }, []);
 
   useEffect(() => {
-    const stop = subscribeRemain(() => setDots(adFreeLeft()));
-    return () => {
-      stop();
-    };
-  }, []);
-
-  useEffect(() => {
     if (!showingResult) return;
     const current = (window.history.state ?? {}) as { view?: string };
     if (current.view === "result") return;
     window.history.pushState({ ...current, view: "result" }, "");
   }, [showingResult]);
-
-  useEffect(() => {
-    if (planOpen) {
-      const list = plansForAge(savedProfile?.ageGroup);
-      setSelectedPlan(list.find((plan) => plan.id === "together") ?? list[0]);
-    }
-  }, [planOpen, savedProfile]);
-
-  async function begPass(planId: string = selectedPlan.id) {
-    setBegNote("");
-    setLockNote("");
-    const response = await fetch("/api/gift-request", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deviceId: getDeviceId(), plan: planId }),
-    });
-    const data = (await response.json().catch(() => null)) as {
-      id?: string;
-      error?: string;
-      supabase?: { message?: string; details?: string; hint?: string; code?: string } | null;
-    } | null;
-    if (!response.ok || !data?.id) {
-      const supabase = data?.supabase;
-      const detail = [data?.error, supabase?.message, supabase?.details, supabase?.hint, supabase?.code]
-        .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
-        .join(" · ");
-      const note = detail || `링크를 만들지 못했어요. (${response.status})`;
-      setBegNote(note);
-      setLockNote(note);
-      return;
-    }
-    const url = `${window.location.origin}/gift/${data.id}`;
-    const text = `OBRA ${metalLabel(planId as PaidPlan)} 이용권을 부탁해요.`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setBegNote("링크를 복사했어요.");
-      setLockNote("링크를 복사했어요.");
-    } catch {
-      setBegNote(url);
-      setLockNote(url);
-    }
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: "OBRA 이용권", text, url });
-      } catch {
-        // 공유 시트를 닫아도 복사된 링크는 남긴다.
-      }
-    }
-  }
 
   function commitProfile(next: UserProfile) {
     setSavedProfile(next);
@@ -433,11 +306,6 @@ export function AdviceChat() {
     if (pending) void send(pending.raw, pending.outbox);
   }
 
-  function paidPlan() {
-    const current = JSON.parse(planRaw) as { plan?: string; active?: boolean };
-    return Boolean(current.active && current.plan && current.plan !== "free");
-  }
-
   async function shareResult(answer: string, links: string[]) {
     try {
       const mode = await shareAdviceResult(answer, links);
@@ -445,18 +313,6 @@ export function AdviceChat() {
     } catch {
       setShareNote("이 브라우저에서는 공유 창을 열지 못했어요. 링크를 길게 눌러 복사해 주세요.");
     }
-  }
-
-  function openTogether() {
-    const together = PLAN_CARDS.find((plan) => plan.id === "together") ?? PLAN_CARDS[1];
-    setSelectedPlan(together);
-    setUpgradeNote("투게더 9,900원, 투게더 무제한 14,500원으로 가족과 결과를 같이 볼 수 있어요.");
-    setPlanOpen(true);
-  }
-
-  function openUpgrade() {
-    setUpgradeNote("상세 조항, 절감액, 대응 문구는 플러스 5,900원과 투게더 9,900원에서 열립니다.");
-    setPlanOpen(true);
   }
 
   function beginHearing() {
@@ -717,12 +573,6 @@ export function AdviceChat() {
       setProfileOpen(true);
       return;
     }
-    if (!UNLIMITED_TEST_MODE && !paidPlan() && adFreeLeft() <= 0) {
-      if (spoken) setDraft(spoken);
-      setFollowUpLabel("");
-      setPlanOpen(true);
-      return;
-    }
     const showAd = ENABLE_INTERSTITIAL_AD;
     if (showAd) {
       adBlocking.current = true;
@@ -762,11 +612,6 @@ export function AdviceChat() {
         userProfile: readUserProfile() ?? undefined,
         onDelta: (text) => setLiveText(text),
       });
-      if (!UNLIMITED_TEST_MODE && !paidPlan()) {
-        const next = Math.max(0, adFreeLeft() - 1);
-        applyFreeRemaining(next);
-        setDots(next);
-      }
       const reply = adviceReply(result);
       reply.lane = "general";
       reply.shop = shopFor(image, reply);
@@ -775,14 +620,8 @@ export function AdviceChat() {
       }
       queueAssistant(reply);
     } catch (error) {
-      const coded = error instanceof SolveError && (error.code === "QUOTA" || error.code === "PLAN" || error.code === "UPGRADE_REQUIRED");
       const told = error instanceof SolveError ? error.message : "";
       console.error("solve failed", error);
-      if (!UNLIMITED_TEST_MODE && coded) {
-        if (error instanceof SolveError && error.code === "UPGRADE_REQUIRED") setUpgradeNote(told);
-        if (adBlocking.current) planAfterAd.current = true;
-        else setPlanOpen(true);
-      }
       queueAssistant({
         role: "assistant",
         text: told || "말씀을 잠깐 놓쳤어요. 한 번만 더 말씀해 주실래요?",
@@ -803,7 +642,6 @@ export function AdviceChat() {
   sendRef.current = send;
 
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
-  const preview = !streamOpen && latest?.lockedPreview ? previewParts(latest.text) : null;
   const bodyText = streamOpen ? liveText : latest?.text ?? "";
   const actionsReady = !streamOpen;
 
@@ -819,12 +657,9 @@ export function AdviceChat() {
     }
     return "";
   })();
-  const actionSource = latest?.text ? `${askedText}\n${preview ? preview.open : latest.text}`.trim() : "";
+  const actionSource = latest?.text ? `${askedText}\n${latest.text}`.trim() : "";
   const draftSource = (latest?.draftBasis || askedText).trim();
   const statusText = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : busy ? "답변을 준비하고 있어요..." : "");
-  const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
-  const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
-  const freeLeft = Math.max(0, Math.min(FREE_DAILY_LIMIT, dots));
   const flat = "border-none bg-transparent shadow-none ring-0 outline-none focus:border-none focus:bg-transparent focus:shadow-none focus:ring-0 focus:outline-none focus-visible:outline-none";
 
   function handleToggleSpeak() {
@@ -870,23 +705,6 @@ export function AdviceChat() {
               OBRA
             </span>
             <div className="relative flex shrink-0 items-center">
-              <button type="button" onClick={() => { setUpgradeNote(""); setPlanOpen(true); }} aria-label="구독 결제" className={`flex items-center gap-1.5 ${flat}`}>
-                {paid ? (
-                  <span className="h-2.5 w-2.5 rounded-full border border-[#7CE0C3]" />
-                ) : (
-                  Array.from({ length: freeLeft }, (_, index) => (
-                    <span key={index} className="h-1.5 w-1.5 rounded-full bg-[#7CE0C3] shadow-[0_0_6px_rgba(124,224,195,0.85)]" />
-                  ))
-                )}
-              </button>
-              <button
-                type="button"
-                aria-label="구독 요금제"
-                onClick={() => { setUpgradeNote(""); setPlanOpen(true); }}
-                className={`ml-3 text-white/45 transition-colors hover:text-white ${flat}`}
-              >
-                <Plus aria-hidden className="h-4 w-4" strokeWidth={1.5} />
-              </button>
               <button
                 type="button"
                 aria-label="설정"
@@ -908,12 +726,6 @@ export function AdviceChat() {
                   >
                     내 정보
                   </button>
-                  <a
-                    href="/subscription"
-                    className="block w-fit rounded-xl px-3.5 py-2 text-left text-[13px] font-medium whitespace-nowrap text-[#E5E7EB]"
-                  >
-                    내 구독 관리
-                  </a>
                 </div>
               ) : null}
             </div>
@@ -969,27 +781,7 @@ export function AdviceChat() {
                   <div className="flex items-start gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-[11px] leading-snug break-keep text-[#9CA3AF]">분석 후 원본 즉시 파기 · 개인정보 비저장</p>
-                      {preview ? (
-                        <>
-                          <p className="mt-3 whitespace-pre-line text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{preview.open}</p>
-                          <p className="mt-3 text-[14px] leading-snug font-medium break-keep text-[#F5D061]">
-                            총 {latest?.riskCount ?? 0}건의 주의·독소조항 및 절감 포인트 발견
-                          </p>
-                          {preview.locked ? (
-                            <p className="mt-3 max-w-full whitespace-pre-line text-[16px] leading-[1.65] font-medium break-words text-[#F3F4F6] blur-sm select-none">{preview.locked}</p>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedPlan(PLAN_CARDS[0]);
-                              openUpgrade();
-                            }}
-                            className="mt-3 w-full rounded-full bg-[#2DD4BF] px-4 py-3 text-[15px] font-semibold text-[#07090E]"
-                          >
-                            플러스·투게더로 상세 잠금 해제
-                          </button>
-                        </>
-                      ) : bodyText ? (
+                      {bodyText ? (
                         <p className="mt-3 whitespace-pre-line text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{bodyText}</p>
                       ) : (
                         <p className="mt-3 text-[16px] leading-[1.65] font-medium break-keep text-[#9CA3AF]">답변을 준비하고 있습니다...</p>
@@ -1081,7 +873,7 @@ export function AdviceChat() {
                         const links = (latest.affiliateOffers?.length ? latest.affiliateOffers : latest.affiliate ? [latest.affiliate] : [])
                           .map((offer) => offer.href)
                           .filter((href) => /^https:\/\//i.test(href));
-                        void shareResult(preview?.open || latest.text, links);
+                        void shareResult(latest.text, links);
                       }}
                       className="max-w-full text-left text-[15px] font-medium break-keep text-[#F3F4F6]"
                     >
@@ -1095,9 +887,6 @@ export function AdviceChat() {
                       <a href="/family" className="mt-2 block text-[14px] leading-snug font-medium break-keep text-[#F3F4F6]">
                         가족에게 위험 알림 보내기
                       </a>
-                      <button type="button" onClick={openTogether} className="mt-2 block text-left text-[14px] leading-snug font-medium break-keep text-[#2DD4BF]">
-                        투게더 가족 공유 시작하기
-                      </button>
                     </div>
                   ) : null}
                   <p className="mt-6 text-xs text-zinc-500">{AI_REPORT_NOTE}</p>
@@ -1124,82 +913,8 @@ export function AdviceChat() {
               }}
             />
           ) : null}
-      {planOpen ? (
-            <div className="fixed inset-0 z-[130] flex items-end bg-black/50" onClick={() => setPlanOpen(false)}>
-              <div
-                className="dahae-sheet flex max-h-[88%] w-full flex-col overflow-y-auto bg-[rgba(7,9,14,0.78)] px-5 pt-4 pb-[max(20px,env(safe-area-inset-bottom))] backdrop-blur-xl"
-                onClick={(event) => event.stopPropagation()}
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="plan-sheet-title"
-              >
-                <div className="flex items-center justify-between">
-                  <h3 id="plan-sheet-title" className="text-[16px] font-semibold tracking-tight text-[#F3F4F6]">
-                    OBRA
-                  </h3>
-                  <button type="button" aria-label="닫기" onClick={() => setPlanOpen(false)} className="text-[#9CA3AF]">
-                    <X aria-hidden size={18} strokeWidth={1.5} />
-                  </button>
-                </div>
-                {upgradeNote ? <p className="mt-3 text-[13px] leading-snug text-[#F5D061]">{upgradeNote}</p> : null}
-                <div className="mt-4 flex flex-col gap-2">
-                  {plansForAge(savedProfile?.ageGroup).map((plan) => {
-                    const picked = selectedPlan.id === plan.id;
-                    const face = PLAN_FACE[plan.id];
-                    return (
-                      <button
-                        key={plan.id}
-                        type="button"
-                        onClick={() => setSelectedPlan(plan)}
-                        className={`rounded-2xl px-4 py-3 text-left ${picked ? face.active : face.idle}`}
-                      >
-                        <p className="text-[15px] font-semibold text-[#F3F4F6]">{plan.label}</p>
-                        <p className={`mt-1 text-[18px] font-semibold ${face.price}`}>월 {plan.amount.toLocaleString("ko-KR")}원</p>
-                        <p className="mt-1 text-[12px] text-[#9CA3AF]">{plan.detail}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void begPass()}
-                  className="mt-3 w-full rounded-full bg-[rgba(226,232,240,0.08)] py-3 text-[15px] font-medium text-[#E2E8F0]"
-                >
-                  친구·가족에게 사용권 조르기
-                </button>
-                {begNote ? <p className="mt-2 text-center text-[12px] break-all text-[#9CA3AF]">{begNote}</p> : null}
-                <MinorConsent checked={adultOk} onChange={setAdultOk} light />
-                {payNote ? <p className="mt-2 text-center text-[12px] text-[#F5D061]">{payNote}</p> : null}
-                <button
-                  type="button"
-                  onClick={() => payPlan(selectedPlan)}
-                  className="mt-4 rounded-full bg-[#2DD4BF] py-3 text-[16px] font-semibold text-[#07090E]"
-                >
-                  구독 결제하기
-                </button>
-              </div>
-            </div>
-          ) : null}
-          <TossCheckout
-            orderPrefix=""
-            successUrl="/pricing/success"
-            failUrl="/pricing/fail"
-            plans={plansForAge(savedProfile?.ageGroup)}
-            amount={selectedPlan.amount}
-            buttonless
-            hidden={!planOpen}
-            onPayRef={bindPay}
-          />
           {exitHint ? <p className="pb-[max(12px,env(safe-area-inset-bottom))] text-center text-[12px] text-[#9CA3AF]">{exitHint}</p> : null}
-          {adOpen ? (
-            <InterstitialAdModal
-              onClose={closeAd}
-              onUpgrade={() => {
-                closeAd();
-                setPlanOpen(true);
-              }}
-            />
-          ) : null}
+          {adOpen ? <InterstitialAdModal onClose={closeAd} /> : null}
         </main>
     </>
   );
