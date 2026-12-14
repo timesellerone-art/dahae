@@ -23,7 +23,7 @@ import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { InAppCameraModal } from "@/components/InAppCameraModal";
-import { AI_REPORT_NOTE, LIFE_AFFILIATE_DISCLOSURE } from "@/lib/affiliate";
+import { AFFILIATE_DISCLOSURE, AI_REPORT_NOTE } from "@/lib/affiliate";
 
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
 
@@ -704,11 +704,13 @@ export function AdviceChat() {
     }
     if (!readUserProfile()) {
       pendingProfileSend.current = { raw: spoken, outbox: attachment };
+      setFollowUpLabel("");
       setProfileOpen(true);
       return;
     }
     if (!UNLIMITED_TEST_MODE && !paidPlan() && adFreeLeft() <= 0) {
       if (spoken) setDraft(spoken);
+      setFollowUpLabel("");
       setPlanOpen(true);
       return;
     }
@@ -980,18 +982,20 @@ export function AdviceChat() {
                   {chips.length ? (
                     <div className="mt-5 flex flex-wrap gap-2">
                       {chips.map((chip) => {
-                        const loadingChip = Boolean(busy && followUpLabel === chip);
+                        const loadingChip = followUpLabel === chip;
                         const attachChip = wantsUploadedFile(chip);
                         return (
                           <button
                             key={chip}
                             type="button"
-                            disabled={busy && !attachChip}
+                            disabled={(busy || Boolean(followUpLabel)) && !attachChip}
                             onClick={() => {
                               if (attachChip) {
                                 openCamera();
                                 return;
                               }
+                              if (busyRef.current) return;
+                              setFollowUpLabel(chip);
                               resultScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
                               void send(chip, null, true);
                             }}
@@ -1020,7 +1024,7 @@ export function AdviceChat() {
                       <a href={offer.href} target="_blank" rel="noopener noreferrer" className="block text-[15px] leading-snug font-medium break-keep text-[#2DD4BF]">
                         {offer.label}
                       </a>
-                      <p className="mt-2 text-[12px] leading-snug break-keep text-[#9CA3AF]">{offer.disclosure || LIFE_AFFILIATE_DISCLOSURE}</p>
+                      <p className="mt-2 text-[12px] leading-snug break-keep text-[#9CA3AF]">{offer.disclosure || AFFILIATE_DISCLOSURE}</p>
                     </div>
                   ))}
                   </div>

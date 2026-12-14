@@ -125,11 +125,17 @@ const CREDIT_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CREDIT_URL) ?? FAL
 const FALLBACK_INSURANCE_URL = "https://globalapi.adalba.co.kr/EQ8375GHTNKV";
 const FALLBACK_CAR_INSURANCE_URL = "https://globalapi.adalba.co.kr/L8LUJV8026EY";
 const FALLBACK_CAR_LEASE_URL = "https://dbdbdeep.com/ma/link.php?lncd=S00280503VC06129906R";
+const FALLBACK_RENTAL_URL = "https://dbdbdeep.com/ma/link.php?lncd=S00281433EC06139818A";
+const FALLBACK_DEBT_RELIEF_URL = "https://dbdbdeep.com/ma/link.php?lncd=S00282259RC06139862F";
+const FALLBACK_OFFICE_RENTAL_URL = "https://dbdbdeep.com/ma/link.php?lncd=S00282073WC06139872C";
 const FALLBACK_INTERNET_URL = "https://globalapi.adalba.co.kr/J6G74WC4VG5K";
 const FALLBACK_FINANCE_URL = "https://globalapi.adalba.co.kr/7HDDQS7M147N";
 const INSURANCE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_INSURANCE_URL) ?? FALLBACK_INSURANCE_URL;
 const CAR_INSURANCE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CAR_INSURANCE_URL) ?? FALLBACK_CAR_INSURANCE_URL;
 const CAR_LEASE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CAR_LEASE_URL) ?? FALLBACK_CAR_LEASE_URL;
+const RENTAL_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_RENTAL_URL) ?? FALLBACK_RENTAL_URL;
+const DEBT_RELIEF_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_DEBT_RELIEF_URL) ?? FALLBACK_DEBT_RELIEF_URL;
+const OFFICE_RENTAL_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_OFFICE_RENTAL_URL) ?? FALLBACK_OFFICE_RENTAL_URL;
 const INTERNET_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_INTERNET_URL) ?? FALLBACK_INTERNET_URL;
 const FINANCE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_FINANCE_URL) ?? FALLBACK_FINANCE_URL;
 
@@ -137,10 +143,8 @@ export type DocTopic = "insurance" | "auto" | "receipt" | "bill" | "quote" | "co
 
 export type AffiliateLink = { label: string; href: string; disclosure: string };
 
-export const FINANCE_AFFILIATE_DISCLOSURE =
-  "본 안내는 정보 제공 목적이며, 제휴사를 통해 일정 수수료를 제공받을 수 있습니다. 계약 전 상품설명서 및 약관을 반드시 확인하세요.";
-export const LIFE_AFFILIATE_DISCLOSURE =
-  "이 안내는 제휴 마케팅 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
+export const AFFILIATE_DISCLOSURE =
+  "본 안내는 정보 제공 목적이며, 제휴사를 통해 일정 수수료를 제공받을 수 있습니다.";
 export const AI_REPORT_NOTE = "본 분석 결과는 AI 참고용 요약이며 법적·금융적 효력을 갖지 않습니다.";
 
 export function documentTopic(text: string): DocTopic {
@@ -154,19 +158,29 @@ export function documentTopic(text: string): DocTopic {
   return "";
 }
 
-type OfferCode = "MOVING" | "HOME_SERVICE" | "TRAVEL" | "BUSINESS" | "CREDIT" | "CAR_INSURANCE" | "INSURANCE" | "INTERNET" | "FINANCE" | "CAR_LEASE";
+type OfferCode = "MOVING" | "HOME_SERVICE" | "TRAVEL" | "BUSINESS" | "DEBT_RELIEF" | "CREDIT" | "CAR_INSURANCE" | "INSURANCE" | "INTERNET" | "FINANCE" | "CAR_LEASE" | "RENTAL" | "OFFICE_RENTAL";
 
-const OFFER_META: Record<OfferCode, { url: string | null; label: string; finance: boolean }> = {
-  MOVING: { url: MOVING_URL, label: "👉 포장이사 무료 견적 비교하기", finance: false },
-  HOME_SERVICE: { url: HOME_SERVICE_URL, label: "👉 전문가 무료 견적 받아보기", finance: false },
-  TRAVEL: { url: TRAVEL_URL, label: "👉 항공·숙박 최저가 한눈에 비교", finance: false },
-  BUSINESS: { url: BUSINESS_URL, label: "👉 사업자 공동인증서 빠른 발급", finance: false },
-  CREDIT: { url: CREDIT_URL, label: "👉 내 신용점수·카드 혜택 무료 확인", finance: true },
-  CAR_INSURANCE: { url: CAR_INSURANCE_URL, label: "👉 내 자동차보험료·다이렉트 견적 비교", finance: true },
-  INSURANCE: { url: INSURANCE_URL, label: "👉 내 보험료·보장 내역 무료 비교하기", finance: true },
-  INTERNET: { url: INTERNET_URL, label: "👉 인터넷·TV 가입 사은품·요금 무료 비교", finance: false },
-  FINANCE: { url: FINANCE_URL, label: "👉 기업·사업자 맞춤 재무설계 무료 상담", finance: true },
-  CAR_LEASE: { url: CAR_LEASE_URL, label: "👉 장기렌트·리스 20개 업체 최저가 비교 (계약기간 48개월·선납금 30% 조건 기준)", finance: false },
+const OFFER_META: Record<OfferCode, { url: string | null; label: string }> = {
+  MOVING: { url: MOVING_URL, label: "👉 포장이사 무료 견적 비교하기" },
+  HOME_SERVICE: { url: HOME_SERVICE_URL, label: "👉 전문가 무료 견적 받아보기" },
+  TRAVEL: { url: TRAVEL_URL, label: "👉 항공·숙박 최저가 한눈에 비교" },
+  BUSINESS: { url: BUSINESS_URL, label: "👉 사업자 공동인증서 빠른 발급" },
+  DEBT_RELIEF: { url: DEBT_RELIEF_URL, label: "👉 개인회생·파산·채무조정 무료 법률 상담 신청" },
+  CREDIT: { url: CREDIT_URL, label: "👉 내 신용점수·카드 혜택 무료 확인" },
+  CAR_INSURANCE: { url: CAR_INSURANCE_URL, label: "👉 내 자동차보험료·다이렉트 견적 비교" },
+  INSURANCE: { url: INSURANCE_URL, label: "👉 내 보험료·보장 내역 무료 비교하기" },
+  INTERNET: { url: INTERNET_URL, label: "👉 인터넷·TV 가입 사은품·요금 무료 비교" },
+  FINANCE: { url: FINANCE_URL, label: "👉 기업·사업자 맞춤 재무설계 무료 상담" },
+  CAR_LEASE: { url: CAR_LEASE_URL, label: "👉 장기렌트·리스 20개 업체 최저가 비교 (계약기간 48개월·선납금 30% 조건 기준)" },
+  RENTAL: { url: RENTAL_URL, label: "👉 정수기·가전 렌탈 혜택 및 견적 확인" },
+  OFFICE_RENTAL: { url: OFFICE_RENTAL_URL, label: "👉 사무용 복합기·프린터 렌탈 무료 견적 비교 (제주·도서 제외)" },
+};
+
+const FIXED_SUBID: Partial<Record<OfferCode, string>> = {
+  CAR_LEASE: "obra_car_lease",
+  RENTAL: "obra_rental",
+  DEBT_RELIEF: "obra_debt_relief",
+  OFFICE_RENTAL: "obra_office_rental",
 };
 
 function trackingKey(url: string): string | null {
@@ -190,7 +204,7 @@ function tracked(url: string, code: OfferCode, docType: string): string {
   const queryAt = base.indexOf("?");
   const path = queryAt >= 0 ? base.slice(0, queryAt) : base;
   const params = new URLSearchParams(queryAt >= 0 ? base.slice(queryAt + 1) : "");
-  if (!params.has(key)) params.set(key, code === "CAR_LEASE" ? "obra_car_lease" : `obra_${code.toLowerCase()}_${docType}`);
+  if (!params.has(key)) params.set(key, FIXED_SUBID[code] ?? `obra_${code.toLowerCase()}_${docType}`);
   const query = params.toString();
   return query ? `${path}?${query}${hash}` : `${path}${hash}`;
 }
@@ -223,9 +237,13 @@ const INSURANCE_WORDS = ["보험", "실손", "실비", "실손보험", "실비�
 const INSURANCE_EXCLUDE_WORDS = ["종신보험", "정기보험", "연금보험", "연금저축", "저축보험", "변액보험"];
 const INTERNET_WORDS = ["인터넷", "인터넷가입", "인터넷설치", "인터넷변경", "인터넷약정", "약정만료", "초고속인터넷", "기가인터넷", "와이파이", "공유기", "IPTV", "인터넷티비", "인터넷TV", "통신사", "통신비", "통신요금", "통신요금명세서", "결합할인", "가족결합", "위약금", "KT인터넷", "SK브로드밴드", "SKB", "LG유플러스", "LGU+", "인터넷사은품"];
 const FINANCE_WORDS = ["기업재무설계", "법인재무설계", "사업자재무설계", "법인컨설팅", "기업컨설팅", "가지급금", "이익잉여금", "가업승계", "법인전환", "정책자금", "기업자금", "운전자금", "시설자금", "중소기업자금", "법인세", "법인세절세", "사업자절세", "퇴직연금", "임원퇴직금", "경영인정기보험", "법인보험", "재무제표", "손익계산서", "재무상태표", "대차대조표", "재무분석"];
-const CAR_LEASE_WORDS = ["자동차리스", "차량리스", "장기렌트", "장기렌트카", "신차장기렌트", "신차리스", "법인리스", "개인사업자리스", "운용리스", "금융리스", "리스견적", "장기렌트견적", "리스승계", "렌트승계", "렌트몰"];
+const CAR_LEASE_WORDS = ["자동차리스", "차량리스", "장기렌트", "장기렌트카", "신차장기렌트", "신차리스", "신차렌트", "법인리스", "개인사업자리스", "운용리스", "금융리스", "리스견적", "장기렌트견적", "리스승계", "렌트승계", "렌트몰"];
+const RENTAL_WORDS = ["정수기", "정수기렌탈", "가전렌탈", "가전제품렌탈", "렌탈료", "렌탈약정", "약정만료", "공기청정기", "비데", "안마의자", "매트리스렌탈", "음식물처리기", "의류관리기", "스타일러", "에어드레서", "식기세척기", "얼음정수기", "직수정수기", "코웨이", "SK매직", "쿠쿠", "청호나이스", "웰스", "루헨스", "현대큐밍", "빌리조"];
+const RENTAL_GENERIC_WORDS = ["렌탈료", "렌탈약정", "약정만료"];
+const DEBT_RELIEF_WORDS = ["개인회생", "개인파산", "파산신청", "회생신청", "채무조정", "채무탕감", "빚탕감", "신용회복", "신용회복위원회", "워크아웃", "연체", "연체독촉", "독촉장", "지급명령", "압류", "가압류", "추심", "채권추심", "원리금감면", "법무법인성진"];
+const OFFICE_RENTAL_WORDS = ["복합기", "복합기렌탈", "복합기임대", "사무실복합기", "컬러복합기", "레이저복합기", "프린터", "프린터렌탈", "프린터임대", "사무기기", "사무기기렌탈", "토너", "출력기", "JASOLUTION"];
 const CAR_LEASE_BLOCK_WORDS = ["전기차", "아이오닉", "EV6", "EV9", "테슬라", "모델Y", "모델3"];
-const OFFER_ORDER: OfferCode[] = ["TRAVEL", "MOVING", "HOME_SERVICE", "BUSINESS", "CREDIT", "CAR_INSURANCE", "INSURANCE", "INTERNET", "FINANCE", "CAR_LEASE"];
+const OFFER_ORDER: OfferCode[] = ["TRAVEL", "MOVING", "HOME_SERVICE", "BUSINESS", "DEBT_RELIEF", "CREDIT", "CAR_INSURANCE", "INSURANCE", "INTERNET", "FINANCE", "CAR_LEASE", "RENTAL", "OFFICE_RENTAL"];
 
 function squash(text: string): string {
   return text.replace(/\s+/g, "").toLowerCase();
@@ -252,17 +270,24 @@ function matchCodes(source: string): OfferCode[] {
   if (!squash(source)) return [];
   const found: OfferCode[] = [];
   const carLease = hasAny(source, CAR_LEASE_WORDS);
+  const officeRental = hasAny(source, OFFICE_RENTAL_WORDS);
+  const debtRelief = hasAny(source, DEBT_RELIEF_WORDS);
+  const rentalSpecific = RENTAL_WORDS.filter((word) => !RENTAL_GENERIC_WORDS.includes(word));
+  const rental = hasAny(source, rentalSpecific) || (hasAny(source, RENTAL_GENERIC_WORDS) && !carLease && !officeRental);
   if (hasAny(source, MOVING_WORDS)) found.push("MOVING");
   if (hasAny(source, HOME_WORDS)) found.push("HOME_SERVICE");
   if (hasAny(source, TRAVEL_WORDS) && !(carLease && !hasAny(source, TRAVEL_WORDS.filter((word) => word !== "렌터카" && word !== "렌트카")))) found.push("TRAVEL");
   if (hasAny(source, BUSINESS_WORDS)) found.push("BUSINESS");
-  if (hasAny(source, CREDIT_WORDS)) found.push("CREDIT");
+  if (debtRelief) found.push("DEBT_RELIEF");
+  if (hasAny(source, CREDIT_WORDS) && !debtRelief) found.push("CREDIT");
   const carInsurance = hasAny(source, CAR_INSURANCE_WORDS);
   if (carInsurance) found.push("CAR_INSURANCE");
   if (!carInsurance && mentionsInsurance(source)) found.push("INSURANCE");
   if (hasAny(source, INTERNET_WORDS)) found.push("INTERNET");
   if (hasAny(source, FINANCE_WORDS)) found.push("FINANCE");
   if (carLease) found.push("CAR_LEASE");
+  if (rental) found.push("RENTAL");
+  if (officeRental) found.push("OFFICE_RENTAL");
   return found;
 }
 
@@ -290,7 +315,7 @@ export function documentAffiliateOffers(text: string, hint?: string | null, user
     links.push({
       label: meta.label,
       href,
-      disclosure: meta.finance ? FINANCE_AFFILIATE_DISCLOSURE : LIFE_AFFILIATE_DISCLOSURE,
+      disclosure: AFFILIATE_DISCLOSURE,
     });
   }
   return links;
