@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, Settings, Volume2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
 import { getCurrentPosition, requestSolve, SolveError } from "@/lib/client-api";
 import { useDahaeStack } from "@/lib/dahae-history";
 import { readPendingShare, sharedText } from "@/lib/share-client";
@@ -23,7 +23,6 @@ import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { MinorConsent } from "@/components/minor-consent";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { InAppCameraModal } from "@/components/InAppCameraModal";
-import { compressCaptureFile } from "@/lib/image";
 import { AI_REPORT_NOTE, LIFE_AFFILIATE_DISCLOSURE } from "@/lib/affiliate";
 
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
@@ -180,13 +179,10 @@ export function AdviceChat() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Bubble[]>([]);
-  const [shot, setShot] = useState<Shot | null>(null);
-  const [fileQueue, setFileQueue] = useState<Shot[]>([]);
   const [place, setPlace] = useState<AdviceLocation | null>(null);
   const [dots, setDots] = useState(FREE_DAILY_LIMIT);
   const [planOpen, setPlanOpen] = useState(false);
   const [upgradeNote, setUpgradeNote] = useState("");
-  const homeFileRef = useRef<HTMLInputElement>(null);
   const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan>(PLAN_CARDS[1]);
   const [begNote, setBegNote] = useState("");
   const [lockNote, setLockNote] = useState("");
@@ -262,13 +258,21 @@ export function AdviceChat() {
   const sendRef = useRef<(raw: string, attachment?: Outbox | null) => Promise<void>>(async () => {});
   placeRef.current = place;
   const showingResult = messages.some((item) => item.role === "assistant");
-  useDahaeStack(showingResult ? ["result"] : [], (id) => {
+  useDahaeStack(cameraOpen ? ["camera"] : showingResult ? ["result"] : [], (id) => {
+    if (id === "camera") setCameraOpen(false);
     if (id === "result") resetChat();
   }, () => {
     setExitHint("뒤로 가기를 한 번 더 누르면 종료됩니다");
     window.clearTimeout(exitTimer.current);
     exitTimer.current = window.setTimeout(() => setExitHint(""), 2500);
   });
+
+  useEffect(() => {
+    if (!cameraOpen) return;
+    const current = (window.history.state ?? {}) as Record<string, unknown>;
+    if (current.view === "camera") return;
+    window.history.pushState({ ...current, view: "camera" }, "");
+  }, [cameraOpen]);
 
   function locate(): Promise<AdviceLocation | null> {
     if (placeRef.current) return Promise.resolve(placeRef.current);
@@ -429,40 +433,6 @@ export function AdviceChat() {
     setPlanOpen(true);
   }
 
-  async function onHomeFile(event: ChangeEvent<HTMLInputElement>) {
-    const files = [...(event.target.files ?? [])];
-    event.target.value = "";
-    if (!files.length || busy) return;
-    const pdf = files.find((item) => item.type === "application/pdf" || item.name.toLowerCase().endsWith(".pdf"));
-    if (pdf) {
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result ?? ""));
-        reader.onerror = () => reject(new Error("read"));
-        reader.readAsDataURL(pdf);
-      });
-      const pdfBase64 = data.split(",")[1] ?? "";
-      if (pdfBase64) void send("이 서류의 핵심과 주의할 조항만 짚어줘", { photos: [], pdfBase64 });
-      return;
-    }
-    const images = files.filter((item) => item.type.startsWith("image/"));
-    if (!images.length) return;
-    const room = Math.max(0, 5 - fileQueue.length);
-    const next: Shot[] = [];
-    for (const file of images.slice(0, room)) {
-      const photo = await compressCaptureFile(file);
-      if (photo) next.push(photo);
-    }
-    if (next.length) setFileQueue((prev) => [...prev, ...next].slice(0, 5));
-  }
-
-  function analyzeFiles() {
-    if (!fileQueue.length || busy) return;
-    const photos = fileQueue.slice(0, 5);
-    setFileQueue([]);
-    void send(draft.trim() || PHOTO_PROMPT, { photos });
-  }
-
   function beginHearing() {
     if (hearingLive.current) return;
     hearingLive.current = true;
@@ -494,8 +464,6 @@ export function AdviceChat() {
     endHearing();
     setMessages([]);
     setDraft("");
-    setShot(null);
-    setFileQueue([]);
     setShareNote("");
     setBusy(false);
   }
@@ -651,6 +619,15 @@ export function AdviceChat() {
     setCameraOpen(true);
   }
 
+  function closeCamera() {
+    const state = window.history.state as { view?: string } | null;
+    if (state?.view === "camera") {
+      window.history.back();
+      return;
+    }
+    setCameraOpen(false);
+  }
+
   function clearOrbPress() {
     window.clearTimeout(orbPress.current.timer);
     orbPress.current.timer = 0;
@@ -696,7 +673,7 @@ export function AdviceChat() {
 
   async function send(raw: string, attachment?: Outbox | null) {
     const spoken = raw.trim();
-    const photos = (attachment?.photos ?? (shot ? [shot] : [])).slice(0, 5);
+    const photos = (attachment?.photos ?? []).slice(0, 5);
     const pdfBase64 = attachment?.pdfBase64;
     const image = photos[0] ?? null;
     if ((!spoken && !image && !pdfBase64) || busy) return;
@@ -726,7 +703,6 @@ export function AdviceChat() {
     const history: ChatTurn[] = messages.slice(-12).map((message) => ({ role: message.role, text: message.text }));
     setMessages((current) => [...current, { role: "user", text: attached ? `${shown}\n${attached}` : shown }]);
     setDraft("");
-    setShot(null);
     setBusy(true);
     try {
       const gps = await getCurrentPosition().catch(() => null);
@@ -875,7 +851,7 @@ export function AdviceChat() {
             <div className="flex min-h-full flex-col items-center justify-center px-6 py-8">
               <button
                 type="button"
-                aria-label="탭하여 촬영, 길게 눌러 말하기"
+                aria-label="탭하여 촬영 및 사진·PDF 첨부, 길게 눌러 말하기"
                 onPointerDown={onOrbPointerDown}
                 onPointerUp={onOrbPointerUp}
                 onPointerCancel={onOrbPointerCancel}
@@ -898,40 +874,9 @@ export function AdviceChat() {
                   <p className={`${voicing ? "mt-3" : "mt-5"} max-w-sm text-center text-sm text-white/75`}>{heard || "듣고 있어요"}</p>
                 </>
               ) : (
-                <p className="mt-5 text-center text-xs text-white/40">{statusText || "탭하여 촬영 · 꾹 눌러 말하기"}</p>
+                <p className="mt-5 text-center text-xs text-white/40">{statusText || "탭하여 촬영 및 사진·PDF 첨부 · 꾹 눌러 말하기"}</p>
               )}
-              <input ref={homeFileRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" onChange={(event) => void onHomeFile(event)} />
-              <button type="button" onClick={() => homeFileRef.current?.click()} className="mt-4 max-w-full px-4 text-center text-[13px] font-medium text-[#7CE0C3]">
-                사진·PDF 첨부
-              </button>
-              {fileQueue.length ? (
-                <div className="mt-4 flex w-full max-w-[320px] flex-col items-center gap-3">
-                  <div className="flex w-full flex-wrap justify-center gap-2">
-                    {fileQueue.map((photo, index) => (
-                      <div key={`${photo.base64.slice(0, 24)}-${index}`} className="relative h-14 w-14 shrink-0">
-                        <img src={`data:${photo.mimeType};base64,${photo.base64}`} alt={`${index + 1}번째 사진`} className="h-14 w-14 rounded-lg object-cover" />
-                        <button
-                          type="button"
-                          aria-label={`${index + 1}번째 사진 빼기`}
-                          onClick={() => setFileQueue((current) => current.filter((_, item) => item !== index))}
-                          className="absolute top-0.5 right-0.5 grid h-5 w-5 place-items-center rounded-full bg-black text-[11px] text-white"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13px] text-white/70">{fileQueue.length}/5장</span>
-                    <button type="button" onClick={analyzeFiles} disabled={busy} className="rounded-full bg-[#2DD4BF] px-4 py-2 text-[14px] font-semibold text-[#07090E] disabled:opacity-60">
-                      {fileQueue.length}장 분석
-                    </button>
-                  </div>
-                  <p className="text-center text-[12px] text-white/45">촬영과 같이 최대 5장까지 담고 분석을 눌러 주세요</p>
-                </div>
-              ) : null}
               <p className="mt-2 max-w-full px-4 text-center text-[11px] leading-snug break-keep text-[#9CA3AF]">분석 후 원본 즉시 파기 · 개인정보 비저장</p>
-              {shot ? <p className="mt-4 text-[12px] text-[#9CA3AF]">사진이 첨부됐어요</p> : null}
             </div>
             ) : (
             <div className="mx-auto flex w-full max-w-[420px] flex-col px-6 pt-4 pb-10">
@@ -1044,9 +989,9 @@ export function AdviceChat() {
           {cameraOpen ? (
             <InAppCameraModal
               allowMulti
-              onClose={() => setCameraOpen(false)}
+              onClose={closeCamera}
               onCapture={(bundle) => {
-                setCameraOpen(false);
+                closeCamera();
                 const prompt = bundle.pdfBase64 ? "이 서류의 핵심과 주의할 조항만 짚어줘" : draft.trim() || PHOTO_PROMPT;
                 void send(prompt, { photos: bundle.photos, pdfBase64: bundle.pdfBase64 });
               }}
