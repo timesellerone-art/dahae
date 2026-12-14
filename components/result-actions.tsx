@@ -8,7 +8,7 @@ import {
   messageDraftFromText,
 } from "@/lib/result-actions";
 
-export function ResultActions({ source }: { source: string }) {
+export function ResultActions({ source, draftSource, contractDocument = false }: { source: string; draftSource?: string; contractDocument?: boolean }) {
   const [events, setEvents] = useState<ReturnType<typeof calendarEventsFromText>>([]);
   const [draft, setDraft] = useState<ReturnType<typeof messageDraftFromText>>(null);
   const [copyState, setCopyState] = useState<"" | "ok" | "fail">("");
@@ -16,9 +16,9 @@ export function ResultActions({ source }: { source: string }) {
   useEffect(() => {
     const now = new Date();
     setEvents(calendarEventsFromText(source, now));
-    setDraft(messageDraftFromText(source, now));
+    setDraft(messageDraftFromText(draftSource ?? "", now, contractDocument));
     setCopyState("");
-  }, [source]);
+  }, [source, draftSource, contractDocument]);
 
   useEffect(() => {
     if (!copyState) return;
@@ -75,7 +75,7 @@ export function ResultActions({ source }: { source: string }) {
   );
 }
 
-function copyWithSelection(text: string): boolean {
+export function copyWithSelection(text: string): boolean {
   const selection = document.getSelection();
   const saved = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
   const area = document.createElement("textarea");

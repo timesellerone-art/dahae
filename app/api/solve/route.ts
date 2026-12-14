@@ -362,6 +362,7 @@ export async function POST(request: Request) {
     model: string,
     usedImage: boolean,
     seen?: { title?: string; itemName?: string },
+    basis?: { documentText?: string; contractDocument?: boolean },
   ) => {
     const category = normalizeCategory(text, usedImage, {
       title: seen?.title ?? result.displayTitle,
@@ -417,7 +418,8 @@ export async function POST(request: Request) {
     const quotaAfter = await describeQuota(deviceId, claimedPlan);
     locked.displayBody = maskPersonalIds(locked.displayBody);
     locked.summarySpeech = maskPersonalIds(locked.summarySpeech);
-    const offers = documentAffiliateOffers(locked.displayBody, locked.docHint, text);
+    const documentText = basis?.documentText?.trim() ?? "";
+    const offers = documentAffiliateOffers(documentText, undefined, text);
     const riskCount = countRiskPoints(locked.displayBody);
     if (previewLocked) {
       const cut = locked.displayBody.search(/\n\s*2[).]/);
@@ -432,6 +434,8 @@ export async function POST(request: Request) {
       affiliateOffers: offers,
       lockedPreview: previewLocked,
       riskCount,
+      draftBasis: [text, documentText].filter(Boolean).join("\n").slice(0, 8000),
+      draftDocument: Boolean(basis?.contractDocument),
     });
   };
 
@@ -556,7 +560,10 @@ export async function POST(request: Request) {
           action_query: answered.actionQuery || answered.actionKeyword,
           secondary_action_type: answered.secondaryType,
           secondary_action_query: answered.secondaryQuery,
-        }, answered.model, hasImage);
+        }, answered.model, hasImage, undefined, {
+          documentText: pdfText,
+          contractDocument: Boolean((pdfText || hasImage) && /^(contract|bill)$/.test(answered.docHint || "")),
+        });
       if (body.stream) {
         const encoder = new TextEncoder();
         const stream = new ReadableStream({

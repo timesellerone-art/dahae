@@ -264,7 +264,9 @@ function hasWord(source: string, word: string): boolean {
   return q.includes(token);
 }
 
-const WELFARE_ADMIN = /정부지원금|정부지원|바우처|문화누리|장학금|복지급여|청소년|10대|주민센터|복지로|복지카드|국민행복카드|기초연금|기초생활|노인연금/;
+const WELFARE_ADMIN = /정부지원금|정부지원|바우처|문화누리|장학금|복지급여|청소년|10대|주민센터|복지로|복지카드|국민행복카드|기초연금|기초생활|노인연금|월세지원|특별지원/;
+const KINFA_SOLO_WORDS = ["햇살론", "버팀목", "디딤돌", "정책자금", "미소금융", "정부지원대출", "청년전세대출"];
+const KINFA_DEBT_WORDS = ["연체", "독촉", "개인회생", "파산"];
 const GOVERNMENT_CARD = /문화누리카드|문화누리|복지카드|국민행복카드/g;
 
 function withoutPublicLoan(source: string): string {
@@ -276,6 +278,17 @@ function blocksAffiliate(text: string): boolean {
   if (!q || !WELFARE_ADMIN.test(q)) return false;
   const travelVoucher = /바우처/.test(q) && /호텔|항공|숙박|여행|펜션|리조트/.test(q) && !/문화누리|복지|장학|청소년|주민센터|복지로|정부지원|10대|국민행복/.test(q);
   return !travelVoucher;
+}
+
+function kinfaSolo(query: string): AffiliateLink[] | null {
+  if (!query || !hasAny(query, KINFA_SOLO_WORDS)) return null;
+  if (!hasAny(query, KINFA_DEBT_WORDS)) return [PUBLIC_LOAN_LINK];
+  const href = offerHref("DEBT_RELIEF", docSlug(query));
+  if (!href) return [PUBLIC_LOAN_LINK];
+  return [
+    { label: OFFER_META.DEBT_RELIEF.label, href, disclosure: AFFILIATE_DISCLOSURE },
+    PUBLIC_LOAN_LINK,
+  ];
 }
 
 function creditSource(source: string): string {
@@ -323,6 +336,8 @@ export function documentAffiliateOffers(text: string, hint?: string | null, user
   const body = compact(`${hint || ""}\n${text}`);
   const plainQuery = squash(query);
   const insuranceBlocked = Boolean(query) && hasAny(query, INSURANCE_EXCLUDE_WORDS) && !mentionsInsurance(query);
+  const solo = kinfaSolo(query);
+  if (solo) return solo;
   if (blocksAffiliate(query)) return [];
   const queryLoan = hasAny(query, PUBLIC_LOAN_WORDS);
   let fromQuery = true;
@@ -337,6 +352,7 @@ export function documentAffiliateOffers(text: string, hint?: string | null, user
     chosen = matchCodes(body);
   }
   if (insuranceBlocked) chosen = chosen.filter((code) => code !== "INSURANCE");
+  if (hasWord(query, "보조금")) chosen = chosen.filter((code) => code !== "CREDIT");
   if (hasAny(`${query}\n${body}`, CAR_LEASE_BLOCK_WORDS)) chosen = chosen.filter((code) => code !== "CAR_LEASE");
   if (/제주/.test(squash(`${query}\n${body}`))) chosen = chosen.filter((code) => code !== "OFFICE_RENTAL");
   const focus = fromQuery ? query : body;

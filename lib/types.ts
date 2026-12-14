@@ -107,6 +107,8 @@ export interface SolveResult {
   affiliateOffers?: { label: string; href: string; disclosure?: string; official?: boolean }[];
   lockedPreview?: boolean;
   riskCount?: number;
+  draftBasis?: string;
+  draftDocument?: boolean;
 }
 
 export interface ChatTurn {

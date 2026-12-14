@@ -100,6 +100,8 @@ type Bubble = {
   affiliateOffers?: { label: string; href: string; disclosure?: string; official?: boolean }[];
   lockedPreview?: boolean;
   riskCount?: number;
+  draftBasis?: string;
+  draftDocument?: boolean;
   speech?: string;
   photo?: Shot;
   noteSaved?: boolean;
@@ -153,6 +155,8 @@ function adviceReply(result: {
   affiliateOffers?: { label: string; href: string; disclosure?: string; official?: boolean }[];
   lockedPreview?: boolean;
   riskCount?: number;
+  draftBasis?: string;
+  draftDocument?: boolean;
 }): Bubble {
   const lane = result.lane ?? "general";
   const text = plainAnswer(result.displayBody || result.summarySpeech || "");
@@ -174,6 +178,8 @@ function adviceReply(result: {
     affiliateOffers: (result.affiliateOffers ?? []).filter((item) => item.href && /^https:\/\//i.test(item.href)).slice(0, 2),
     lockedPreview: Boolean(result.lockedPreview),
     riskCount: result.riskCount,
+    draftBasis: result.draftBasis,
+    draftDocument: Boolean(result.draftDocument),
     speech: spoken,
   };
 }
@@ -802,22 +808,19 @@ export function AdviceChat() {
   const actionsReady = !streamOpen;
 
   const chips = (latest?.followUps?.length ? latest.followUps : latest?.quickReplies ?? []).slice(0, 3);
-  const actionSource = (() => {
-    if (!latest?.text) return "";
-    const visible = preview ? preview.open : latest.text;
-    let asked = "";
+  const askedText = (() => {
+    if (!latest) return "";
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i] !== latest) continue;
       for (let j = i - 1; j >= 0; j -= 1) {
-        if (messages[j].role === "user") {
-          asked = messages[j].text;
-          break;
-        }
+        if (messages[j].role === "user") return messages[j].text;
       }
       break;
     }
-    return `${asked}\n${visible}`.trim();
+    return "";
   })();
+  const actionSource = latest?.text ? `${askedText}\n${preview ? preview.open : latest.text}`.trim() : "";
+  const draftSource = (latest?.draftBasis || askedText).trim();
   const statusText = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : busy ? "답변을 준비하고 있어요..." : "");
   const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
   const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
@@ -826,7 +829,11 @@ export function AdviceChat() {
 
   function handleToggleSpeak() {
     const spoken = latest?.speech || latest?.text;
-    if (typeof window === "undefined" || !window.speechSynthesis || !spoken) return;
+    if (typeof window === "undefined" || !spoken) return;
+    if (!window.speechSynthesis) {
+      setVoiceNote("이 브라우저에서는 음성 읽기를 지원하지 않아요.");
+      return;
+    }
     if (isSpeaking) {
       window.speechSynthesis.cancel();
       setIsSpeaking(false);
@@ -1001,7 +1008,7 @@ export function AdviceChat() {
                       />
                     </button>
                   </div>
-                  {actionsReady && actionSource ? <ResultActions source={actionSource} /> : null}
+                  {actionsReady && (actionSource || draftSource) ? <ResultActions source={actionSource} draftSource={draftSource} contractDocument={Boolean(latest?.draftDocument)} /> : null}
                   {actionsReady && chips.length ? (
                     <div className="mt-5 flex flex-wrap gap-2">
                       {chips.map((chip) => {

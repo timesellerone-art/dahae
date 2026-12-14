@@ -43,7 +43,7 @@ reply 본문은 핵심만 간결하고 명확하게 4~6줄 이내로 즉시 답�
 사용자에게 보이는 마지막 출력은 도구 호출이 아닌 JSON 객체 하나만 쓴다. 다른 말, 코드펜스는 붙이지 않는다.
 {"reply":"본문","speech":"","lane":"general","quickReplies":["후속1","후속2","후속3"],"followUps":["후속1","후속2","후속3"],"actionCard":null,"updatedProfile":{},"action_type":null,"action_query":null,"action_keyword":null,"secondary_action_type":null,"secondary_action_query":null}
 reply는 이번 질문에 대한 문장만 담는다. 학습 문제와 상품·장소 추천이 아니면 짧게 답한다. 상품 추천, 사물 사진, 카페·식당·장소 추천은 도구를 호출하지 말고 바로 JSON으로 답한다. followUps는 탭하면 그대로 다음 질문이 되는 짧은 선택지다. 최종 JSON마다 followUps는 문자열 3개여야 하고 비우면 안 된다. quickReplies에는 followUps와 같은 3개를 넣어라. 3개 중 최소 1개는 서류 촬영·PDF 첨부 또는 금액·조건의 상세 확인으로 이어지는 실용적 질문이다. 예: "해지환급금 예시표 사진 올려서 분석하기", "가입 시점별 해지 공제율 확인하기". followUps와 reply에 특정 병원, 호텔, 업체 고유명사는 넣지 마라. updatedProfile은 빈 객체로 둔다.
-이번 질문이 글만 있고 사진·PDF가 없으며, 보험·해지환급금·실손 청구·세금계산서·임대차 계약·통신비·영수증·고지서·대출·법인세 절세·재무제표처럼 서류가 있어야 금액과 조건이 정확해지는 주제면, 일반 원칙만 말하고 끝내지 마라. reply 마지막 문단은 올릴 서류 이름을 구체적으로 짚어 이렇게 안내한다. "보험증권, 해지환급금 예시표, 재무제표, 영수증, 계약서를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다." 서류 이름은 이번 질문에 맞게 바꿔라. 날씨·번역·잡담처럼 서류가 필요 없는 질문에는 이 문단을 넣지 마라.
+지원금, 햇살론, 대출 조건, 견적, 비교, 자격 질문에는 서류 목록을 붙이지 마라. "보험증권, 해지환급금 예시표, 영수증, 계약서"를 한 문장에 묶지 마라. 사용자가 질문에서 이미 말한 서류가 있을 때만 그 서류 이름을 한 줄로 안내한다.
 이사, 인테리어, 청소, 수리, 항공, 숙박, 사업자, 신용카드, 할부, 리볼빙, 연회비, 신용점수, 보험, 인터넷, 기업 재무, 자동차보험, 장기렌트, 가전 렌탈, 연체, 회생, 파산, 복합기처럼 돈이나 계약이 걸린 질문이면 reply 맨 끝에 지금 확인할 금액·조건·서류를 1~2줄만 덧붙여라. 할인율, 확정 최저가, 무조건 절감처럼 과장하거나 할인으로 오인되는 말은 쓰지 마라.
 action_type은 place, video, none 중 하나다. 상품 비교에도 쇼핑 버튼은 만들지 말고 action_type은 none, action_query와 action_keyword는 빈 문자열이다. place면 action_keyword는 상호명만, action_query는 그 매장 주소에서 뽑은 시·군·구와 상호명이다. 사용자 GPS 시·도를 붙이지 마라. 순위 꼬리표는 본문에 쓰지 마라. video면 둘 다 핵심 동작 검색어다. none이면 둘 다 빈 문자열이다. "상황에 따라 다릅니다", "주변 가게를 찾아보세요"로 끝내지 마라. 좌표와 지역명이 없으면 동네를 만들지 마라.
 ${PRODUCT_RECOMMEND_RULE}
@@ -117,13 +117,22 @@ function dropFalseLink(reply: string, card: AdviceActionCard | null): string {
 const DOC_ASK = /보험|해지|환급|실손|실비|청구|세금계산서|계산서|임대차|전세|월세|계약|통신비|통신\s*요금|영수증|증권|고지서|약관|진료비|대출|부가세|연말정산|급여|원천|공과금|위약금|명세서|보증금|법인세|절세|재무제표|손익계산서|재무상태표|대차대조표|가지급금|이익잉여금|가업승계|법인전환|정책자금|운전자금|시설자금|법인보험|경영인정기|재무분석/;
 
 function documentInvite(text: string): string {
-  if (/해지|환급|종신/.test(text)) return "보험증권이나 해지환급금 예시표를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
-  if (/실손|실비|청구|진료/.test(text)) return "보험증권, 진료비 영수증, 청구 서류를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
   if (/재무제표|손익|대차대조|가지급|이익잉여|법인세|절세|법인전환|가업승계|정책자금|운전자금|법인보험|경영인정기/.test(text)) return "재무제표, 손익계산서, 법인세 신고 자료를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
-  if (/세금|계산서|부가세/.test(text)) return "세금계산서나 부가세 자료를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
-  if (/임대|전세|월세|계약/.test(text)) return "임대차 계약서나 관련 특약 서류를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
-  if (/통신/.test(text)) return "통신요금 명세서나 약정 안내문을 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
-  return "해당 서류(보험증권, 해지환급금 예시표, 영수증, 계약서 등)를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/세금계산서|부가세/.test(text)) return "세금계산서나 부가세 자료를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/임대차|전세|월세/.test(text)) return "임대차 계약서나 관련 특약 서류를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/통신|인터넷/.test(text)) return "통신요금 명세서나 약정 안내문을 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/실손|실비|진료/.test(text)) return "보험증권, 진료비 영수증, 청구 서류를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  if (/보험증권|해지환급|종신보험|암보험|실손/.test(text)) return "보험증권이나 해지환급금 예시표를 촬영하거나 PDF로 올려주시면 정확한 금액과 핵심 조건을 바로 계산·분석해 드릴 수 있습니다.";
+  return "";
+}
+
+function stripUnaskedDocs(reply: string, userText: string): string {
+  if (/보험증권|해지환급|영수증|계약서|고지서|재무제표|명세서/.test(userText)) return reply;
+  return reply
+    .replace(/[^\n]*해지환급금 예시표[^\n]*/g, "")
+    .replace(/[^\n]*해당 서류\(보험증권[^\n]*/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function fallbackFollowUps(text: string): string[] {
@@ -317,8 +326,9 @@ function shapeAdvice(
   if (!reply) return null;
   const followUps = ensureFollowUps(parsed.followUps, parsed.quickReplies, gate.userText);
   const suggestDocument = !gate.hasImage && DOC_ASK.test(gate.userText);
-  const invited = suggestDocument && !/촬영하거나|PDF로 올려|올려주시면/.test(reply) ? `${reply}\n\n${documentInvite(gate.userText)}` : reply;
-  const cleanReply = invited.replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  const invite = documentInvite(gate.userText);
+  const invited = suggestDocument && invite && !/촬영하거나|PDF로 올려|올려주시면/.test(reply) ? `${reply}\n\n${invite}` : reply;
+  const cleanReply = stripUnaskedDocs(invited, gate.userText).replace(/일정액의 수수료를 제공받을 수 있습니다\.?/g, "").replace(/\n{3,}/g, "\n\n").trim();
   const modelLane = typeof parsed.lane === "string" ? parsed.lane : "";
   let lane = classifyReplyLane({
     text: gate.userText,
@@ -455,7 +465,8 @@ function parseAdvice(
   const lane = classifyReplyLane({ text: gate.userText, reply: trimmed, hasImage: gate.hasImage });
   const followUps = ensureFollowUps(undefined, undefined, gate.userText);
   const suggestDocument = !gate.hasImage && DOC_ASK.test(gate.userText);
-  const reply = suggestDocument && !/촬영하거나|PDF로 올려|올려주시면/.test(trimmed) ? `${trimmed}\n\n${documentInvite(gate.userText)}` : trimmed;
+  const invite = documentInvite(gate.userText);
+  const reply = stripUnaskedDocs(suggestDocument && invite && !/촬영하거나|PDF로 올려|올려주시면/.test(trimmed) ? `${trimmed}\n\n${invite}` : trimmed, gate.userText);
   return guardActions(
     {
       reply,

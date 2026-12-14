@@ -205,18 +205,26 @@ function moneyLine(text: string): string {
   return amount ? `본문에 보이는 금액은 ${amount}원입니다. ` : "";
 }
 
-export function messageDraftFromText(text: string, now: Date): MessageDraft | null {
-  const lease = /임대|전세|월세|집주인|임대인/.test(text);
-  const refuse = /갱신\s*거절|재계약\s*거절|갱신하지|연장하지|거절\s*통보/.test(text);
-  const renew = lease && /갱신|재계약/.test(text);
-  const dispute = /부당\s*요금|과다\s*청구|요금\s*이의|부당\s*청구|이의\s*제기|환불\s*요청/.test(text);
-  const claim = /보험\s*청구|보험금\s*청구|보험금\s*문의|청구\s*문의/.test(text);
-  const term = /약정\s*만료|약정\s*종료|만료\s*상담/.test(text);
-  const cancel = /계약\s*해지|약정\s*해지|해지\s*요청|해지\s*문의|해지\s*통보|중도\s*해지|해지하고|해지하려고|해지\s*절차/.test(text);
-  const events = calendarEventsFromText(text, now);
+export function messageDraftFromText(text: string, now: Date, contractDocument = false): MessageDraft | null {
+  const source = text.replace(/본 분석 결과는 AI 참고용[\s\S]*/g, "").replace(/본 안내는 정보 제공[\s\S]{0,120}/g, "").trim();
+  const intent = /해지|취소|갱신\s*거절|재계약\s*거절|갱신하지|연장하지|거절\s*통보|이의\s*제기|이의제기|환불|청구/.test(source);
+  const asks = /문자|카톡|메시지|작성|보내|초안|통보|요청/.test(source);
+  const quote = /견적|비교|조건/.test(source);
+  if (!contractDocument && quote && !(intent && asks)) return null;
+  if (!contractDocument && source.length > 400 && !asks) return null;
+  if (!contractDocument && !intent) return null;
+  const lease = /임대|전세|월세|집주인|임대인/.test(source);
+  const refuse = /갱신\s*거절|재계약\s*거절|갱신하지|연장하지|거절\s*통보/.test(source);
+  const renew = lease && /갱신|재계약/.test(source) && asks;
+  const dispute = /부당\s*요금|과다\s*청구|요금\s*이의|부당\s*청구|이의\s*제기|환불/.test(source);
+  const claim = /보험\s*청구|보험금\s*청구|보험금\s*문의|청구\s*문의|청구/.test(source);
+  const term = /약정\s*만료|약정\s*종료|만료\s*상담/.test(source) && asks;
+  const bareCancel = /^(해지|취소)\s*[?.!]*$/.test(source);
+  const cancel = bareCancel || /계약\s*해지|약정\s*해지|해지\s*요청|해지\s*문의|해지\s*통보|해지\s*접수|중도\s*해지|해지하고|해지하려고|해지\s*절차|취소/.test(source);
+  const events = calendarEventsFromText(source, now);
   const when = pickEvent(events, lease && (refuse || renew) ? /만기|종료|갱신/ : dispute ? /납부|마감/ : claim ? /보험|갱신/ : term ? /약정|종료|만료/ : /만기|종료|약정|납부/);
   const whenLine = when ? `확인된 일정은 ${koreanDate(when)}입니다. ` : "";
-  const money = moneyLine(text);
+  const money = moneyLine(source);
   if (lease && refuse) {
     return {
       body: `안녕하세요. 임대차 계약 갱신을 원하지 않아 미리 알려드립니다.\n\n${whenLine}계약 만료 후 재계약은 진행하지 않겠습니다. 퇴거일과 보증금 반환 일정을 확인해 주세요.\n\n감사합니다.`,
@@ -242,9 +250,14 @@ export function messageDraftFromText(text: string, now: Date): MessageDraft | nu
       body: `안녕하세요. 약정 만료를 앞두고 상담을 요청드립니다.\n\n${whenLine}만료 후 자동 연장 여부와 해지·재약정 조건, 위약금이 없는지도 확인해 주세요.\n\n감사합니다.`,
     };
   }
-  if (cancel) {
+  if (cancel && (asks || bareCancel)) {
     return {
       body: `안녕하세요. 계약 해지를 요청드리려고 연락드립니다.\n\n${whenLine}${money}해지 가능일과 위약금·환급금이 있는지 확인해 주세요. 필요한 서류가 있으면 안내 부탁드립니다.\n\n감사합니다.`,
+    };
+  }
+  if (contractDocument) {
+    return {
+      body: `안녕하세요. 서류에 적힌 일정과 금액을 확인해 주세요.\n\n${whenLine}${money}다르게 적힌 부분이 있으면 알려주세요.\n\n감사합니다.`,
     };
   }
   return null;
