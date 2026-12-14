@@ -103,8 +103,8 @@ export interface SolveResult {
   secondary_action_type?: "shopping" | "place" | "none" | null;
   secondary_action_query?: string | null;
   docHint?: string;
-  affiliateOffer?: { label: string; href: string; disclosure?: string } | null;
-  affiliateOffers?: { label: string; href: string; disclosure?: string }[];
+  affiliateOffer?: { label: string; href: string; disclosure?: string; official?: boolean } | null;
+  affiliateOffers?: { label: string; href: string; disclosure?: string; official?: boolean }[];
   lockedPreview?: boolean;
   riskCount?: number;
 }

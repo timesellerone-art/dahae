@@ -95,8 +95,8 @@ type Bubble = {
   actionQuery?: string;
   secondaryType?: "shopping" | "place" | "none" | null;
   secondaryQuery?: string;
-  affiliate?: { label: string; href: string; disclosure?: string };
-  affiliateOffers?: { label: string; href: string; disclosure?: string }[];
+  affiliate?: { label: string; href: string; disclosure?: string; official?: boolean };
+  affiliateOffers?: { label: string; href: string; disclosure?: string; official?: boolean }[];
   lockedPreview?: boolean;
   riskCount?: number;
   speech?: string;
@@ -148,8 +148,8 @@ function adviceReply(result: {
   action_query?: string;
   secondary_action_type?: "shopping" | "place" | "none" | null;
   secondary_action_query?: string | null;
-  affiliateOffer?: { label: string; href: string; disclosure?: string } | null;
-  affiliateOffers?: { label: string; href: string; disclosure?: string }[];
+  affiliateOffer?: { label: string; href: string; disclosure?: string; official?: boolean } | null;
+  affiliateOffers?: { label: string; href: string; disclosure?: string; official?: boolean }[];
   lockedPreview?: boolean;
   riskCount?: number;
 }): Bubble {
@@ -1017,16 +1017,22 @@ export function AdviceChat() {
                       📷 관련 서류 촬영 / 파일 첨부하기
                     </button>
                   ) : null}
-                  <div className="relative z-10 w-full min-w-0 max-w-full">
-                  {(latest?.affiliateOffers?.length ? latest.affiliateOffers : latest?.affiliate ? [latest.affiliate] : []).slice(0, 2).map((offer, index) => (
-                    <div key={`${offer.href}-${index}`} className="mt-5 w-full min-w-0 max-w-full rounded-2xl bg-[rgba(243,244,246,0.08)] px-4 py-3">
-                      <a href={offer.href} target="_blank" rel="noopener noreferrer" className="block text-[15px] leading-snug font-medium break-keep text-[#2DD4BF]">
-                        {offer.label}
-                      </a>
-                      <p className="mt-2 text-[12px] leading-snug break-keep text-[#9CA3AF]">{offer.disclosure || AFFILIATE_DISCLOSURE}</p>
-                    </div>
-                  ))}
-                  </div>
+                  {(() => {
+                    const offers = (latest?.affiliateOffers?.length ? latest.affiliateOffers : latest?.affiliate ? [latest.affiliate] : []).slice(0, 2);
+                    if (!offers.length) return null;
+                    return (
+                      <div className="relative z-10 mt-5 w-full min-w-0 max-w-full rounded-2xl border border-white/10 bg-[#12161C] p-3">
+                        {offers.map((offer, index) => (
+                          <div key={`${offer.href}-${index}`} className={index ? "mt-3 border-t border-white/10 pt-3" : ""}>
+                            <a href={offer.href} target="_blank" rel="noopener noreferrer" className="block text-[15px] leading-snug font-medium break-keep text-[#2DD4BF]">
+                              {offer.label}
+                            </a>
+                            {offer.official ? null : <p className="mt-2 text-[12px] leading-snug break-keep text-[#9CA3AF]">{offer.disclosure || AFFILIATE_DISCLOSURE}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <div className="mt-5 w-full min-w-0">
                     <button
                       type="button"

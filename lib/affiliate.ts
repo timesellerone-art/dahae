@@ -141,7 +141,7 @@ const FINANCE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_FINANCE_URL) ?? F
 
 export type DocTopic = "insurance" | "auto" | "receipt" | "bill" | "quote" | "contract" | "telecom" | "";
 
-export type AffiliateLink = { label: string; href: string; disclosure: string };
+export type AffiliateLink = { label: string; href: string; disclosure: string; official?: boolean };
 
 export const AFFILIATE_DISCLOSURE =
   "본 안내는 정보 제공 목적이며, 제휴사를 통해 일정 수수료를 제공받을 수 있습니다.";
@@ -241,6 +241,13 @@ const CAR_LEASE_WORDS = ["자동차리스", "차량리스", "장기렌트", "장
 const RENTAL_WORDS = ["정수기", "정수기렌탈", "가전렌탈", "가전제품렌탈", "렌탈료", "렌탈약정", "약정만료", "공기청정기", "비데", "안마의자", "매트리스렌탈", "음식물처리기", "의류관리기", "스타일러", "에어드레서", "식기세척기", "얼음정수기", "직수정수기", "코웨이", "SK매직", "쿠쿠", "청호나이스", "웰스", "루헨스", "현대큐밍", "빌리조"];
 const RENTAL_GENERIC_WORDS = ["렌탈료", "렌탈약정", "약정만료"];
 const DEBT_RELIEF_WORDS = ["개인회생", "개인파산", "파산신청", "회생신청", "채무조정", "채무탕감", "빚탕감", "신용회복", "신용회복위원회", "워크아웃", "연체", "연체독촉", "독촉장", "지급명령", "압류", "가압류", "추심", "채권추심", "원리금감면", "법무법인성진"];
+const PUBLIC_LOAN_WORDS = ["전세자금대출", "정부지원대출", "소상공인대출", "청년대출", "서민금융", "정책자금", "햇살론", "버팀목", "디딤돌", "미소금융"];
+const PUBLIC_LOAN_LINK: AffiliateLink = {
+  label: "🏛️ 서민금융진흥원·정부지원 금융 공식 안내 확인",
+  href: "https://www.kinfa.or.kr",
+  disclosure: "",
+  official: true,
+};
 const OFFICE_RENTAL_WORDS = ["복합기", "복합기렌탈", "복합기임대", "사무실복합기", "컬러복합기", "레이저복합기", "프린터", "프린터렌탈", "프린터임대", "사무기기", "사무기기렌탈", "토너", "출력기", "JASOLUTION"];
 const CAR_LEASE_BLOCK_WORDS = ["전기차", "아이오닉", "EV6", "EV9", "테슬라", "모델Y", "모델3"];
 const OFFER_ORDER: OfferCode[] = ["TRAVEL", "MOVING", "HOME_SERVICE", "BUSINESS", "DEBT_RELIEF", "CREDIT", "CAR_INSURANCE", "INSURANCE", "INTERNET", "FINANCE", "CAR_LEASE", "RENTAL", "OFFICE_RENTAL"];
@@ -252,7 +259,7 @@ function squash(text: string): string {
 function hasWord(source: string, word: string): boolean {
   const q = squash(source);
   const token = squash(word);
-  if (token === "전세") return /전세(?!계)|전세계약/.test(q);
+  if (token === "전세") return /전세(?!계|자금)|전세계약/.test(q);
   if (token === "청소") return q.replace(/청소년/g, "").includes(token);
   return q.includes(token);
 }
@@ -260,8 +267,12 @@ function hasWord(source: string, word: string): boolean {
 const WELFARE_ADMIN = /정부지원금|정부지원|바우처|문화누리|장학금|복지급여|청소년|10대|주민센터|복지로|복지카드|국민행복카드/;
 const GOVERNMENT_CARD = /문화누리카드|문화누리|복지카드|국민행복카드/g;
 
+function withoutPublicLoan(source: string): string {
+  return PUBLIC_LOAN_WORDS.reduce((text, word) => text.split(word).join(" "), source);
+}
+
 function blocksAffiliate(text: string): boolean {
-  const q = squash(text);
+  const q = squash(text).replace(/정부지원대출/g, "");
   if (!q || !WELFARE_ADMIN.test(q)) return false;
   const travelVoucher = /바우처/.test(q) && /호텔|항공|숙박|여행|펜션|리조트/.test(q) && !/문화누리|복지|장학|청소년|주민센터|복지로|정부지원|10대|국민행복/.test(q);
   return !travelVoucher;
@@ -287,6 +298,7 @@ function matchCodes(source: string): OfferCode[] {
   const carLease = hasAny(source, CAR_LEASE_WORDS);
   const officeRental = hasAny(source, OFFICE_RENTAL_WORDS);
   const debtRelief = hasAny(source, DEBT_RELIEF_WORDS);
+  const loanFree = withoutPublicLoan(source);
   const rentalSpecific = RENTAL_WORDS.filter((word) => !RENTAL_GENERIC_WORDS.includes(word));
   const rental = hasAny(source, rentalSpecific) || (hasAny(source, RENTAL_GENERIC_WORDS) && !carLease && !officeRental);
   if (hasAny(source, MOVING_WORDS)) found.push("MOVING");
@@ -294,12 +306,12 @@ function matchCodes(source: string): OfferCode[] {
   if (hasAny(source, TRAVEL_WORDS) && !(carLease && !hasAny(source, TRAVEL_WORDS.filter((word) => word !== "렌터카" && word !== "렌트카")))) found.push("TRAVEL");
   if (hasAny(source, BUSINESS_WORDS)) found.push("BUSINESS");
   if (debtRelief) found.push("DEBT_RELIEF");
-  if (hasAny(creditSource(source), CREDIT_WORDS) && !debtRelief) found.push("CREDIT");
+  if (hasAny(creditSource(loanFree), CREDIT_WORDS) && !debtRelief) found.push("CREDIT");
   const carInsurance = hasAny(source, CAR_INSURANCE_WORDS);
   if (carInsurance) found.push("CAR_INSURANCE");
   if (!carInsurance && mentionsInsurance(source)) found.push("INSURANCE");
   if (hasAny(source, INTERNET_WORDS)) found.push("INTERNET");
-  if (hasAny(source, FINANCE_WORDS)) found.push("FINANCE");
+  if (hasAny(loanFree, FINANCE_WORDS)) found.push("FINANCE");
   if (carLease) found.push("CAR_LEASE");
   if (rental) found.push("RENTAL");
   if (officeRental) found.push("OFFICE_RENTAL");
@@ -312,17 +324,22 @@ export function documentAffiliateOffers(text: string, hint?: string | null, user
   const plainQuery = squash(query);
   const insuranceBlocked = Boolean(query) && hasAny(query, INSURANCE_EXCLUDE_WORDS) && !mentionsInsurance(query);
   if (blocksAffiliate(query)) return [];
+  const queryLoan = hasAny(query, PUBLIC_LOAN_WORDS);
+  let fromQuery = true;
   let chosen = matchCodes(query);
   if (plainQuery.includes("호텔") || plainQuery.includes("항공")) {
     chosen = chosen.filter((code) => code !== "HOME_SERVICE");
     if (!chosen.includes("TRAVEL")) chosen.unshift("TRAVEL");
   }
-  if (chosen.length === 0) {
+  if (chosen.length === 0 && !queryLoan) {
     if (blocksAffiliate(body)) return [];
+    fromQuery = false;
     chosen = matchCodes(body);
   }
   if (insuranceBlocked) chosen = chosen.filter((code) => code !== "INSURANCE");
   if (hasAny(`${query}\n${body}`, CAR_LEASE_BLOCK_WORDS)) chosen = chosen.filter((code) => code !== "CAR_LEASE");
+  const focus = fromQuery ? query : body;
+  const publicLoan = hasAny(focus, PUBLIC_LOAN_WORDS);
   const slug = docSlug(query || body);
   const ranked = OFFER_ORDER.filter((code) => chosen.includes(code));
   const links: AffiliateLink[] = [];
@@ -336,6 +353,16 @@ export function documentAffiliateOffers(text: string, hint?: string | null, user
       href,
       disclosure: AFFILIATE_DISCLOSURE,
     });
+  }
+  if (publicLoan) {
+    const debt = chosen.includes("DEBT_RELIEF") ? links.find((item) => item.label.includes("개인회생")) : undefined;
+    if (debt) {
+      links.length = 0;
+      links.push(debt, PUBLIC_LOAN_LINK);
+    } else {
+      links.unshift(PUBLIC_LOAN_LINK);
+      if (links.length > 2) links.length = 2;
+    }
   }
   return links;
 }
