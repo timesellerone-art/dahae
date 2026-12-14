@@ -16,7 +16,7 @@ import { lookupPublicData } from "@/lib/public-data";
 import { questionNeedsPlace, runAdviceAgent } from "@/lib/advice-agent";
 import { resolveAdviceArea } from "@/lib/geo";
 import { buildUserPrompt, SYSTEM_PROMPT } from "@/lib/prompt";
-import { parseUserProfile, profileInstruction } from "@/lib/user-profile";
+import { parseUserProfile, profileForRequest, profileInstruction } from "@/lib/user-profile";
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { notifyLinkedPartner } from "@/lib/alerts";
 import { BLURRY_COPY, NEED_PHOTO_COPY, documentAffiliateOffers, isCpaCategory, isShoppingCategory, normalizeCategory, resolveActionMode } from "@/lib/affiliate";
@@ -484,7 +484,8 @@ export async function POST(request: Request) {
     : [];
   const advice = body.advice === true;
   const userProfile = parseUserProfile(body.userProfile);
-  const profileNote = userProfile ? profileInstruction(userProfile, text, "normal") : "";
+  const audienceText = `${text}\n${pdfText}`.slice(0, 6000);
+  const profileNote = userProfile ? profileInstruction(userProfile, audienceText, "normal") : "";
   const places = !advice && placeKind && placeKinds.length === 1 && coords ? await findPlaces(placeKind, coords.lat, coords.lng, { holiday }) : null;
 
   if (advice) {
@@ -514,7 +515,7 @@ export async function POST(request: Request) {
           model: chosen,
           text,
           history,
-          profile: userProfile ? { ageGroup: userProfile.ageGroup, gender: userProfile.gender } : {},
+          profile: userProfile ? profileForRequest(userProfile, audienceText) : {},
           profileNote,
           plainPhoto: hasImage || Boolean(pdfText),
           context: here,

@@ -459,13 +459,14 @@ async function parkingLots(args: Record<string, unknown> | undefined, ctx: ToolC
 }
 
 function quotedAge(raw: string): string {
+  if (/10\s*대/.test(raw)) return "15";
+  if (/20\s*대/.test(raw)) return "25";
+  if (/30\s*대/.test(raw)) return "35";
+  if (/40\s*대/.test(raw)) return "45";
+  if (/50\s*대/.test(raw)) return "55";
+  if (/60\s*대/.test(raw)) return "65";
   const digits = raw.replace(/\D/g, "");
   if (digits) return String(Math.min(90, Number(digits)));
-  if (raw.includes("20")) return "25";
-  if (raw.includes("30")) return "35";
-  if (raw.includes("40")) return "45";
-  if (raw.includes("50")) return "55";
-  if (raw.includes("60")) return "65";
   return "";
 }
 

@@ -4,6 +4,7 @@ import { classifyReplyLane } from "@/lib/reply-lane";
 import { looksLikeJson, parseLooseJson, salvageStudyText } from "@/lib/json-repair";
 import { PRODUCT_RECOMMEND_RULE, resolveButtons, type ActionType, type SecondaryType } from "@/lib/product-recommend";
 import { documentTopic } from "@/lib/affiliate";
+import { subjectFromText } from "@/lib/user-profile";
 import { bindPlaceAction, formatFactNote, gatherAssistantFacts, LOCATION_GUIDE, NO_STORE, type AssistantFacts } from "@/lib/assistant-facts";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
 import { REPLY_LANES } from "@/lib/types";
@@ -577,8 +578,11 @@ export async function runAdviceAgent(input: {
     ? await readPhotoClues(ai, input.model, first.base64, first.mimeType)
     : { extra: "", lockButtons: Boolean(input.pdfText || input.forceDocument), kind: input.pdfText || input.forceDocument ? "document" : "", topic: "" };
   const docHint = clues.topic || documentTopic(`${input.text}\n${input.pdfText ?? ""}`);
+  const audience = subjectFromText(`${input.text}\n${input.pdfText ?? ""}`);
+  const lead = audience?.label.split(" ")[0] ?? "";
+  const factText = lead && !input.text.includes(lead) ? `${lead} ${input.text}` : input.text;
   const facts = await gatherAssistantFacts({
-    text: input.text,
+    text: factText,
     extra: [clues.extra, bizMarkers(input.pdfText ?? "")].filter(Boolean).join(" "),
     lat: input.context.lat,
     lng: input.context.lng,
