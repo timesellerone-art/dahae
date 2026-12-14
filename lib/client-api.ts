@@ -30,6 +30,7 @@ export async function requestSolve(input: {
   advice?: boolean;
   location?: AdviceLocation;
   userProfile?: { ageGroup: string; gender: string };
+  onDelta?: (text: string) => void;
 }): Promise<SolveResult> {
   const body: SolveRequestBody = {
     text: input.text,
@@ -44,6 +45,7 @@ export async function requestSolve(input: {
     deviceId: getDeviceId(),
     history: input.history,
     advice: input.advice,
+    stream: Boolean(input.onDelta),
     location: input.location,
     userProfile: input.userProfile,
   };
@@ -52,15 +54,32 @@ export async function requestSolve(input: {
   if (plan) headers["x-dahae-plan"] = plan;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 7000);
-  let response: Response;
   try {
-    response = await fetch("/api/solve", {
+    const response = await fetch("/api/solve", {
       method: "POST",
       headers,
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    const contentType = response.headers.get("content-type") || "";
+    if (input.onDelta && contentType.includes("text/event-stream")) {
+      return await readSolveStream(response, input.onDelta);
+    }
+    const data = (await response.json()) as SolveResult & {
+      error?: string;
+      code?: string;
+      canReward?: boolean;
+      offerGift?: boolean;
+    };
+    if (!response.ok) {
+      throw new SolveError(data.error || "지금 답변을 만들지 못했어요.", data.code, {
+        canReward: data.canReward,
+        offerGift: data.offerGift,
+      });
+    }
+    return data;
   } catch (error) {
+    if (error instanceof SolveError) throw error;
     if (error instanceof DOMException && error.name === "AbortError") {
       throw new SolveError("응답이 늦어져 멈췄어요. 다시 한번 눌러 주세요.");
     }
@@ -68,19 +87,45 @@ export async function requestSolve(input: {
   } finally {
     clearTimeout(timer);
   }
-  const data = (await response.json()) as SolveResult & {
-    error?: string;
-    code?: string;
-    canReward?: boolean;
-    offerGift?: boolean;
-  };
-  if (!response.ok) {
-    throw new SolveError(data.error || "지금 답변을 만들지 못했어요.", data.code, {
-      canReward: data.canReward,
-      offerGift: data.offerGift,
-    });
+}
+
+async function readSolveStream(response: Response, onDelta: (text: string) => void): Promise<SolveResult> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new SolveError("지금 답변을 만들지 못했어요.");
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result: SolveResult | null = null;
+  let failure = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    buffer = buffer.replace(/\r\n/g, "\n");
+    let split = buffer.indexOf("\n\n");
+    while (split >= 0) {
+      const block = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      const dataLine = block
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trim())
+        .join("");
+      if (dataLine) {
+        try {
+          const payload = JSON.parse(dataLine) as { type?: string; text?: string; result?: SolveResult; error?: string };
+          if (payload.type === "delta" && payload.text) onDelta(payload.text);
+          if (payload.type === "done" && payload.result) result = payload.result;
+          if (payload.type === "error") failure = payload.error || "지금 답변을 만들지 못했어요.";
+        } catch {
+          failure = failure || "지금 답변을 만들지 못했어요.";
+        }
+      }
+      split = buffer.indexOf("\n\n");
+    }
   }
-  return data;
+  if (failure) throw new SolveError(failure);
+  if (!result) throw new SolveError("지금 답변을 만들지 못했어요.");
+  return result;
 }
 
 export function getCurrentPosition(): Promise<{ lat: number; lng: number }> {

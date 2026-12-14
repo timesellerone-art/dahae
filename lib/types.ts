@@ -136,6 +136,7 @@ export interface SolveRequestBody {
   photoItemName?: string;
   history?: ChatTurn[];
   advice?: boolean;
+  stream?: boolean;
   message?: string;
   location?: AdviceLocation;
   userProfile?: { ageGroup?: string; gender?: string };

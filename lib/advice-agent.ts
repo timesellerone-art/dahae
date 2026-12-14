@@ -1,4 +1,4 @@
-import { FunctionCallingConfigMode, GoogleGenAI, Type, type Content, type GenerateContentResponse, type Part } from "@google/genai";
+import { FunctionCallingConfigMode, GoogleGenAI, ThinkingLevel, Type, type Content, type FunctionCall, type GenerateContentResponse, type Part } from "@google/genai";
 import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib/advice-tools";
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { looksLikeJson, parseLooseJson, salvageStudyText } from "@/lib/json-repair";
@@ -30,6 +30,7 @@ export type AdviceAnswer = {
 };
 
 const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽고 친근하게 대화하는 스마트 어시스턴트 OBRA다. 쉬운 한국어 해요체로 답한다.
+reply 본문은 핵심만 간결하고 명확하게 4~6줄 이내로 즉시 답하라. 서류 안내 문단, 후속 선택지 3개, 금액·조건 1~2줄 규칙은 지키되 설명을 늘리지 마라.
 사용자가 직전 대화와 이어지는 추가 질문이나 조건(예: "향이 좋은 거", "대용량으로", "그중 제일 싼 거")을 말하면 앞선 주제를 기억하고 자연스럽게 이어서 답해라.
 사용자가 전혀 다른 새로운 주제로 화제를 바꾸면, 이전 대화 내용을 절대로 다시 언급하거나 억지로 연결하지 말고 새로운 질문에만 대답해라.
 실제 제휴 링크나 카드 데이터가 없으면 "아래 링크에서 확인하세요" 같은 거짓 안내를 하지 마라. reply 본문에는 링크, 카드, 버튼, 제휴 페이지를 안내하지 않는다.
@@ -199,6 +200,98 @@ function modelText(response: GenerateContentResponse): string {
   if (direct) return direct;
   const parts = response.candidates?.[0]?.content?.parts ?? [];
   return parts.map((part) => ("text" in part ? part.text ?? "" : "")).join("").trim();
+}
+
+const PUBLIC_LOOKUP = /지원금|복지|바우처|민원|장학금|기초연금|문화누리|복지로|주민센터|보조금|급식|학사|날씨|미세먼지|약국|응급실|버스|주차장|충전소|무인민원|사업자등록/;
+
+function needsPublicLookup(text: string, hasFile: boolean): boolean {
+  if (hasFile) return false;
+  return PUBLIC_LOOKUP.test(text.replace(/\s+/g, ""));
+}
+
+function thinkingFor(model: string) {
+  if (/gemini-3/i.test(model)) return { thinkingLevel: ThinkingLevel.MINIMAL, includeThoughts: false as const };
+  return { thinkingBudget: 0, includeThoughts: false as const };
+}
+
+function replySoFar(raw: string): string {
+  const match = /"reply"\s*:\s*"/.exec(raw);
+  if (!match || match.index == null) return "";
+  let index = match.index + match[0].length;
+  let out = "";
+  while (index < raw.length) {
+    const ch = raw[index];
+    if (ch === "\\") {
+      const next = raw[index + 1];
+      if (!next) break;
+      if (next === "u") {
+        const hex = raw.slice(index + 2, index + 6);
+        if (hex.length < 4) break;
+        const code = Number.parseInt(hex, 16);
+        if (!Number.isNaN(code)) out += String.fromCharCode(code);
+        index += 6;
+        continue;
+      }
+      out += next === "n" ? "\n" : next === "t" ? "\t" : next === "r" ? "" : next;
+      index += 2;
+      continue;
+    }
+    if (ch === '"') break;
+    out += ch;
+    index += 1;
+  }
+  return out;
+}
+
+async function readGeneration(
+  ai: GoogleGenAI,
+  params: { model: string; contents: Content[]; config?: object },
+  onReply?: (text: string) => void,
+): Promise<{ text: string; calls: FunctionCall[]; modelContent?: Content }> {
+  if (!onReply) {
+    const response = await ai.models.generateContent(params);
+    return {
+      text: modelText(response),
+      calls: response.functionCalls ?? [],
+      modelContent: response.candidates?.[0]?.content,
+    };
+  }
+  const stream = await ai.models.generateContentStream(params);
+  let raw = "";
+  let shown = "";
+  const calls = new Map<string, FunctionCall>();
+  for await (const chunk of stream) {
+    const piece = chunk.text ?? "";
+    if (piece) raw += piece;
+    for (const call of chunk.functionCalls ?? []) {
+      calls.set(call.id || `${call.name}:${JSON.stringify(call.args ?? {})}`, call);
+    }
+    if (calls.size) continue;
+    const reply = replySoFar(raw);
+    if (reply && reply !== shown) {
+      shown = reply;
+      onReply(reply);
+    }
+  }
+  return { text: raw.trim(), calls: [...calls.values()] };
+}
+
+async function generateOnce(
+  ai: GoogleGenAI,
+  params: { model: string; contents: Content[]; config?: object },
+  onReply?: (text: string) => void,
+): Promise<{ text: string; calls: FunctionCall[]; modelContent?: Content }> {
+  const withThinking = {
+    ...params,
+    config: { ...(params.config ?? {}), thinkingConfig: thinkingFor(params.model) },
+  };
+  try {
+    return await readGeneration(ai, withThinking, onReply);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/thinking/i.test(message)) throw error;
+    return readGeneration(ai, params, onReply);
+  }
 }
 
 function shapeAdvice(
@@ -421,12 +514,14 @@ async function answerImage(
   factNote = "",
   facts: AssistantFacts | null = null,
   photoKind = "",
+  onReply?: (text: string) => void,
 ): Promise<AdviceAnswer> {
   const instruction = [
     photoBrief(photoKind, Math.max(1, parts.filter((part) => "inlineData" in part).length)),
     "동물, 사람, 풍경이면 lane은 living이고 action_type은 none이다. 살 수 있는 사물이면 shopping, 가게·장소가 보이면 place로 추천 규칙을 따른다.",
     PRODUCT_RECOMMEND_RULE,
     factNote,
+    "reply 본문은 핵심만 간결하고 명확하게 4~6줄 이내로 즉시 답하라.",
     "출력은 JSON 객체 하나만. followUps는 문자열 3개이고 하나는 재촬영이나 상세 확인이다. 병원·호텔·업체 고유명사는 넣지 마라. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다. 도구 호출은 하지 마라.",
   ]
     .filter(Boolean)
@@ -439,21 +534,25 @@ async function answerImage(
   let lastError: unknown = new Error("empty");
   for (const pass of passes) {
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: [{ role: "user", parts }],
-        config: {
-          systemInstruction: instruction,
-          temperature: 0.3,
-          maxOutputTokens: 16384,
-          abortSignal: AbortSignal.timeout(pass.timeout),
-          ...(pass.schema ? { responseMimeType: "application/json", responseSchema: IMAGE_RESPONSE_SCHEMA } : {}),
-        } as never,
-      });
-      raw = modelText(response);
+      const generated = await generateOnce(
+        ai,
+        {
+          model,
+          contents: [{ role: "user", parts }],
+          config: {
+            systemInstruction: instruction,
+            temperature: 0.3,
+            maxOutputTokens: 4096,
+            abortSignal: AbortSignal.timeout(pass.timeout),
+            ...(pass.schema ? { responseMimeType: "application/json", responseSchema: IMAGE_RESPONSE_SCHEMA } : {}),
+          },
+        },
+        onReply,
+      );
+      raw = generated.text;
       if (raw) break;
       lastError = new Error("empty");
-      console.error("image answer empty", response.candidates?.[0]?.finishReason ?? "none");
+      console.error("image answer empty");
     } catch (error) {
       lastError = error;
       console.error("image answer failed", error);
@@ -494,7 +593,7 @@ async function readPhotoClues(
   mimeType: string,
 ): Promise<{ extra: string; lockButtons: boolean; kind: string; topic: string }> {
   try {
-    const response = await ai.models.generateContent({
+    const generated = await generateOnce(ai, {
       model,
       contents: [{ role: "user", parts: [{ text: "이 사진에서 조회에 필요한 값만 읽어라." }, { inlineData: { mimeType, data: imageBase64 } }] }],
       config: {
@@ -506,7 +605,7 @@ async function readPhotoClues(
         abortSignal: AbortSignal.timeout(12000),
       },
     });
-    const parsed = JSON.parse(modelText(response) || "{}") as { kind?: string; topic?: string; bizNo?: string; book?: string; drug?: string; food?: string; product?: string; school?: string };
+    const parsed = JSON.parse(generated.text || "{}") as { kind?: string; topic?: string; bizNo?: string; book?: string; drug?: string; food?: string; product?: string; school?: string };
     const kind = parsed.kind || "";
     const topic = parsed.topic && parsed.topic !== "none" ? parsed.topic : "";
     const biz = (parsed.bizNo ?? "").replace(/\D/g, "");
@@ -548,6 +647,7 @@ export async function runAdviceAgent(input: {
   pdfText?: string;
   forceDocument?: boolean;
   plainPhoto?: boolean;
+  onReply?: (text: string) => void;
 }): Promise<AdviceAnswer> {
   const profile = cleanProfile(input.profile);
   const ai = new GoogleGenAI({ apiKey: input.apiKey, apiVersion: "v1beta" });
@@ -581,15 +681,21 @@ export async function runAdviceAgent(input: {
   const audience = subjectFromText(`${input.text}\n${input.pdfText ?? ""}`);
   const lead = audience?.label.split(" ")[0] ?? "";
   const factText = lead && !input.text.includes(lead) ? `${lead} ${input.text}` : input.text;
-  const facts = await gatherAssistantFacts({
-    text: factText,
-    extra: [clues.extra, bizMarkers(input.pdfText ?? "")].filter(Boolean).join(" "),
-    lat: input.context.lat,
-    lng: input.context.lng,
-    sido: input.context.sido,
-    sigungu: input.context.sigungu,
-    lockButtons: clues.lockButtons,
-  }).catch(() => null);
+  const allowTools = needsPublicLookup(input.text, images.length > 0 || Boolean(input.pdfText));
+  const facts = allowTools
+    ? await Promise.race([
+        gatherAssistantFacts({
+          text: factText,
+          extra: [clues.extra, bizMarkers(input.pdfText ?? "")].filter(Boolean).join(" "),
+          lat: input.context.lat,
+          lng: input.context.lng,
+          sido: input.context.sido,
+          sigungu: input.context.sigungu,
+          lockButtons: clues.lockButtons,
+        }).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2800)),
+      ])
+    : null;
   const factNote = formatFactNote(facts);
   if (facts?.locationNeeded && images.length === 0 && !input.pdfText) {
     const followUps = ensureFollowUps(undefined, undefined, input.text);
@@ -624,46 +730,55 @@ export async function runAdviceAgent(input: {
       factNote,
       facts,
       input.forceDocument || clues.topic ? "document" : clues.kind,
+      input.onReply,
     );
     return { ...seen, docHint };
   }
 
   if (input.pdfText) {
-    const response = await ai.models.generateContent({
-      model: input.model,
-      contents,
-      config: {
-        systemInstruction: [SYSTEM, DOCUMENT_AUDIT, factNote, input.profileNote].filter(Boolean).join("\n\n"),
-        temperature: 0.2,
-        maxOutputTokens: 8192,
-        abortSignal: AbortSignal.timeout(45000),
+    const generated = await generateOnce(
+      ai,
+      {
+        model: input.model,
+        contents,
+        config: {
+          systemInstruction: [SYSTEM, DOCUMENT_AUDIT, factNote, input.profileNote].filter(Boolean).join("\n\n"),
+          temperature: 0.2,
+          maxOutputTokens: 4096,
+          abortSignal: AbortSignal.timeout(45000),
+        },
       },
-    });
-    const text = modelText(response);
+      input.onReply,
+    );
+    const text = generated.text;
     if (!text) throw new Error("empty");
     const parsed = parseAdvice(text, profile, gate, facts);
     return { ...parsed, lane: parsed.lane, docHint, model: input.model };
   }
 
   for (let step = 0; step < 4; step += 1) {
-    const forceText = step === 3;
-    const response = await ai.models.generateContent({
-      model: input.model,
-      contents,
-      config: {
-        systemInstruction: [SYSTEM, input.pdfText ? DOCUMENT_AUDIT : "", factNote, input.profileNote].filter(Boolean).join("\n\n"),
-        temperature: 0.4,
-        maxOutputTokens: input.pdfText ? 8192 : 3072,
-        tools: [{ functionDeclarations: ADVICE_TOOL_DECLARATIONS }],
-        toolConfig: forceText ? { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } : undefined,
-        abortSignal: AbortSignal.timeout(input.pdfText ? 45000 : 12000),
+    const forceText = !allowTools || step === 3;
+    const generated = await generateOnce(
+      ai,
+      {
+        model: input.model,
+        contents,
+        config: {
+          systemInstruction: [SYSTEM, input.pdfText ? DOCUMENT_AUDIT : "", factNote, input.profileNote].filter(Boolean).join("\n\n"),
+          temperature: 0.4,
+          maxOutputTokens: input.pdfText ? 4096 : 2048,
+          tools: allowTools ? [{ functionDeclarations: ADVICE_TOOL_DECLARATIONS }] : undefined,
+          toolConfig: forceText ? { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } : undefined,
+          abortSignal: AbortSignal.timeout(input.pdfText ? 45000 : 12000),
+        },
       },
-    });
-    const calls = response.functionCalls ?? [];
+      input.onReply,
+    );
+    const calls = generated.calls;
     if (!calls.length || forceText) {
-      const text = modelText(response);
+      const text = generated.text;
       if (!text) {
-        console.error("advice empty", response.candidates?.[0]?.finishReason ?? "none");
+        console.error("advice empty");
         throw new Error("empty");
       }
       const parsed = parseAdvice(
@@ -683,7 +798,7 @@ export async function runAdviceAgent(input: {
         model: input.model,
       };
     }
-    const modelContent = response.candidates?.[0]?.content;
+    const modelContent = generated.modelContent;
     contents.push(modelContent?.parts?.length ? { role: "model", parts: modelContent.parts } : {
       role: "model",
       parts: calls.map((call) => ({ functionCall: call })),
@@ -691,7 +806,10 @@ export async function runAdviceAgent(input: {
     const responses = await Promise.all(calls.map(async (call) => {
       const name = call.name || "";
       try {
-        const output = await runAdviceTool(name, call.args, input.context);
+        const output = await Promise.race([
+          runAdviceTool(name, call.args, input.context),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 2800)),
+        ]);
         return { functionResponse: { name, id: call.id, response: { output } } };
       } catch (error) {
         return { functionResponse: { name, id: call.id, response: { error: error instanceof Error ? error.message : "tool failed" } } };

@@ -509,7 +509,7 @@ export async function POST(request: Request) {
       if (!model) {
         return NextResponse.json({ error: "잠시 후 다시 말씀해 주세요." }, { status: 503 });
       }
-      const ask = (chosen: string) =>
+      const ask = (chosen: string, onReply?: (reply: string) => void) =>
         runAdviceAgent({
           apiKey,
           model: chosen,
@@ -524,34 +524,70 @@ export async function POST(request: Request) {
           images: vision,
           forceDocument: scanPages.length > 0,
           pdfText: pdfText || undefined,
+          onReply,
         });
+      const adviceFailure = () => {
+        if (vision.some((item) => item.mimeType === "application/pdf")) return "PDF를 읽지 못했어요. 글자가 보이게 사진으로 찍어 주세요.";
+        if (hasImage) return "사진은 핵심만 다시 찍어 주세요.";
+        return "방금 말은 이어서 이해하지 못했어요. 한 번만 더 말해 주실래요?";
+      };
+      const pack = async (answered: Awaited<ReturnType<typeof ask>>) =>
+        deliver({
+          intent: "GENERAL_HELP",
+          summarySpeech: answered.reply.slice(0, 280),
+          displayTitle: "AI 생활 상담",
+          displayBody: answered.reply,
+          riskLevel: "SAFE",
+          actions: [],
+          source: "gemini",
+          model: answered.model,
+          category: "general",
+          actionMode: "simple_qa",
+          items: undefined,
+          quickReplies: answered.followUps,
+          followUps: answered.followUps,
+          suggestDocument: answered.suggestDocument,
+          updatedProfile: answered.updatedProfile,
+          lane: answered.lane,
+          docHint: answered.docHint,
+          actionCard: undefined,
+          action_type: answered.actionType,
+          action_keyword: answered.actionKeyword,
+          action_query: answered.actionQuery || answered.actionKeyword,
+          secondary_action_type: answered.secondaryType,
+          secondary_action_query: answered.secondaryQuery,
+        }, answered.model, hasImage);
+      if (body.stream) {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream({
+          async start(controller) {
+            const send = (event: unknown) => {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+            };
+            try {
+              const answered = await ask(model, (reply) => send({ type: "delta", text: reply }));
+              preferModel(apiKey, answered.model);
+              const packed = await pack(answered);
+              send({ type: "done", result: await packed.json() });
+            } catch (error) {
+              console.error("advice solve failed", error);
+              send({ type: "error", error: adviceFailure() });
+            } finally {
+              controller.close();
+            }
+          },
+        });
+        return new Response(stream, {
+          headers: {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+          },
+        });
+      }
       const answered = await ask(model);
       preferModel(apiKey, answered.model);
-      return deliver({
-        intent: "GENERAL_HELP",
-        summarySpeech: answered.reply.slice(0, 280),
-        displayTitle: "AI 생활 상담",
-        displayBody: answered.reply,
-        riskLevel: "SAFE",
-        actions: [],
-        source: "gemini",
-        model: answered.model,
-        category: "general",
-        actionMode: "simple_qa",
-        items: undefined,
-        quickReplies: answered.followUps,
-        followUps: answered.followUps,
-        suggestDocument: answered.suggestDocument,
-        updatedProfile: answered.updatedProfile,
-        lane: answered.lane,
-        docHint: answered.docHint,
-        actionCard: undefined,
-        action_type: answered.actionType,
-        action_keyword: answered.actionKeyword,
-        action_query: answered.actionQuery || answered.actionKeyword,
-        secondary_action_type: answered.secondaryType,
-        secondary_action_query: answered.secondaryQuery,
-      }, answered.model, hasImage);
+      return pack(answered);
     } catch (error) {
       console.error("advice solve failed", error);
       if (vision.some((item) => item.mimeType === "application/pdf")) {

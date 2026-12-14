@@ -40,8 +40,8 @@ async function renderJpeg(source: CanvasImageSource, width: number, height: numb
   }, targetWidth, targetHeight, quality);
 }
 
-const SHUTTER_MAX_EDGE = 1600;
-const SHUTTER_QUALITY = 0.82;
+const SHUTTER_MAX_EDGE = 1280;
+const SHUTTER_QUALITY = 0.8;
 const SHUTTER_TARGET_BYTES = 3_200_000;
 
 export async function jpegFromCapture(
@@ -83,7 +83,7 @@ export async function compressImage(file: File): Promise<{ base64: string; mimeT
   try {
     return await canvasJpeg((context) => {
       context.drawImage(bitmap, 0, 0, width, height);
-    }, width, height, 0.82);
+    }, width, height, 0.8);
   } finally {
     bitmap.close();
   }

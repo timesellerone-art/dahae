@@ -191,6 +191,8 @@ export function AdviceChat() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [textOnlyQuestion, setTextOnlyQuestion] = useState(false);
+  const [streamOpen, setStreamOpen] = useState(false);
+  const [liveText, setLiveText] = useState("");
   const [followUpLabel, setFollowUpLabel] = useState("");
   const resultScrollRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
@@ -275,7 +277,7 @@ export function AdviceChat() {
   const sendRef = useRef<(raw: string, attachment?: Outbox | null) => Promise<void>>(async () => {});
   placeRef.current = place;
   const hasAssistant = messages.some((item) => item.role === "assistant");
-  const showingResult = hasAssistant || (textOnlyQuestion && busy);
+  const showingResult = hasAssistant || streamOpen || (textOnlyQuestion && busy);
   useDahaeStack(cameraOpen ? ["camera"] : showingResult ? ["result"] : [], (id) => {
     if (id === "camera") setCameraOpen(false);
     if (id === "result") resetChat();
@@ -735,6 +737,8 @@ export function AdviceChat() {
     setFollowUpLabel(followUp ? shown : "");
     busyRef.current = true;
     setBusy(true);
+    setStreamOpen(true);
+    setLiveText("");
     try {
       const gps = await getCurrentPosition().catch(() => null);
       const result = await requestSolve({
@@ -750,6 +754,7 @@ export function AdviceChat() {
         lng: gps?.lng ?? null,
         location: gps ? { lat: gps.lat, lng: gps.lng } : undefined,
         userProfile: readUserProfile() ?? undefined,
+        onDelta: (text) => setLiveText(text),
       });
       if (!UNLIMITED_TEST_MODE && !paidPlan()) {
         const next = Math.max(0, adFreeLeft() - 1);
@@ -780,6 +785,8 @@ export function AdviceChat() {
     } finally {
       busyRef.current = false;
       setBusy(false);
+      setStreamOpen(false);
+      setLiveText("");
       setFollowUpLabel("");
       const next = queuedSend.current;
       queuedSend.current = null;
@@ -790,7 +797,9 @@ export function AdviceChat() {
   sendRef.current = send;
 
   const latest = [...messages].reverse().find((message) => message.role === "assistant");
-  const preview = latest?.lockedPreview ? previewParts(latest.text) : null;
+  const preview = !streamOpen && latest?.lockedPreview ? previewParts(latest.text) : null;
+  const bodyText = streamOpen ? liveText : latest?.text ?? "";
+  const actionsReady = !streamOpen;
 
   const chips = (latest?.followUps?.length ? latest.followUps : latest?.quickReplies ?? []).slice(0, 3);
   const actionSource = (() => {
@@ -940,7 +949,7 @@ export function AdviceChat() {
               <button type="button" onClick={leaveResult} className={`w-fit text-left text-[15px] font-medium text-[#F3F4F6] ${flat}`}>
                 ← 새 질문 / 처음으로
               </button>
-              {busy && followUpLabel ? (
+              {busy && followUpLabel && !liveText ? (
                 <div className="mt-4 flex items-center gap-2 rounded-2xl bg-[rgba(45,212,191,0.12)] px-4 py-3 text-[14px] font-medium text-[#2DD4BF]" role="status">
                   <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden>
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2DD4BF] opacity-75" />
@@ -973,8 +982,8 @@ export function AdviceChat() {
                             플러스·투게더로 상세 잠금 해제
                           </button>
                         </>
-                      ) : latest ? (
-                        <p className="mt-3 whitespace-pre-line text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{latest.text}</p>
+                      ) : bodyText ? (
+                        <p className="mt-3 whitespace-pre-line text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{bodyText}</p>
                       ) : (
                         <p className="mt-3 text-[16px] leading-[1.65] font-medium break-keep text-[#9CA3AF]">답변을 준비하고 있습니다...</p>
                       )}
@@ -982,6 +991,7 @@ export function AdviceChat() {
                     <button
                       type="button"
                       onClick={handleToggleSpeak}
+                      disabled={streamOpen}
                       aria-label={isSpeaking ? "음성 읽기 중지" : "결과 음성으로 듣기"}
                       className={`mt-1 shrink-0 ${flat}`}
                     >
@@ -991,8 +1001,8 @@ export function AdviceChat() {
                       />
                     </button>
                   </div>
-                  {actionSource ? <ResultActions source={actionSource} /> : null}
-                  {chips.length ? (
+                  {actionsReady && actionSource ? <ResultActions source={actionSource} /> : null}
+                  {actionsReady && chips.length ? (
                     <div className="mt-5 flex flex-wrap gap-2">
                       {chips.map((chip) => {
                         const loadingChip = followUpLabel === chip;
@@ -1031,7 +1041,7 @@ export function AdviceChat() {
                       })}
                     </div>
                   ) : null}
-                  {textOnlyQuestion || latest?.suggestDocument || /신청서|고지서|계약서|보험증권|약관|영수증/.test(latest?.text || "") ? (
+                  {actionsReady && (textOnlyQuestion || latest?.suggestDocument || /신청서|고지서|계약서|보험증권|약관|영수증/.test(latest?.text || "")) ? (
                     <button
                       type="button"
                       onClick={openCamera}
@@ -1040,7 +1050,7 @@ export function AdviceChat() {
                       📷 관련 서류 촬영 / 파일 첨부하기
                     </button>
                   ) : null}
-                  {(() => {
+                  {actionsReady ? (() => {
                     const offers = (latest?.affiliateOffers?.length ? latest.affiliateOffers : latest?.affiliate ? [latest.affiliate] : []).slice(0, 2);
                     if (!offers.length) return null;
                     return (
@@ -1055,8 +1065,8 @@ export function AdviceChat() {
                         ))}
                       </div>
                     );
-                  })()}
-                  <div className="mt-5 w-full min-w-0">
+                  })() : null}
+                  {actionsReady ? <div className="mt-5 w-full min-w-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -1071,8 +1081,8 @@ export function AdviceChat() {
                       결과 공유하기
                     </button>
                     {shareNote ? <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{shareNote}</p> : null}
-                  </div>
-                  {latest && RISK_CLAUSE.test(latest.text) ? (
+                  </div> : null}
+                  {actionsReady && latest && RISK_CLAUSE.test(latest.text) ? (
                     <div className="mt-4 w-full min-w-0 rounded-2xl bg-[rgba(245,208,97,0.12)] px-4 py-3">
                       <p className="text-[13px] leading-snug font-medium break-keep text-[#F5D061]">가족에게 위험 조항을 같이 볼 수 있어요.</p>
                       <a href="/family" className="mt-2 block text-[14px] leading-snug font-medium break-keep text-[#F3F4F6]">
