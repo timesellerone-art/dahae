@@ -124,10 +124,12 @@ const BUSINESS_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_BUSINESS_URL) ??
 const CREDIT_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CREDIT_URL) ?? FALLBACK_CREDIT_URL;
 const FALLBACK_INSURANCE_URL = "https://globalapi.adalba.co.kr/EQ8375GHTNKV";
 const FALLBACK_CAR_INSURANCE_URL = "https://globalapi.adalba.co.kr/L8LUJV8026EY";
+const FALLBACK_CAR_LEASE_URL = "https://dbdbdeep.com/ma/link.php?lncd=S00280503VC06129906R";
 const FALLBACK_INTERNET_URL = "https://globalapi.adalba.co.kr/J6G74WC4VG5K";
 const FALLBACK_FINANCE_URL = "https://globalapi.adalba.co.kr/7HDDQS7M147N";
 const INSURANCE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_INSURANCE_URL) ?? FALLBACK_INSURANCE_URL;
 const CAR_INSURANCE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CAR_INSURANCE_URL) ?? FALLBACK_CAR_INSURANCE_URL;
+const CAR_LEASE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_CAR_LEASE_URL) ?? FALLBACK_CAR_LEASE_URL;
 const INTERNET_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_INTERNET_URL) ?? FALLBACK_INTERNET_URL;
 const FINANCE_URL = httpsUrl(process.env.NEXT_PUBLIC_AFFILIATE_FINANCE_URL) ?? FALLBACK_FINANCE_URL;
 
@@ -152,7 +154,7 @@ export function documentTopic(text: string): DocTopic {
   return "";
 }
 
-type OfferCode = "MOVING" | "HOME_SERVICE" | "TRAVEL" | "BUSINESS" | "CREDIT" | "CAR_INSURANCE" | "INSURANCE" | "INTERNET" | "FINANCE";
+type OfferCode = "MOVING" | "HOME_SERVICE" | "TRAVEL" | "BUSINESS" | "CREDIT" | "CAR_INSURANCE" | "INSURANCE" | "INTERNET" | "FINANCE" | "CAR_LEASE";
 
 const OFFER_META: Record<OfferCode, { url: string | null; label: string; finance: boolean }> = {
   MOVING: { url: MOVING_URL, label: "👉 포장이사 무료 견적 비교하기", finance: false },
@@ -164,6 +166,7 @@ const OFFER_META: Record<OfferCode, { url: string | null; label: string; finance
   INSURANCE: { url: INSURANCE_URL, label: "👉 내 보험료·보장 내역 무료 비교하기", finance: true },
   INTERNET: { url: INTERNET_URL, label: "👉 인터넷·TV 가입 사은품·요금 무료 비교", finance: false },
   FINANCE: { url: FINANCE_URL, label: "👉 기업·사업자 맞춤 재무설계 무료 상담", finance: true },
+  CAR_LEASE: { url: CAR_LEASE_URL, label: "👉 장기렌트·리스 20개 업체 최저가 비교 (계약기간 48개월·선납금 30% 조건 기준)", finance: false },
 };
 
 function trackingKey(url: string): string | null {
@@ -187,7 +190,7 @@ function tracked(url: string, code: OfferCode, docType: string): string {
   const queryAt = base.indexOf("?");
   const path = queryAt >= 0 ? base.slice(0, queryAt) : base;
   const params = new URLSearchParams(queryAt >= 0 ? base.slice(queryAt + 1) : "");
-  if (!params.has(key)) params.set(key, `obra_${code.toLowerCase()}_${docType}`);
+  if (!params.has(key)) params.set(key, code === "CAR_LEASE" ? "obra_car_lease" : `obra_${code.toLowerCase()}_${docType}`);
   const query = params.toString();
   return query ? `${path}?${query}${hash}` : `${path}${hash}`;
 }
@@ -220,7 +223,9 @@ const INSURANCE_WORDS = ["보험", "실손", "실비", "실손보험", "실비�
 const INSURANCE_EXCLUDE_WORDS = ["종신보험", "정기보험", "연금보험", "연금저축", "저축보험", "변액보험"];
 const INTERNET_WORDS = ["인터넷", "인터넷가입", "인터넷설치", "인터넷변경", "인터넷약정", "약정만료", "초고속인터넷", "기가인터넷", "와이파이", "공유기", "IPTV", "인터넷티비", "인터넷TV", "통신사", "통신비", "통신요금", "통신요금명세서", "결합할인", "가족결합", "위약금", "KT인터넷", "SK브로드밴드", "SKB", "LG유플러스", "LGU+", "인터넷사은품"];
 const FINANCE_WORDS = ["기업재무설계", "법인재무설계", "사업자재무설계", "법인컨설팅", "기업컨설팅", "가지급금", "이익잉여금", "가업승계", "법인전환", "정책자금", "기업자금", "운전자금", "시설자금", "중소기업자금", "법인세", "법인세절세", "사업자절세", "퇴직연금", "임원퇴직금", "경영인정기보험", "법인보험", "재무제표", "손익계산서", "재무상태표", "대차대조표", "재무분석"];
-const OFFER_ORDER: OfferCode[] = ["TRAVEL", "MOVING", "HOME_SERVICE", "BUSINESS", "CREDIT", "CAR_INSURANCE", "INSURANCE", "INTERNET", "FINANCE"];
+const CAR_LEASE_WORDS = ["자동차리스", "차량리스", "장기렌트", "장기렌트카", "신차장기렌트", "신차리스", "법인리스", "개인사업자리스", "운용리스", "금융리스", "리스견적", "장기렌트견적", "리스승계", "렌트승계", "렌트몰"];
+const CAR_LEASE_BLOCK_WORDS = ["전기차", "아이오닉", "EV6", "EV9", "테슬라", "모델Y", "모델3"];
+const OFFER_ORDER: OfferCode[] = ["TRAVEL", "MOVING", "HOME_SERVICE", "BUSINESS", "CREDIT", "CAR_INSURANCE", "INSURANCE", "INTERNET", "FINANCE", "CAR_LEASE"];
 
 function squash(text: string): string {
   return text.replace(/\s+/g, "").toLowerCase();
@@ -246,9 +251,10 @@ function mentionsInsurance(source: string): boolean {
 function matchCodes(source: string): OfferCode[] {
   if (!squash(source)) return [];
   const found: OfferCode[] = [];
+  const carLease = hasAny(source, CAR_LEASE_WORDS);
   if (hasAny(source, MOVING_WORDS)) found.push("MOVING");
   if (hasAny(source, HOME_WORDS)) found.push("HOME_SERVICE");
-  if (hasAny(source, TRAVEL_WORDS)) found.push("TRAVEL");
+  if (hasAny(source, TRAVEL_WORDS) && !(carLease && !hasAny(source, TRAVEL_WORDS.filter((word) => word !== "렌터카" && word !== "렌트카")))) found.push("TRAVEL");
   if (hasAny(source, BUSINESS_WORDS)) found.push("BUSINESS");
   if (hasAny(source, CREDIT_WORDS)) found.push("CREDIT");
   const carInsurance = hasAny(source, CAR_INSURANCE_WORDS);
@@ -256,6 +262,7 @@ function matchCodes(source: string): OfferCode[] {
   if (!carInsurance && mentionsInsurance(source)) found.push("INSURANCE");
   if (hasAny(source, INTERNET_WORDS)) found.push("INTERNET");
   if (hasAny(source, FINANCE_WORDS)) found.push("FINANCE");
+  if (carLease) found.push("CAR_LEASE");
   return found;
 }
 
@@ -271,6 +278,7 @@ export function documentAffiliateOffers(text: string, hint?: string | null, user
   }
   if (chosen.length === 0) chosen = matchCodes(body);
   if (insuranceBlocked) chosen = chosen.filter((code) => code !== "INSURANCE");
+  if (hasAny(`${query}\n${body}`, CAR_LEASE_BLOCK_WORDS)) chosen = chosen.filter((code) => code !== "CAR_LEASE");
   const slug = docSlug(query || body);
   const ranked = OFFER_ORDER.filter((code) => chosen.includes(code));
   const links: AffiliateLink[] = [];

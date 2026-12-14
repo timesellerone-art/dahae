@@ -105,6 +105,11 @@ type Bubble = {
 };
 
 const DISCLOSURE_LINE = /일정액의 수수료를 제공받을 수 있습니다\.?/g;
+const FILE_FOLLOW_UP = /사진|촬영|첨부|pdf|올려/i;
+
+function wantsUploadedFile(text: string): boolean {
+  return FILE_FOLLOW_UP.test(text);
+}
 
 function previewParts(text: string): { open: string; locked: string } {
   const marker = text.search(/\n\s*2[).]/);
@@ -184,6 +189,11 @@ export function AdviceChat() {
   const planRaw = useSyncExternalStore(subscribePlan, planSnapshot, emptyPlanSnapshot);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [textOnlyQuestion, setTextOnlyQuestion] = useState(false);
+  const [followUpLabel, setFollowUpLabel] = useState("");
+  const resultScrollRef = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(false);
+  const queuedSend = useRef<{ raw: string; outbox?: Outbox | null; followUp?: boolean } | null>(null);
   const [messages, setMessages] = useState<Bubble[]>([]);
   const [place, setPlace] = useState<AdviceLocation | null>(null);
   const [dots, setDots] = useState(FREE_DAILY_LIMIT);
@@ -263,7 +273,8 @@ export function AdviceChat() {
   const exitTimer = useRef(0);
   const sendRef = useRef<(raw: string, attachment?: Outbox | null) => Promise<void>>(async () => {});
   placeRef.current = place;
-  const showingResult = messages.some((item) => item.role === "assistant");
+  const hasAssistant = messages.some((item) => item.role === "assistant");
+  const showingResult = hasAssistant || (textOnlyQuestion && busy);
   useDahaeStack(cameraOpen ? ["camera"] : showingResult ? ["result"] : [], (id) => {
     if (id === "camera") setCameraOpen(false);
     if (id === "result") resetChat();
@@ -471,6 +482,10 @@ export function AdviceChat() {
     setMessages([]);
     setDraft("");
     setShareNote("");
+    setTextOnlyQuestion(false);
+    setFollowUpLabel("");
+    busyRef.current = false;
+    queuedSend.current = null;
     setBusy(false);
   }
 
@@ -677,12 +692,16 @@ export function AdviceChat() {
     openCamera();
   }
 
-  async function send(raw: string, attachment?: Outbox | null) {
+  async function send(raw: string, attachment?: Outbox | null, followUp = false) {
     const spoken = raw.trim();
     const photos = (attachment?.photos ?? []).slice(0, 5);
     const pdfBase64 = attachment?.pdfBase64;
     const image = photos[0] ?? null;
-    if ((!spoken && !image && !pdfBase64) || busy) return;
+    if (!spoken && !image && !pdfBase64) return;
+    if (busyRef.current) {
+      if (image || pdfBase64) queuedSend.current = { raw: spoken, outbox: attachment, followUp };
+      return;
+    }
     if (!readUserProfile()) {
       pendingProfileSend.current = { raw: spoken, outbox: attachment };
       setProfileOpen(true);
@@ -709,6 +728,9 @@ export function AdviceChat() {
     const history: ChatTurn[] = messages.slice(-12).map((message) => ({ role: message.role, text: message.text }));
     setMessages((current) => [...current, { role: "user", text: attached ? `${shown}\n${attached}` : shown }]);
     setDraft("");
+    setTextOnlyQuestion(!image && !pdfBase64);
+    setFollowUpLabel(followUp ? shown : "");
+    busyRef.current = true;
     setBusy(true);
     try {
       const gps = await getCurrentPosition().catch(() => null);
@@ -753,7 +775,12 @@ export function AdviceChat() {
         lane: "general",
       });
     } finally {
+      busyRef.current = false;
       setBusy(false);
+      setFollowUpLabel("");
+      const next = queuedSend.current;
+      queuedSend.current = null;
+      if (next) void send(next.raw, next.outbox, Boolean(next.followUp));
     }
   }
 
@@ -852,8 +879,8 @@ export function AdviceChat() {
             </div>
           </header>
           {notice ? <p className="px-4 pb-1 text-[12px] leading-snug text-[#9CA3AF]">{notice}</p> : null}
-          <div className="min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto">
-            {!latest ? (
+          <div ref={resultScrollRef} className="min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto">
+            {!showingResult ? (
             <div className="flex min-h-full flex-col items-center justify-center px-6 py-8">
               <button
                 type="button"
@@ -889,6 +916,24 @@ export function AdviceChat() {
               <button type="button" onClick={leaveResult} className={`w-fit text-left text-[15px] font-medium text-[#F3F4F6] ${flat}`}>
                 ← 새 질문 / 처음으로
               </button>
+              {busy && followUpLabel ? (
+                <div className="mt-4 flex items-center gap-2 rounded-2xl bg-[rgba(45,212,191,0.12)] px-4 py-3 text-[14px] font-medium text-[#2DD4BF]" role="status">
+                  <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden>
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2DD4BF] opacity-75" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#2DD4BF]" />
+                  </span>
+                  AI가 후속 답변을 준비하고 있습니다...
+                </div>
+              ) : null}
+              {textOnlyQuestion || latest?.suggestDocument ? (
+                <button
+                  type="button"
+                  onClick={openCamera}
+                  className="mt-4 w-full rounded-2xl bg-[rgba(45,212,191,0.12)] px-4 py-3 text-left text-[15px] font-medium break-keep text-[#2DD4BF]"
+                >
+                  📷 관련 서류 촬영·첨부해서 정확히 분석하기
+                </button>
+              ) : null}
               <div className="mt-4 w-full">
                   <div className="flex items-start gap-3">
                     <div className="min-w-0 flex-1">
@@ -897,7 +942,7 @@ export function AdviceChat() {
                         <>
                           <p className="mt-3 whitespace-pre-line text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{preview.open}</p>
                           <p className="mt-3 text-[14px] leading-snug font-medium break-keep text-[#F5D061]">
-                            총 {latest.riskCount ?? 0}건의 주의·독소조항 및 절감 포인트 발견
+                            총 {latest?.riskCount ?? 0}건의 주의·독소조항 및 절감 포인트 발견
                           </p>
                           {preview.locked ? (
                             <p className="mt-3 max-w-full whitespace-pre-line text-[16px] leading-[1.65] font-medium break-words text-[#F3F4F6] blur-sm select-none">{preview.locked}</p>
@@ -913,8 +958,10 @@ export function AdviceChat() {
                             플러스·투게더로 상세 잠금 해제
                           </button>
                         </>
-                      ) : (
+                      ) : latest ? (
                         <p className="mt-3 whitespace-pre-line text-[16px] leading-[1.65] font-medium break-keep text-[#F3F4F6]">{latest.text}</p>
+                      ) : (
+                        <p className="mt-3 text-[16px] leading-[1.65] font-medium break-keep text-[#9CA3AF]">답변을 준비하고 있습니다...</p>
                       )}
                       <p className="mt-3 text-[12px] leading-snug break-keep text-[#9CA3AF]">{AI_REPORT_NOTE}</p>
                     </div>
@@ -932,31 +979,43 @@ export function AdviceChat() {
                   </div>
                   {chips.length ? (
                     <div className="mt-5 flex flex-wrap gap-2">
-                      {chips.map((chip) => (
-                        <button
-                          key={chip}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void send(chip)}
-                          className="rounded-full bg-[rgba(243,244,246,0.08)] px-3 py-1 text-left text-[13px] font-medium text-[rgba(243,244,246,0.8)] disabled:opacity-60"
-                        >
-                          {chip}
-                        </button>
-                      ))}
+                      {chips.map((chip) => {
+                        const loadingChip = Boolean(busy && followUpLabel === chip);
+                        const attachChip = wantsUploadedFile(chip);
+                        return (
+                          <button
+                            key={chip}
+                            type="button"
+                            disabled={busy && !attachChip}
+                            onClick={() => {
+                              if (attachChip) {
+                                openCamera();
+                                return;
+                              }
+                              resultScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                              void send(chip, null, true);
+                            }}
+                            className={`rounded-full px-3 py-1 text-left text-[13px] font-medium disabled:opacity-60 ${loadingChip ? "bg-[rgba(45,212,191,0.16)] text-[#2DD4BF]" : "bg-[rgba(243,244,246,0.08)] text-[rgba(243,244,246,0.8)]"}`}
+                          >
+                            {loadingChip ? (
+                              <span className="inline-flex items-center gap-2">
+                                <span className="inline-flex items-center gap-1" aria-hidden>
+                                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.2s]" />
+                                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.1s]" />
+                                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" />
+                                </span>
+                                답변을 준비하고 있습니다...
+                              </span>
+                            ) : (
+                              chip
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   ) : null}
-                  {latest.suggestDocument ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={openCamera}
-                      className="mt-4 w-full rounded-2xl bg-[rgba(45,212,191,0.12)] px-4 py-3 text-left text-[15px] font-medium break-keep text-[#2DD4BF] disabled:opacity-60"
-                    >
-                      📷 관련 서류 촬영·첨부해서 정확히 분석하기
-                    </button>
-                  ) : null}
                   <div className="relative z-10 w-full min-w-0 max-w-full">
-                  {(latest.affiliateOffers?.length ? latest.affiliateOffers : latest.affiliate ? [latest.affiliate] : []).slice(0, 2).map((offer, index) => (
+                  {(latest?.affiliateOffers?.length ? latest.affiliateOffers : latest?.affiliate ? [latest.affiliate] : []).slice(0, 2).map((offer, index) => (
                     <div key={`${offer.href}-${index}`} className="mt-5 w-full min-w-0 max-w-full rounded-2xl bg-[rgba(243,244,246,0.08)] px-4 py-3">
                       <a href={offer.href} target="_blank" rel="noopener noreferrer" className="block text-[15px] leading-snug font-medium break-keep text-[#2DD4BF]">
                         {offer.label}
@@ -969,6 +1028,7 @@ export function AdviceChat() {
                     <button
                       type="button"
                       onClick={() => {
+                        if (!latest) return;
                         const links = (latest.affiliateOffers?.length ? latest.affiliateOffers : latest.affiliate ? [latest.affiliate] : [])
                           .map((offer) => offer.href)
                           .filter((href) => /^https:\/\//i.test(href));
@@ -980,7 +1040,7 @@ export function AdviceChat() {
                     </button>
                     {shareNote ? <p className="mt-2 text-[12px] leading-snug text-[#9CA3AF]">{shareNote}</p> : null}
                   </div>
-                  {RISK_CLAUSE.test(latest.text) ? (
+                  {latest && RISK_CLAUSE.test(latest.text) ? (
                     <div className="mt-4 w-full min-w-0 rounded-2xl bg-[rgba(245,208,97,0.12)] px-4 py-3">
                       <p className="text-[13px] leading-snug font-medium break-keep text-[#F5D061]">가족에게 위험 조항을 같이 볼 수 있어요.</p>
                       <a href="/family" className="mt-2 block text-[14px] leading-snug font-medium break-keep text-[#F3F4F6]">
