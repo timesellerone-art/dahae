@@ -927,15 +927,6 @@ export function AdviceChat() {
                   AI가 후속 답변을 준비하고 있습니다...
                 </div>
               ) : null}
-              {textOnlyQuestion || latest?.suggestDocument ? (
-                <button
-                  type="button"
-                  onClick={openCamera}
-                  className="mt-4 w-full rounded-2xl bg-[rgba(45,212,191,0.12)] px-4 py-3 text-left text-[15px] font-medium break-keep text-[#2DD4BF]"
-                >
-                  📷 관련 서류 촬영·첨부해서 정확히 분석하기
-                </button>
-              ) : null}
               <div className="mt-4 w-full">
                   <div className="flex items-start gap-3">
                     <div className="min-w-0 flex-1">
@@ -965,7 +956,6 @@ export function AdviceChat() {
                       ) : (
                         <p className="mt-3 text-[16px] leading-[1.65] font-medium break-keep text-[#9CA3AF]">답변을 준비하고 있습니다...</p>
                       )}
-                      <p className="mt-3 text-[12px] leading-snug break-keep text-[#9CA3AF]">{AI_REPORT_NOTE}</p>
                     </div>
                     <button
                       type="button"
@@ -1018,6 +1008,15 @@ export function AdviceChat() {
                       })}
                     </div>
                   ) : null}
+                  {textOnlyQuestion || latest?.suggestDocument || /신청서|고지서|계약서|보험증권|약관|영수증/.test(latest?.text || "") ? (
+                    <button
+                      type="button"
+                      onClick={openCamera}
+                      className="mt-4 w-full rounded-2xl bg-[rgba(45,212,191,0.12)] px-4 py-3 text-left text-[15px] font-medium break-keep text-[#2DD4BF]"
+                    >
+                      📷 관련 서류 촬영 / 파일 첨부하기
+                    </button>
+                  ) : null}
                   <div className="relative z-10 w-full min-w-0 max-w-full">
                   {(latest?.affiliateOffers?.length ? latest.affiliateOffers : latest?.affiliate ? [latest.affiliate] : []).slice(0, 2).map((offer, index) => (
                     <div key={`${offer.href}-${index}`} className="mt-5 w-full min-w-0 max-w-full rounded-2xl bg-[rgba(243,244,246,0.08)] px-4 py-3">
@@ -1055,6 +1054,7 @@ export function AdviceChat() {
                       </button>
                     </div>
                   ) : null}
+                  <p className="mt-6 text-xs text-zinc-500">{AI_REPORT_NOTE}</p>
               </div>
             </div>
             )}

@@ -253,7 +253,22 @@ function hasWord(source: string, word: string): boolean {
   const q = squash(source);
   const token = squash(word);
   if (token === "전세") return /전세(?!계)|전세계약/.test(q);
+  if (token === "청소") return q.replace(/청소년/g, "").includes(token);
   return q.includes(token);
+}
+
+const WELFARE_ADMIN = /정부지원금|정부지원|바우처|문화누리|장학금|복지급여|청소년|10대|주민센터|복지로|복지카드|국민행복카드/;
+const GOVERNMENT_CARD = /문화누리카드|문화누리|복지카드|국민행복카드/g;
+
+function blocksAffiliate(text: string): boolean {
+  const q = squash(text);
+  if (!q || !WELFARE_ADMIN.test(q)) return false;
+  const travelVoucher = /바우처/.test(q) && /호텔|항공|숙박|여행|펜션|리조트/.test(q) && !/문화누리|복지|장학|청소년|주민센터|복지로|정부지원|10대|국민행복/.test(q);
+  return !travelVoucher;
+}
+
+function creditSource(source: string): string {
+  return source.replace(GOVERNMENT_CARD, " ");
 }
 
 function hasAny(source: string, words: readonly string[]): boolean {
@@ -279,7 +294,7 @@ function matchCodes(source: string): OfferCode[] {
   if (hasAny(source, TRAVEL_WORDS) && !(carLease && !hasAny(source, TRAVEL_WORDS.filter((word) => word !== "렌터카" && word !== "렌트카")))) found.push("TRAVEL");
   if (hasAny(source, BUSINESS_WORDS)) found.push("BUSINESS");
   if (debtRelief) found.push("DEBT_RELIEF");
-  if (hasAny(source, CREDIT_WORDS) && !debtRelief) found.push("CREDIT");
+  if (hasAny(creditSource(source), CREDIT_WORDS) && !debtRelief) found.push("CREDIT");
   const carInsurance = hasAny(source, CAR_INSURANCE_WORDS);
   if (carInsurance) found.push("CAR_INSURANCE");
   if (!carInsurance && mentionsInsurance(source)) found.push("INSURANCE");
@@ -296,12 +311,16 @@ export function documentAffiliateOffers(text: string, hint?: string | null, user
   const body = compact(`${hint || ""}\n${text}`);
   const plainQuery = squash(query);
   const insuranceBlocked = Boolean(query) && hasAny(query, INSURANCE_EXCLUDE_WORDS) && !mentionsInsurance(query);
+  if (blocksAffiliate(query)) return [];
   let chosen = matchCodes(query);
   if (plainQuery.includes("호텔") || plainQuery.includes("항공")) {
     chosen = chosen.filter((code) => code !== "HOME_SERVICE");
     if (!chosen.includes("TRAVEL")) chosen.unshift("TRAVEL");
   }
-  if (chosen.length === 0) chosen = matchCodes(body);
+  if (chosen.length === 0) {
+    if (blocksAffiliate(body)) return [];
+    chosen = matchCodes(body);
+  }
   if (insuranceBlocked) chosen = chosen.filter((code) => code !== "INSURANCE");
   if (hasAny(`${query}\n${body}`, CAR_LEASE_BLOCK_WORDS)) chosen = chosen.filter((code) => code !== "CAR_LEASE");
   const slug = docSlug(query || body);
