@@ -24,6 +24,7 @@ import { MinorConsent } from "@/components/minor-consent";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { InAppCameraModal } from "@/components/InAppCameraModal";
 import { AFFILIATE_DISCLOSURE, AI_REPORT_NOTE } from "@/lib/affiliate";
+import { ResultActions } from "@/components/result-actions";
 
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
 
@@ -792,6 +793,22 @@ export function AdviceChat() {
   const preview = latest?.lockedPreview ? previewParts(latest.text) : null;
 
   const chips = (latest?.followUps?.length ? latest.followUps : latest?.quickReplies ?? []).slice(0, 3);
+  const actionSource = (() => {
+    if (!latest?.text) return "";
+    const visible = preview ? preview.open : latest.text;
+    let asked = "";
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i] !== latest) continue;
+      for (let j = i - 1; j >= 0; j -= 1) {
+        if (messages[j].role === "user") {
+          asked = messages[j].text;
+          break;
+        }
+      }
+      break;
+    }
+    return `${asked}\n${visible}`.trim();
+  })();
   const statusText = voiceNote || (hearing ? heard || "듣고 있어요..." : scanning ? "사진을 분석하고 있어요..." : busy ? "답변을 준비하고 있어요..." : "");
   const plan = JSON.parse(planRaw) as { plan?: string; active?: boolean };
   const paid = Boolean(plan.active && plan.plan && plan.plan !== "free") || remain === "무제한" || remain.startsWith("오늘");
@@ -969,6 +986,7 @@ export function AdviceChat() {
                       />
                     </button>
                   </div>
+                  {actionSource ? <ResultActions source={actionSource} /> : null}
                   {chips.length ? (
                     <div className="mt-5 flex flex-wrap gap-2">
                       {chips.map((chip) => {
