@@ -219,6 +219,8 @@ export function InAppCameraModal({
   const [facing, setFacing] = useState<Facing>("environment");
   const [phase, setPhase] = useState<Phase>("starting");
   const [busy, setBusy] = useState(false);
+  const [albumNote, setAlbumNote] = useState("");
+  const submitted = useRef(false);
   const [flash, setFlash] = useState(false);
   const [pressed, setPressed] = useState(false);
   const [freezeUrl, setFreezeUrl] = useState("");
@@ -344,17 +346,41 @@ export function InAppCameraModal({
         askUpgrade();
         return;
       }
-      const pdfBase64 = await readBase64(pdf);
-      if (pdfBase64) onCapture({ photos: [], pdfBase64 });
+      if (pdf.size > 20 * 1024 * 1024) {
+        setAlbumNote("PDF가 너무 커요. 20MB 이하로 다시 올려 주세요.");
+        return;
+      }
+      setBusy(true);
+      try {
+        const pdfBase64 = await readBase64(pdf);
+        if (!pdfBase64) {
+          setAlbumNote("PDF를 읽지 못했어요. 글자가 보이게 사진으로 찍어 주세요.");
+          return;
+        }
+        setAlbumNote("");
+        submitted.current = true;
+        onCapture({ photos: [], pdfBase64 });
+      } catch {
+        setAlbumNote("PDF를 읽지 못했어요. 글자가 보이게 사진으로 찍어 주세요.");
+      } finally {
+        setBusy(false);
+      }
       return;
     }
     const images = files.filter((item) => item.type.startsWith("image/"));
+    if (!images.length) {
+      setAlbumNote("사진이나 PDF만 올릴 수 있어요.");
+      return;
+    }
     if (!allowMulti && (queue.length >= 1 || images.length > 1)) {
       if (queue.length === 0 && images[0]) {
         setBusy(true);
         try {
-          const photo = await compressCaptureFile(images[0]);
-          if (photo) setQueue([photo]);
+          const photo = await readPhoto(images[0]);
+          if (photo) {
+            setQueue([photo]);
+            setAlbumNote("");
+          } else setAlbumNote("이 사진은 읽지 못했어요. 밝게 다시 찍어 주세요.");
         } finally {
           setBusy(false);
         }
@@ -367,17 +393,30 @@ export function InAppCameraModal({
       const room = Math.max(0, 5 - queue.length);
       const next: CapturedPhoto[] = [];
       for (const item of images.slice(0, room)) {
-        const photo = await compressCaptureFile(item);
+        const photo = await readPhoto(item);
         if (photo) next.push(photo);
       }
-      if (next.length) setQueue((prev) => [...prev, ...next].slice(0, 5));
+      if (next.length) {
+        setQueue((prev) => [...prev, ...next].slice(0, 5));
+        setAlbumNote("");
+      } else setAlbumNote("이 사진은 읽지 못했어요. 밝게 다시 찍어 주세요.");
     } finally {
       setBusy(false);
     }
   }
 
+  async function readPhoto(file: File): Promise<CapturedPhoto | null> {
+    if (file.size > 30 * 1024 * 1024) return null;
+    try {
+      return await compressCaptureFile(file);
+    } catch {
+      return null;
+    }
+  }
+
   function analyze() {
-    if (!queue.length) return;
+    if (submitted.current || busy || !queue.length) return;
+    submitted.current = true;
     release();
     onCapture({ photos: queue });
   }
@@ -408,8 +447,8 @@ export function InAppCameraModal({
   const queueBar = queue.length ? (
     <div className="flex items-center justify-center gap-2">
       <span className="text-[0.82rem] font-black">{queue.length}/5장</span>
-      <button type="button" onClick={analyze} className="inline-flex min-h-11 items-center rounded-full bg-[#1B4332] px-4 text-[0.9rem] font-black text-white">
-        {queue.length}장 분석
+      <button type="button" onClick={analyze} disabled={busy} className="inline-flex min-h-11 items-center rounded-full bg-[#1B4332] px-4 text-[0.9rem] font-black text-white disabled:opacity-60">
+        {busy ? "읽고 있어요..." : `${queue.length}장 분석`}
       </button>
     </div>
   ) : null;
@@ -446,6 +485,7 @@ export function InAppCameraModal({
             사진 파일 선택하기
           </button>
           <p className="max-w-sm text-[13px] font-medium text-[#4B5563]">사진과 PDF를 함께 고를 수 있어요. 무료는 사진 1장까지이고, 2장 이상과 PDF는 플러스부터예요.</p>
+          {albumNote ? <p className="max-w-sm text-[13px] font-medium break-keep text-[#9F1239]">{albumNote}</p> : null}
           {thumbs}
           {queueBar}
         </div>
@@ -516,6 +556,7 @@ export function InAppCameraModal({
         </button>
       </div>
       <div className="absolute inset-x-0 bottom-[max(7.6rem,calc(env(safe-area-inset-bottom)+6.4rem))] z-10 flex flex-col items-center gap-2">
+        {albumNote ? <p className="px-4 text-center text-[12px] font-bold break-keep text-[#F5D061]">{albumNote}</p> : null}
         {thumbs}
         {queueBar}
         <p className="pointer-events-none px-4 text-center text-[0.82rem] leading-snug font-black text-balance">찰칵 찍기 · 최대 5장 · PDF는 갤러리</p>

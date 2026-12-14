@@ -69,10 +69,30 @@ export function subjectFromText(text: string): SubjectHint | null {
   const role = SUBJECT_ROLES.find((item) => compact.includes(item));
   const ageGroup = ageHint(compact);
   const years = raw.match(/만?\s*(\d{1,2})\s*세/)?.[1];
-  const gender = /여성|여자|여아/.test(compact) ? "여성" : /남성|남자|남아/.test(compact) ? "남성" : undefined;
-  if (!role && !ageGroup && !gender && !years) return null;
-  const label = [role, years ? `${years}세` : ageGroup, gender].filter(Boolean).join(" ");
+  let gender: Gender | undefined = /여성|여자|여아/.test(compact) ? "여성" : /남성|남자|남아/.test(compact) ? "남성" : undefined;
+  if (!gender && /딸|어머니|엄마|임산부/.test(compact)) gender = "여성";
+  if (!gender && /아들|아버지|아빠/.test(compact)) gender = "남성";
+  const spoken = spokenAge(compact);
+  if (!role && !ageGroup && !gender && !years && !spoken) return null;
+  const label = [role, years ? `${years}세` : spoken || ageGroup, gender].filter(Boolean).join(" ");
   return { ageGroup, gender, role, label };
+}
+
+function spokenAge(text: string): string | undefined {
+  if (text.includes("60대이상")) return "60대 이상";
+  const hit = text.match(/90대|80대|70대|60대|50대|40대|30대|20대|10대/)?.[0];
+  if (!hit) return undefined;
+  return hit === "60대" ? "60대 이상" : hit;
+}
+
+function toolAgeLine(text: string): string {
+  const compact = text.replace(/\s+/g, "");
+  const years = text.match(/만?\s*(\d{1,2})\s*세/)?.[1];
+  if (years) return `실손·장학금·복지 도구의 나이는 ${years}세를 넣어라.`;
+  if (/90대/.test(compact)) return "실손·장학금·복지 도구의 나이는 95세를 넣어라.";
+  if (/80대/.test(compact)) return "실손·장학금·복지 도구의 나이는 85세를 넣어라.";
+  if (/70대/.test(compact)) return "실손·장학금·복지 도구의 나이는 75세를 넣어라.";
+  return "나이대만 있으면 10대는 15세, 20대는 25세, 30대는 35세, 40대는 45세, 50대는 55세, 60대 이상은 65세로 넣어라.";
 }
 
 function ageHint(text: string): AgeGroup | undefined {
@@ -90,9 +110,10 @@ function ageHint(text: string): AgeGroup | undefined {
 export function profileForRequest(profile: UserProfile, text: string): { ageGroup?: string; gender?: string; subject?: string } {
   const hinted = subjectFromText(text);
   if (!hinted) return { ageGroup: profile.ageGroup, gender: profile.gender };
+  const elder = /70대|80대|90대/.test(text.replace(/\s+/g, ""));
   const next: { ageGroup?: string; gender?: string; subject?: string } = { subject: hinted.label };
-  if (hinted.ageGroup) next.ageGroup = hinted.ageGroup;
-  else if (!hinted.role) next.ageGroup = profile.ageGroup;
+  if (hinted.ageGroup && !elder) next.ageGroup = hinted.ageGroup;
+  else if (!hinted.role && !elder) next.ageGroup = profile.ageGroup;
   if (hinted.gender) next.gender = hinted.gender;
   else if (!hinted.role) next.gender = profile.gender;
   return next;
@@ -101,10 +122,7 @@ export function profileForRequest(profile: UserProfile, text: string): { ageGrou
 export function profileInstruction(profile: UserProfile, text: string, _mode: "precise" | "fast" | "normal" = "normal"): string {
   const hinted = subjectFromText(text);
   if (hinted) {
-    const years = text.match(/만?\s*(\d{1,2})\s*세/)?.[1];
-    const ageLine = years
-      ? `실손·장학금·복지 도구의 나이는 ${years}세를 넣어라.`
-      : "나이대만 있으면 10대는 15세, 20대는 25세, 30대는 35세, 40대는 45세, 50대는 55세, 60대 이상은 65세로 넣어라.";
+    const ageLine = toolAgeLine(text);
     return `초기 선택값은 연령대 ${profile.ageGroup}, 성별 ${profile.gender}이다. 이번 질문이나 서류에 다른 대상이 있으므로 그 대상을 최우선으로 한다. 이번 대상: ${hinted.label}. 공공데이터 조회와 분석은 이 대상 기준으로 하라. 초기 선택 연령·성별로 덮지 마라. ${ageLine} 말투는 쉬운 해요체로 유지하라.`;
   }
   const fixed = `질문과 서류에 나이·성별·대상이 없다. 이때만 기본값은 연령대 ${profile.ageGroup}, 성별 ${profile.gender}이다. 나이를 추정하지 말라는 규칙은 이 기본값을 무시하라는 뜻이 아니다. 보험·지원금 선택지로 연령이나 성별을 다시 고르라고 하지 마라. 말투는 쉬운 해요체로 유지하라.`;

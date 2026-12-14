@@ -534,7 +534,7 @@ export function AdviceChat() {
     const Ctor = host.SpeechRecognition || host.webkitSpeechRecognition;
     if (!Ctor) {
       setHearing(false);
-      setVoiceNote("음성 권한을 허용해 주세요");
+      setVoiceNote("이 브라우저에서는 음성 입력을 지원하지 않아요.");
       return;
     }
     const recognition = new Ctor();
@@ -826,15 +826,20 @@ export function AdviceChat() {
     window.speechSynthesis.cancel();
     const cleanText = spoken.replace(/https?:\/\/\S+/g, "").replace(/[*#>`_~|]/g, " ").replace(/\s+/g, " ").trim();
     if (!cleanText) return;
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang = "ko-KR";
-    utterance.rate = 1.05;
-    const voice = window.speechSynthesis.getVoices().find((item) => item.lang.toLowerCase().includes("ko"));
-    if (voice) utterance.voice = voice;
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-    setIsSpeaking(true);
-    window.speechSynthesis.speak(utterance);
+    try {
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      utterance.lang = "ko-KR";
+      utterance.rate = 1.05;
+      const voice = window.speechSynthesis.getVoices().find((item) => item.lang.toLowerCase().includes("ko"));
+      if (voice) utterance.voice = voice;
+      utterance.onend = () => setIsSpeaking(false);
+      utterance.onerror = () => setIsSpeaking(false);
+      setIsSpeaking(true);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setIsSpeaking(false);
+      setVoiceNote("이 브라우저에서는 음성 읽기를 지원하지 않아요.");
+    }
   }
 
   return (

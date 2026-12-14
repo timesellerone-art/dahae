@@ -48,16 +48,19 @@ export function ResultActions({ source }: { source: string }) {
           <button
             type="button"
             onClick={() => {
-              if (copyWithTextarea(draft.body)) {
+              const legacy = copyWithSelection(draft.body);
+              const pending = navigator.clipboard?.writeText?.(draft.body);
+              if (legacy) {
                 setCopyState("ok");
                 return;
               }
-              const pending = navigator.clipboard?.writeText(draft.body);
               if (!pending) {
                 setCopyState("fail");
                 return;
               }
-              void pending.then(() => setCopyState("ok")).catch(() => setCopyState("fail"));
+              void pending.then(() => setCopyState("ok")).catch(() => {
+                setCopyState(copyWithSelection(draft.body) ? "ok" : "fail");
+              });
             }}
             className="mt-3 w-full rounded-2xl bg-[rgba(243,244,246,0.08)] px-4 py-3 text-left text-[15px] font-medium break-keep text-[#F3F4F6]"
           >
@@ -72,16 +75,23 @@ export function ResultActions({ source }: { source: string }) {
   );
 }
 
-function copyWithTextarea(text: string): boolean {
+function copyWithSelection(text: string): boolean {
+  const selection = document.getSelection();
+  const saved = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
   const area = document.createElement("textarea");
   area.value = text;
+  area.setAttribute("readonly", "");
   area.style.position = "fixed";
   area.style.top = "0";
   area.style.left = "0";
+  area.style.width = "2px";
+  area.style.height = "2px";
+  area.style.fontSize = "16px";
   area.style.opacity = "0";
   document.body.appendChild(area);
   area.focus();
   area.select();
+  area.setSelectionRange(0, area.value.length);
   let ok = false;
   try {
     ok = document.execCommand("copy");
@@ -89,5 +99,9 @@ function copyWithTextarea(text: string): boolean {
     ok = false;
   }
   area.remove();
+  if (saved && selection) {
+    selection.removeAllRanges();
+    selection.addRange(saved);
+  }
   return ok;
 }

@@ -92,7 +92,7 @@ export function calendarEventsFromText(text: string, now: Date): CalendarEvent[]
   const events: CalendarEvent[] = [];
   const seen = new Set<string>();
   for (const hit of collectDates(text)) {
-    const title = scheduleTitle(text, hit.start, hit.end);
+    const title = scheduleTitle(text, hit.start, hit.end) || (/^\s*까지/.test(text.slice(hit.end, hit.end + 8)) ? "일정 마감" : "");
     if (!title) continue;
     let year = hit.year;
     if (!year) {
@@ -212,7 +212,7 @@ export function messageDraftFromText(text: string, now: Date): MessageDraft | nu
   const dispute = /부당\s*요금|과다\s*청구|요금\s*이의|부당\s*청구|이의\s*제기|환불\s*요청/.test(text);
   const claim = /보험\s*청구|보험금\s*청구|보험금\s*문의|청구\s*문의/.test(text);
   const term = /약정\s*만료|약정\s*종료|만료\s*상담/.test(text);
-  const cancel = /계약\s*해지|해지\s*요청|해지\s*문의|해지\s*통보|중도\s*해지|해지하고|해지하려고|해지\s*절차/.test(text);
+  const cancel = /계약\s*해지|약정\s*해지|해지\s*요청|해지\s*문의|해지\s*통보|중도\s*해지|해지하고|해지하려고|해지\s*절차/.test(text);
   const events = calendarEventsFromText(text, now);
   const when = pickEvent(events, lease && (refuse || renew) ? /만기|종료|갱신/ : dispute ? /납부|마감/ : claim ? /보험|갱신/ : term ? /약정|종료|만료/ : /만기|종료|약정|납부/);
   const whenLine = when ? `확인된 일정은 ${koreanDate(when)}입니다. ` : "";

@@ -264,7 +264,7 @@ function hasWord(source: string, word: string): boolean {
   return q.includes(token);
 }
 
-const WELFARE_ADMIN = /정부지원금|정부지원|바우처|문화누리|장학금|복지급여|청소년|10대|주민센터|복지로|복지카드|국민행복카드/;
+const WELFARE_ADMIN = /정부지원금|정부지원|바우처|문화누리|장학금|복지급여|청소년|10대|주민센터|복지로|복지카드|국민행복카드|기초연금|기초생활|노인연금/;
 const GOVERNMENT_CARD = /문화누리카드|문화누리|복지카드|국민행복카드/g;
 
 function withoutPublicLoan(source: string): string {
@@ -338,6 +338,7 @@ export function documentAffiliateOffers(text: string, hint?: string | null, user
   }
   if (insuranceBlocked) chosen = chosen.filter((code) => code !== "INSURANCE");
   if (hasAny(`${query}\n${body}`, CAR_LEASE_BLOCK_WORDS)) chosen = chosen.filter((code) => code !== "CAR_LEASE");
+  if (/제주/.test(squash(`${query}\n${body}`))) chosen = chosen.filter((code) => code !== "OFFICE_RENTAL");
   const focus = fromQuery ? query : body;
   const publicLoan = hasAny(focus, PUBLIC_LOAN_WORDS);
   const slug = docSlug(query || body);
