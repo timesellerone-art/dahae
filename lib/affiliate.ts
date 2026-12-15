@@ -21,6 +21,11 @@ const BLURRY = /흐려|흐릿|잘 안 보여|글자가 안|판독할 수 없/;
 
 export const NEED_PHOTO_COPY = "아직 서류를 보지 못했어요. 아래 버튼을 눌러 서류를 비춰 찍어주시면 알기 쉽게 정리해 드릴게요!";
 export const BLURRY_COPY = "글씨가 흐려서 잘 안 보여요. 밝은 곳에서 글자가 크게 나오게 다시 찍어주세요!";
+const UNREADABLE_PHOTO = /흐려|흐릿|잘 안 보여|글자가 안|판독할 수 없|다시 찍어|선명하게 찍어|확인되지 않음|읽지 못/;
+
+export function needsSharperPhoto(reply: string): boolean {
+  return UNREADABLE_PHOTO.test(reply);
+}
 
 const EXPLAIN_TAIL = /약사|의사|안내|참고용|이에요|제품이에요/;
 
@@ -261,6 +266,7 @@ function hasWord(source: string, word: string): boolean {
   const token = squash(word);
   if (token === "전세") return /전세(?!계|자금)|전세계약/.test(q);
   if (token === "청소") return q.replace(/청소년/g, "").includes(token);
+  if (token === "이사") return /이사(?!진)/.test(q);
   return q.includes(token);
 }
 

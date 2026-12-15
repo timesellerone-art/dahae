@@ -31,6 +31,18 @@ import { parseSolveResult, SOLVE_RESPONSE_SCHEMA, stripDangerousCalls } from "@/
 import { cleanDeviceId } from "@/lib/device";
 import type { ActionMode, SolveCategory, SolveRequestBody, SolveResult } from "@/lib/types";
 
+const CANNED_AFFILIATE_ASKS = new Set([
+  "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘",
+  "이 서류의 핵심과 주의할 조항만 짚어줘",
+  "이 사진 좀 봐줘",
+  "이 PDF 좀 봐줘",
+]);
+
+function affiliateAsk(text: string): string {
+  const trimmed = text.trim();
+  return CANNED_AFFILIATE_ASKS.has(trimmed) ? "" : trimmed;
+}
+
 const recentSolve = new Map<string, { at: number; key: string }>();
 
 function repeatedSolve(deviceId: string, key: string): boolean {
@@ -404,7 +416,7 @@ export async function POST(request: Request) {
     locked.displayBody = maskPersonalIds(locked.displayBody);
     locked.summarySpeech = maskPersonalIds(locked.summarySpeech);
     const documentText = basis?.documentText?.trim() ?? "";
-    const offers = documentAffiliateOffers(documentText, undefined, text);
+    const offers = documentAffiliateOffers(documentText, undefined, affiliateAsk(text));
     const riskCount = countRiskPoints(locked.displayBody);
     if (previewLocked) {
       const cut = locked.displayBody.search(/\n\s*2[).]/);
@@ -546,7 +558,7 @@ export async function POST(request: Request) {
           secondary_action_type: answered.secondaryType,
           secondary_action_query: answered.secondaryQuery,
         }, answered.model, hasImage, undefined, {
-          documentText: pdfText,
+          documentText: [pdfText, answered.affiliateSource].filter(Boolean).join("\n"),
           contractDocument: Boolean((pdfText || hasImage) && /^(contract|bill)$/.test(answered.docHint || "")),
         });
       if (body.stream) {

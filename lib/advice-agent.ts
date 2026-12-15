@@ -3,7 +3,7 @@ import { ADVICE_TOOL_DECLARATIONS, runAdviceTool, type ToolContext } from "@/lib
 import { classifyReplyLane } from "@/lib/reply-lane";
 import { looksLikeJson, parseLooseJson, salvageStudyText } from "@/lib/json-repair";
 import { PRODUCT_RECOMMEND_RULE, resolveButtons, type ActionType, type SecondaryType } from "@/lib/product-recommend";
-import { documentTopic } from "@/lib/affiliate";
+import { documentTopic, needsSharperPhoto } from "@/lib/affiliate";
 import { subjectFromText } from "@/lib/user-profile";
 import { bindPlaceAction, formatFactNote, gatherAssistantFacts, LOCATION_GUIDE, NO_STORE, type AssistantFacts } from "@/lib/assistant-facts";
 import type { AdviceActionCard, ReplyLane } from "@/lib/types";
@@ -27,6 +27,7 @@ export type AdviceAnswer = {
   secondaryType: SecondaryType;
   secondaryQuery: string;
   docHint?: string;
+  affiliateSource?: string;
 };
 
 const SYSTEM = `너는 사용자의 의도를 정확히 파악해 자연스럽고 친근하게 대화하는 스마트 어시스턴트 OBRA다. 쉬운 한국어 해요체로 답한다.
@@ -533,7 +534,7 @@ async function answerImage(
     PRODUCT_RECOMMEND_RULE,
     factNote,
     "reply 본문은 핵심만 간결하고 명확하게 4~6줄 이내로 즉시 답하라.",
-    "출력은 JSON 객체 하나만. followUps는 문자열 3개이고 하나는 재촬영이나 상세 확인이다. 병원·호텔·업체 고유명사는 넣지 마라. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다. 도구 호출은 하지 마라.",
+    "출력은 JSON 객체 하나만. followUps는 문자열 3개다. 사진을 읽어 답했으면 재촬영·다시 찍기·선명하게 찍기 선택지를 넣지 마라. 글자가 안 보이거나 판독할 수 없을 때만 재촬영을 넣어라. 병원·호텔·업체 고유명사는 넣지 마라. reply 안 수식의 역슬래시는 JSON 규칙대로 \\\\ 로 적는다. 도구 호출은 하지 마라.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -590,11 +591,15 @@ async function answerImage(
     };
   }
   const parsed = parseAdvice(raw, profile, gate, facts);
-  return {
+  const answer = {
     ...parsed,
     lane: parsed.lane,
     model,
   };
+  if (needsSharperPhoto(answer.reply)) return answer;
+  const retake = /다시\s*찍|재촬영|선명하게\s*찍/;
+  const followUps = answer.followUps.filter((item) => !retake.test(item));
+  return { ...answer, followUps, quickReplies: answer.quickReplies.filter((item) => !retake.test(item)) };
 }
 
 async function readPhotoClues(
@@ -602,21 +607,21 @@ async function readPhotoClues(
   model: string,
   imageBase64: string,
   mimeType: string,
-): Promise<{ extra: string; lockButtons: boolean; kind: string; topic: string }> {
+): Promise<{ extra: string; lockButtons: boolean; kind: string; topic: string; headline: string }> {
   try {
     const generated = await generateOnce(ai, {
       model,
       contents: [{ role: "user", parts: [{ text: "이 사진에서 조회에 필요한 값만 읽어라." }, { inlineData: { mimeType, data: imageBase64 } }] }],
       config: {
         systemInstruction:
-          '사진에 인쇄된 값만 JSON으로 적는다. 추측하지 마라. {"kind":"document|book|food|product|other","topic":"insurance|auto|receipt|bill|quote|contract|telecom|none","bizNo":"","book":"","drug":"","food":"","product":"","school":""} 인공눈물·점안액·영양제·화장품 상자는 product다. document는 처방전, 약국 조제 봉투, 공문, 고지서, 약관, 영수증, 견적서, 명함, 보험증권, 계약서, 건강검진 결과다. 보험증권·보험약관·처방전·진료비 영수증·건강검진은 topic insurance, 자동차·자동차보험 서류는 auto, 결제 영수증·카드 명세는 receipt, 공과금 고지서는 bill, 통신비 고지서·렌탈은 telecom, 부동산·근로·용역 계약·이사·인테리어·가전 설치·견적서는 contract다. 글자가 안 보이면 topic은 none이다. product에는 상자 제품명을 넣는다. bizNo는 숫자만.',
+          '사진에 인쇄된 값만 JSON으로 적는다. 추측하지 마라. {"kind":"document|book|food|product|other","topic":"insurance|auto|receipt|bill|quote|contract|telecom|none","headline":"","bizNo":"","book":"","drug":"","food":"","product":"","school":""} 인공눈물·점안액·영양제·화장품 상자는 product다. document는 처방전, 약국 조제 봉투, 공문, 고지서, 약관, 영수증, 견적서, 명함, 보험증권, 계약서, 건강검진 결과다. 보험증권·보험약관·처방전·진료비 영수증·건강검진은 topic insurance, 자동차·자동차보험 서류는 auto, 결제 영수증·카드 명세는 receipt, 공과금 고지서는 bill, 통신비 고지서·렌탈은 telecom, 부동산·근로·용역 계약·이사·인테리어·가전 설치·견적서는 contract다. 글자가 안 보이면 topic은 none이다. headline에는 사진에 적힌 제목이나 서류 이름을 그대로 넣는다. 글자가 없으면 빈 문자열이다. product에는 상자 제품명을 넣는다. bizNo는 숫자만.',
         temperature: 0,
         maxOutputTokens: 180,
         responseMimeType: "application/json",
         abortSignal: AbortSignal.timeout(12000),
       },
     });
-    const parsed = JSON.parse(generated.text || "{}") as { kind?: string; topic?: string; bizNo?: string; book?: string; drug?: string; food?: string; product?: string; school?: string };
+    const parsed = JSON.parse(generated.text || "{}") as { kind?: string; topic?: string; headline?: string; bizNo?: string; book?: string; drug?: string; food?: string; product?: string; school?: string };
     const kind = parsed.kind || "";
     const topic = parsed.topic && parsed.topic !== "none" ? parsed.topic : "";
     const biz = (parsed.bizNo ?? "").replace(/\D/g, "");
@@ -638,9 +643,9 @@ async function readPhotoClues(
     ]
       .filter(Boolean)
       .join(" ");
-    return { extra, lockButtons: kind === "document" || kind === "food" || Boolean(topic), kind, topic };
+    return { extra, lockButtons: kind === "document" || kind === "food" || Boolean(topic), kind, topic, headline: (parsed.headline ?? "").trim().slice(0, 80) };
   } catch {
-    return { extra: "", lockButtons: false, kind: "", topic: "" };
+    return { extra: "", lockButtons: false, kind: "", topic: "", headline: "" };
   }
 }
 
@@ -687,7 +692,7 @@ export async function runAdviceAgent(input: {
   const first = images.find((image) => image.mimeType.startsWith("image/"));
   const clues = first
     ? await readPhotoClues(ai, input.model, first.base64, first.mimeType)
-    : { extra: "", lockButtons: Boolean(input.pdfText || input.forceDocument), kind: input.pdfText || input.forceDocument ? "document" : "", topic: "" };
+    : { extra: "", lockButtons: Boolean(input.pdfText || input.forceDocument), kind: input.pdfText || input.forceDocument ? "document" : "", topic: "", headline: "" };
   const docHint = clues.topic || documentTopic(`${input.text}\n${input.pdfText ?? ""}`);
   const audience = subjectFromText(`${input.text}\n${input.pdfText ?? ""}`);
   const lead = audience?.label.split(" ")[0] ?? "";
@@ -743,7 +748,7 @@ export async function runAdviceAgent(input: {
       input.forceDocument || clues.topic ? "document" : clues.kind,
       input.onReply,
     );
-    return { ...seen, docHint };
+    return { ...seen, docHint, affiliateSource: clues.headline };
   }
 
   if (input.pdfText) {

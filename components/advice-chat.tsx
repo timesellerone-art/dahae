@@ -15,7 +15,7 @@ import { ENABLE_INTERSTITIAL_AD } from "@/lib/test-mode";
 import { InterstitialAdModal } from "@/components/ads/InterstitialAdModal";
 import { readUserProfile, restoreUserProfile, syncUserProfile, type UserProfile } from "@/lib/user-profile";
 import { InAppCameraModal } from "@/components/InAppCameraModal";
-import { AFFILIATE_DISCLOSURE, AI_REPORT_NOTE } from "@/lib/affiliate";
+import { AFFILIATE_DISCLOSURE, AI_REPORT_NOTE, needsSharperPhoto } from "@/lib/affiliate";
 import { ResultActions } from "@/components/result-actions";
 
 const PHOTO_PROMPT = "이 사진이 무엇인지 핵심만 바로 설명해주고, 상품이면 최저가와 구매 정보를 알려줘";
@@ -645,7 +645,10 @@ export function AdviceChat() {
   const bodyText = streamOpen ? liveText : latest?.text ?? "";
   const actionsReady = !streamOpen;
 
-  const chips = (latest?.followUps?.length ? latest.followUps : latest?.quickReplies ?? []).slice(0, 3);
+  const sharperPhoto = needsSharperPhoto(latest?.text || "");
+  const chips = (latest?.followUps?.length ? latest.followUps : latest?.quickReplies ?? [])
+    .filter((chip) => !/다시\s*찍|재촬영|선명하게\s*찍/.test(chip))
+    .slice(0, 3);
   const askedText = (() => {
     if (!latest) return "";
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -840,7 +843,16 @@ export function AdviceChat() {
                       })}
                     </div>
                   ) : null}
-                  {actionsReady && (textOnlyQuestion || latest?.suggestDocument || /신청서|고지서|계약서|보험증권|약관|영수증/.test(latest?.text || "")) ? (
+                  {actionsReady && sharperPhoto ? (
+                    <button
+                      type="button"
+                      onClick={openCamera}
+                      className="mt-4 w-full rounded-2xl bg-[rgba(45,212,191,0.12)] px-4 py-3 text-left text-[15px] font-medium break-keep text-[#2DD4BF]"
+                    >
+                      사진을 다시 선명하게 찍어주세요
+                    </button>
+                  ) : null}
+                  {actionsReady && !sharperPhoto && (textOnlyQuestion || latest?.suggestDocument || /신청서|고지서|계약서|보험증권|약관|영수증/.test(latest?.text || "")) ? (
                     <button
                       type="button"
                       onClick={openCamera}
